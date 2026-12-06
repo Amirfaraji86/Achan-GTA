@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Upstream Darner runtime issues
+    url: https://git.gtahub.st/TrustNo1/Darner/issues
+    about: Use this only for an issue that reproduces in the unmodified upstream runtime; Achan GTA-specific changes belong here.
