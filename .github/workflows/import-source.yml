@@ -1,0 +1,57 @@
+name: Import Achan GTA source archive
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Achan-GTA-source.zip"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: import-achan-gta-source
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Extract project into repository root
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="Achan-GTA-source.zip"
+          if [[ ! -f "$archive" ]]; then
+            echo "::error::Upload Achan-GTA-source.zip to the root of the main branch first."
+            exit 1
+          fi
+          temp_dir="$(mktemp -d)"
+          unzip -q "$archive" -d "$temp_dir"
+          if [[ ! -d "$temp_dir/Achan-GTA" ]]; then
+            echo "::error::The archive does not contain the expected Achan-GTA/ folder."
+            exit 1
+          fi
+          rsync -a "$temp_dir/Achan-GTA/" ./
+          rm -rf "$temp_dir"
+          rm -f "$archive"
+
+      - name: Commit imported source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No source changes to commit."
+            exit 0
+          fi
+          git commit -m "Import Achan GTA source archive"
+          git push
