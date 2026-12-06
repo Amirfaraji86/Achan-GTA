@@ -291,6 +291,42 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let during = Arc::new(AtomicU64::new(0));
         let changing = Arc::new(AtomicBool::new(false));
+
+        // Prove the non-overlapping reader path deterministically before the
+        // stress phase. The stress writers hold their ranges only briefly, so
+        // scheduler timing alone cannot guarantee that a reader is observed
+        // during a change on every CI worker.
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let writer_lock = lock.clone();
+        let writer_pages = pages.clone();
+        let writer_changing = changing.clone();
+        let writer = std::thread::spawn(move || {
+            let _write = writer_lock.write(&[(0, 1)]);
+            writer_changing.store(true, Ordering::SeqCst);
+            writer_pages[0].store(GAP, Ordering::SeqCst);
+            ready_tx.send(()).expect("reader is waiting for the writer");
+            done_rx
+                .recv_timeout(Duration::from_secs(10))
+                .expect("disjoint reader did not pass while writer was active");
+            writer_pages[0].store(1, Ordering::SeqCst);
+            writer_changing.store(false, Ordering::SeqCst);
+        });
+        ready_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("writer did not start its change");
+        {
+            let _read = lock.read((2, 3));
+            assert!(
+                changing.load(Ordering::SeqCst),
+                "disjoint reader did not enter during the write"
+            );
+            assert_eq!(pages[0].load(Ordering::SeqCst), GAP);
+            during.fetch_add(1, Ordering::Relaxed);
+        }
+        done_tx.send(()).expect("writer is waiting for the reader");
+        writer.join().expect("deterministic range-lock check panicked");
+
         let readers: Vec<_> = (0..6u64)
             .map(|k| {
                 let (lock, pages, stop, during, changing) = (
