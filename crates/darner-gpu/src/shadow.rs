@@ -5811,20 +5811,33 @@ mod wide_tests {
 
         // 3b. Deterministic owner panic with an active helper: `SlotGuard::drop`
         // must join the helper before unwinding and leave all slots clean.
+        let owner_entered = (std::sync::Mutex::new(false), std::sync::Condvar::new());
         let helper_entered = (std::sync::Mutex::new(false), std::sync::Condvar::new());
         let helper_done = std::sync::atomic::AtomicBool::new(false);
         let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             super::wide_each_scoped(2, 1, &|lo, hi| {
                 for _ in lo..hi {
                     if std::thread::current().id() == owner_tid {
+                        *owner_entered.0.lock().unwrap_or_else(|e| e.into_inner()) = true;
+                        owner_entered.1.notify_all();
                         let e = helper_entered.0.lock().unwrap_or_else(|e| e.into_inner());
                         let (e, _) = helper_entered
                             .1
-                            .wait_timeout_while(e, std::time::Duration::from_secs(5), |v| !*v)
+                            .wait_timeout_while(e, std::time::Duration::from_secs(10), |v| !*v)
                             .unwrap_or_else(|e| e.into_inner());
                         assert!(*e, "helper never claimed second chunk");
                         panic!("boom on owner thread");
                     } else {
+                        // Do not let a helper consume both chunks before the owner
+                        // enters its callback: the test specifically exercises an
+                        // owner panic while a helper is active.
+                        let owner = owner_entered.0.lock().unwrap_or_else(|e| e.into_inner());
+                        let (owner, _) = owner_entered
+                            .1
+                            .wait_timeout_while(owner, std::time::Duration::from_secs(10), |v| !*v)
+                            .unwrap_or_else(|e| e.into_inner());
+                        assert!(*owner, "owner never claimed its chunk");
+                        drop(owner);
                         *helper_entered.0.lock().unwrap_or_else(|e| e.into_inner()) = true;
                         helper_entered.1.notify_all();
                         busy(500);
