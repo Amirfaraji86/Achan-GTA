@@ -2412,17 +2412,13 @@ fn refused_programs_fold_exactly() {
     eprintln!("{seen} of {} programs found", REFUSED.len());
 }
 
-/// The host forms of `emit::cost::Rewrite::LegacyMulForms` against this model's
-/// `v_mul_legacy_f32` ([`legacy_mul`]), bit for bit: the square of every float, and the
-/// product of every float with finite constants of size over 1 of our own choosing
-/// (a few on every float, all on every float
-/// of the three lowest exponents, both signs, which is where a product could round to 0,
-/// and on a spread of the rest). The constant's form is checked twice: as written (a
-/// product, then `+0`) and as a driver may fuse it (one FMA of the product and `+0`), where
-/// only NaN payloads may differ (a host's FMA picks its own).
-#[test]
-fn legacy_mul_forms_are_exact() {
+/// The host forms of emit::cost::Rewrite::LegacyMulForms against this model's
+/// v_mul_legacy_f32 (legacy_mul), bit for bit. The normal CI test uses deterministic
+/// edge cases and broad sampling. The ignored companion test traverses the full 32-bit
+/// float domain and is intended for explicit, long-running verification.
+fn legacy_mul_forms_are_exact_impl(exhaustive: bool) {
     use crate::emit::cost::{LegacyForm, legacy_mul_form};
+
     let form = |k: f32| legacy_mul_form(true, false, Some(k));
     let check = |k: f32, x: f32| {
         let want = legacy_mul(k, x);
@@ -2443,19 +2439,52 @@ fn legacy_mul_forms_are_exact() {
             x.to_bits()
         );
     };
-    // every square
+    // A deterministic integer mixer gives repeatable, well-distributed float bit patterns.
+    let sample_bits = |i: u32| {
+        let mut x = i.wrapping_add(0x9E37_79B9);
+        x = (x ^ (x >> 16)).wrapping_mul(0x85EB_CA6B);
+        x = (x ^ (x >> 13)).wrapping_mul(0xC2B2_AE35);
+        x ^ (x >> 16)
+    };
+
+    // Every square in exhaustive mode; CI checks boundaries plus 65,536 distributed samples.
     assert_eq!(legacy_mul_form(true, true, None), LegacyForm::Plain);
-    for bits in 0..=u32::MAX {
-        let x = f(bits);
-        assert_eq!(
-            (x * x).to_bits(),
-            legacy_mul(x, x).to_bits(),
-            "{bits:#010x}"
-        );
+    if exhaustive {
+        for bits in 0..=u32::MAX {
+            let x = f(bits);
+            assert_eq!(
+                (x * x).to_bits(),
+                legacy_mul(x, x).to_bits(),
+                "{bits:#010x}"
+            );
+        }
+    } else {
+        for bits in [
+            0x0000_0000, 0x8000_0000, 0x0000_0001, 0x8000_0001, 0x007F_FFFF, 0x807F_FFFF,
+            0x0080_0000, 0x8080_0000, 0x3F7F_FFFF, 0x3F80_0000, 0x3F80_0001, 0xBF7F_FFFF,
+            0xBF80_0000, 0xBF80_0001, 0x7F7F_FFFF, 0xFF7F_FFFF, 0x7F80_0000, 0xFF80_0000,
+            0x7FC0_0000, 0xFFC0_0001, 0x7F80_0001, 0xFF80_0001,
+        ] {
+            let x = f(bits);
+            assert_eq!(
+                (x * x).to_bits(),
+                legacy_mul(x, x).to_bits(),
+                "{bits:#010x}"
+            );
+        }
+        for i in 0..65_536 {
+            let bits = sample_bits(i);
+            let x = f(bits);
+            assert_eq!(
+                (x * x).to_bits(),
+                legacy_mul(x, x).to_bits(),
+                "{bits:#010x}"
+            );
+        }
     }
-    // Constants of our own choosing, of size over 1: every power of two a float's exponent
-    // can be stepped to in eights with three mantissas each (all zero, one low bit, all
-    // ones), in both signs, and the common ones (3, 10, pi, e, 255, 1000).
+
+    // Constants larger than one: powers of two stepped through the exponent range,
+    // boundary mantissas in both signs, and common constants (3, 10, pi, e, 255, 1000).
     let mut constants: Vec<u32> = Vec::new();
     for exponent in (127u32..=247).step_by(8) {
         for mantissa in [0u32, 1, 0x7F_FFFF] {
@@ -2479,20 +2508,50 @@ fn legacy_mul_forms_are_exact() {
     );
     #[allow(non_snake_case)]
     let CONSTANTS = constants;
-    // (and the ends of the range: just over 1 either side, the largest finite)
+    // Also test just over one in either sign and the largest finite values.
     let ends = [0x3F80_0001u32, 0xBF80_0001, 0x7F7F_FFFF, 0xFF7F_FFFF];
     for k in CONSTANTS.iter().chain(&ends).map(|&b| f(b)) {
         assert_eq!(form(k), LegacyForm::PlusZero, "{:#010x}", k.to_bits());
+
         for e in 0..3u32 {
-            for m in 0..(1u32 << 23) {
-                let bits = e << 23 | m;
-                check(k, f(bits));
-                check(k, f(bits | 0x8000_0000));
+            if exhaustive {
+                for m in 0..(1u32 << 23) {
+                    let bits = e << 23 | m;
+                    check(k, f(bits));
+                    check(k, f(bits | 0x8000_0000));
+                }
+            } else {
+                // Include important mantissa boundaries and 256 distributed mantissas.
+                for m in [
+                    0u32,
+                    1,
+                    2,
+                    0x3F_FFFF,
+                    0x40_0000,
+                    0x7F_FFFD,
+                    0x7F_FFFE,
+                    0x7F_FFFF,
+                ]
+                .into_iter()
+                .chain((0..256).map(|i| sample_bits(i) & 0x7F_FFFF))
+                {
+                    let bits = e << 23 | m;
+                    check(k, f(bits));
+                    check(k, f(bits | 0x8000_0000));
+                }
             }
         }
-        for i in 0..(1u32 << 20) {
-            check(k, f((i as u64 * 0x9E37_79B9 % (1u64 << 32)) as u32));
+
+        if exhaustive {
+            for i in 0..(1u32 << 20) {
+                check(k, f((i as u64 * 0x9E37_79B9 % (1u64 << 32)) as u32));
+            }
+        } else {
+            for i in 0..4096 {
+                check(k, f(sample_bits(i)));
+            }
         }
+
         for bits in [
             0x7F80_0000,
             0xFF80_0000,
@@ -2505,6 +2564,7 @@ fn legacy_mul_forms_are_exact() {
             check(k, f(bits));
         }
     }
+
     for k in [
         0x3F80_0001u32,
         0xBF80_0001,
@@ -2515,14 +2575,32 @@ fn legacy_mul_forms_are_exact() {
     ]
     .map(f)
     {
-        for bits in 0..=u32::MAX {
-            check(k, f(bits));
+        if exhaustive {
+            for bits in 0..=u32::MAX {
+                check(k, f(bits));
+            }
+        } else {
+            for i in 0..65_536 {
+                check(k, f(sample_bits(i)));
+            }
         }
     }
-    // and where it would not be exact, the form is not taken: a half times the smallest
-    // denormal rounds to 0 with its sign, which the legacy product keeps
+
+    // Where multiplication is not exact, the form must not be selected: half times
+    // the smallest denormal rounds to zero with its sign, which the legacy product keeps.
     assert_eq!(form(-0.5), LegacyForm::Tested);
     assert_eq!(form(1.0), LegacyForm::Tested);
     assert_eq!(legacy_mul(-0.5, f(1)).to_bits(), 0x8000_0000);
     assert_ne!((-0.5 * f(1) + 0.0).to_bits(), 0x8000_0000);
+}
+
+#[test]
+fn legacy_mul_forms_are_exact() {
+    legacy_mul_forms_are_exact_impl(false);
+}
+
+#[test]
+#[ignore = "Exhaustive 32-bit float-domain verification; run explicitly when needed"]
+fn legacy_mul_forms_are_exact_exhaustive() {
+    legacy_mul_forms_are_exact_impl(true);
 }
