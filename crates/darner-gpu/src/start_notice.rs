@@ -12,7 +12,10 @@ pub const BUILD: &str = env!("DARNER_BUILD");
 /// Adds `lines` to the start's notice. Call before the title makes its swap
 /// chain: the notice is put together once, when the first frame is shown.
 pub fn add(lines: &[&str]) {
-    LINES.lock().unwrap_or_else(|e| e.into_inner()).extend(lines.iter().map(|l| l.to_string()));
+    LINES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .extend(lines.iter().map(|l| l.to_string()));
 }
 
 /// What [`add`] was given, in order.

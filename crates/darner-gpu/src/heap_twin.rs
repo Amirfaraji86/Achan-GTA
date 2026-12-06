@@ -170,7 +170,10 @@ pub(crate) fn heap_private(at: usize, len: usize) {
         return;
     }
     if let Err(why) = make(at + layout.prefix, at + len) {
-        tracing::warn!(why, "no twin of the title's graphics heap: its copies are made as for other memory (DARNER_HEAP_TWIN)");
+        tracing::warn!(
+            why,
+            "no twin of the title's graphics heap: its copies are made as for other memory (DARNER_HEAP_TWIN)"
+        );
     }
 }
 
@@ -186,22 +189,30 @@ fn make(start: usize, end: usize) -> Result<(), String> {
     // (A heap's memory starts zeroed, as the title's fresh memory is.)
     let desc = D3D12_HEAP_DESC {
         SizeInBytes: len as u64,
-        Properties: D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_GPU_UPLOAD, ..Default::default() },
+        Properties: D3D12_HEAP_PROPERTIES {
+            Type: D3D12_HEAP_TYPE_GPU_UPLOAD,
+            ..Default::default()
+        },
         Alignment: 0,
         Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
     };
     let mut heap: Option<ID3D12Heap> = None;
     // SAFETY: plain creation.
-    unsafe { host.device.CreateHeap(&desc, &mut heap) }.map_err(|e| format!("no GPU upload heap of {} MB: {e}", len >> 20))?;
+    unsafe { host.device.CreateHeap(&desc, &mut heap) }
+        .map_err(|e| format!("no GPU upload heap of {} MB: {e}", len >> 20))?;
     let heap = heap.ok_or("no heap")?;
-    let buffer = place_plain(&host.device, &heap, 0, len as u64).map_err(|e| format!("no buffer: {e}"))?;
+    let buffer =
+        place_plain(&host.device, &heap, 0, len as u64).map_err(|e| format!("no buffer: {e}"))?;
     let mut data: *mut std::ffi::c_void = std::ptr::null_mut();
     let none = D3D12_RANGE { Begin: 0, End: 0 };
     // SAFETY: a live buffer in a CPU-visible heap.
-    unsafe { buffer.Map(0, Some(&none), Some(&mut data)) }.map_err(|e| format!("not mapped: {e}"))?;
+    unsafe { buffer.Map(0, Some(&none), Some(&mut data)) }
+        .map_err(|e| format!("not mapped: {e}"))?;
     // SAFETY: a live buffer.
     let gpu = unsafe { buffer.GetGPUVirtualAddress() };
-    crate::host::name(&buffer, || format!("twin of the title's graphics heap {start:#x}+{len:#x}"));
+    crate::host::name(&buffer, || {
+        format!("twin of the title's graphics heap {start:#x}+{len:#x}")
+    });
     let chunks = len.div_ceil(CHUNK);
     let twin = Twin {
         start,
@@ -275,7 +286,10 @@ pub(crate) fn needed(runs: &[&crate::host::HostList]) -> u64 {
     if !active() {
         return 0;
     }
-    runs.iter().map(|r| r.twin_seq.load(SeqCst)).max().unwrap_or(0)
+    runs.iter()
+        .map(|r| r.twin_seq.load(SeqCst))
+        .max()
+        .unwrap_or(0)
 }
 
 /// Whether a sync can be left out: none of our steps wrote since, the
@@ -304,7 +318,11 @@ pub(crate) fn sync(needed: u64) {
     } else {
         // A submission without a title stamp still needs a sync. With no
         // pending write of ours, try one ask per contiguous run of chunks.
-        let most = if !ours && needed == 0 { None } else { Some(PIECE) };
+        let most = if !ours && needed == 0 {
+            None
+        } else {
+            Some(PIECE)
+        };
         sync_all(true, most);
         STATS[0].fetch_add(1, Relaxed);
     }
@@ -336,28 +354,34 @@ fn sync_all(parallel: bool, most: Option<usize>) -> bool {
 fn ahead() {
     static STARTED: std::sync::Once = std::sync::Once::new();
     STARTED.call_once(|| {
-        let _ = std::thread::Builder::new().name("darner-heap-twin".into()).spawn(|| {
-            loop {
-                {
-                    let mut g = WAKE.0.lock().unwrap_or_else(|e| e.into_inner());
-                    while SEQ.load(SeqCst) <= SYNCED.load(SeqCst) {
-                        g = WAKE.1.wait_timeout(g, std::time::Duration::from_millis(50)).unwrap_or_else(|e| e.into_inner()).0;
+        let _ = std::thread::Builder::new()
+            .name("darner-heap-twin".into())
+            .spawn(|| {
+                loop {
+                    {
+                        let mut g = WAKE.0.lock().unwrap_or_else(|e| e.into_inner());
+                        while SEQ.load(SeqCst) <= SYNCED.load(SeqCst) {
+                            g = WAKE
+                                .1
+                                .wait_timeout(g, std::time::Duration::from_millis(50))
+                                .unwrap_or_else(|e| e.into_inner())
+                                .0;
+                        }
+                    }
+                    let started = std::time::Instant::now();
+                    let all = {
+                        let _one = SYNC_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+                        sync_all(false, serial_piece())
+                    };
+                    STATS[8].fetch_add(1, Relaxed);
+                    STATS[9].fetch_add(started.elapsed().as_micros() as u64, Relaxed);
+                    // (The kernel did not answer: not again at once, the
+                    // submissions' own syncs ask in the meantime.)
+                    if !all {
+                        std::thread::sleep(std::time::Duration::from_millis(2));
                     }
                 }
-                let started = std::time::Instant::now();
-                let all = {
-                    let _one = SYNC_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-                    sync_all(false, serial_piece())
-                };
-                STATS[8].fetch_add(1, Relaxed);
-                STATS[9].fetch_add(started.elapsed().as_micros() as u64, Relaxed);
-                // (The kernel did not answer: not again at once, the
-                // submissions' own syncs ask in the meantime.)
-                if !all {
-                    std::thread::sleep(std::time::Duration::from_millis(2));
-                }
-            }
-        });
+            });
     });
 }
 
@@ -434,7 +458,11 @@ fn serial_piece() -> Option<usize> {
 fn sync_one(t: &Twin, parallel: bool, most: Option<usize>) -> bool {
     let mut after = t.after.lock().unwrap_or_else(|e| e.into_inner());
     let joined = parallel && most.is_none() && can_join(&after);
-    let most = if parallel && !joined { Some(PIECE) } else { most };
+    let most = if parallel && !joined {
+        Some(PIECE)
+    } else {
+        most
+    };
     let pieces = pieces(t.used.len(), |c| t.used[c].load(SeqCst), most);
     let done: Vec<AtomicU64> = pieces.iter().map(|_| AtomicU64::new(0)).collect();
     let seen: &[u64] = &after;
@@ -500,14 +528,21 @@ fn sync_run(t: &Twin, from: usize, to: usize, since: u64) -> Option<u64> {
         return None;
     };
     // Of each page, the 4 KiB parts written since (the kernel's unit).
-    let parts = crate::watch::parts_written(&pages.iter().map(|&(p, _)| (p, since)).collect::<Vec<_>>());
+    let parts =
+        crate::watch::parts_written(&pages.iter().map(|&(p, _)| (p, since)).collect::<Vec<_>>());
     STATS[4].fetch_add(asking.elapsed().as_micros() as u64, Relaxed);
     let pages: Vec<usize> = pages.iter().map(|&(p, _)| p).collect();
     let mut copied = 0u64;
     for (a, b) in copy_runs(&pages, &parts, from, to) {
         // SAFETY: the title's committed private memory and the twin, mapped,
         // at the same offset; `[a, b)` lies in `[t.start, t.end)`.
-        unsafe { std::ptr::copy_nonoverlapping(a as *const u8, (t.mapped + (a - t.start)) as *mut u8, b - a) };
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                a as *const u8,
+                (t.mapped + (a - t.start)) as *mut u8,
+                b - a,
+            )
+        };
         copied += ((b - a) / 4096) as u64;
     }
     STATS[1].fetch_add(copied, Relaxed);
@@ -517,9 +552,13 @@ fn sync_run(t: &Twin, from: usize, to: usize, since: u64) -> Option<u64> {
 /// A step of ours copied `len` bytes into title memory at `at`: the same
 /// bytes go into the twin now, if it has them.
 pub(crate) fn wrote_through(at: usize, len: usize) {
-    let Some(t) = of(at as u64, len as u64) else { return };
+    let Some(t) = of(at as u64, len as u64) else {
+        return;
+    };
     // SAFETY: the title's memory just written and the twin at the same offset.
-    unsafe { std::ptr::copy_nonoverlapping(at as *const u8, (t.mapped + (at - t.start)) as *mut u8, len) };
+    unsafe {
+        std::ptr::copy_nonoverlapping(at as *const u8, (t.mapped + (at - t.start)) as *mut u8, len)
+    };
 }
 
 /// `DARNER_CBV_ALIGN`, 0 to 2, read once; 0 without `DARNER_HEAP_TWIN=1`.
@@ -535,7 +574,10 @@ pub(crate) fn wrote_through(at: usize, len: usize) {
 pub(crate) fn cbv_align_level() -> u32 {
     static LEVEL: OnceLock<u32> = OnceLock::new();
     *LEVEL.get_or_init(|| {
-        let asked: u32 = std::env::var("DARNER_CBV_ALIGN").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+        let asked: u32 = std::env::var("DARNER_CBV_ALIGN")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(0);
         if asked > 0 && !self::asked() {
             tracing::warn!(asked, "DARNER_CBV_ALIGN needs DARNER_HEAP_TWIN=1: left off");
             return 0;
@@ -608,28 +650,50 @@ pub(crate) fn log(frames: f64) {
 
 /// A buffer over `size` bytes of `heap` from `offset`, which shaders may
 /// read and write.
-fn place_plain(device: &ID3D12Device, heap: &ID3D12Heap, offset: u64, size: u64) -> windows::core::Result<ID3D12Resource> {
+fn place_plain(
+    device: &ID3D12Device,
+    heap: &ID3D12Heap,
+    offset: u64,
+    size: u64,
+) -> windows::core::Result<ID3D12Resource> {
     let desc = D3D12_RESOURCE_DESC {
         Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
         Width: size.max(1),
         Height: 1,
         DepthOrArraySize: 1,
         MipLevels: 1,
-        SampleDesc: windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        SampleDesc: windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
         Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
         Flags: D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
         ..Default::default()
     };
     let mut placed: Option<ID3D12Resource> = None;
     // SAFETY: plain creation in a live heap.
-    unsafe { device.CreatePlacedResource(heap, offset, &desc, D3D12_RESOURCE_STATE_COMMON, None, &mut placed)? };
+    unsafe {
+        device.CreatePlacedResource(
+            heap,
+            offset,
+            &desc,
+            D3D12_RESOURCE_STATE_COMMON,
+            None,
+            &mut placed,
+        )?
+    };
     placed.ok_or_else(windows::core::Error::empty)
 }
 
 /// A buffer over title memory `[at, end)` (64 KiB aligned) in the twin, for
 /// the title memory from `start` (`crate::port::place_in`): the card reads
 /// and writes the twin there.
-pub(crate) fn place(device: &ID3D12Device, at: u64, end: u64, start: u64) -> windows::core::Result<crate::inplace::Placed> {
+pub(crate) fn place(
+    device: &ID3D12Device,
+    at: u64,
+    end: u64,
+    start: u64,
+) -> windows::core::Result<crate::inplace::Placed> {
     let t = of(at, end - at).ok_or_else(windows::core::Error::empty)?;
     // (The card reads it from now on: its twin is kept up to date there.)
     note_used(at, end - at);
@@ -637,8 +701,12 @@ pub(crate) fn place(device: &ID3D12Device, at: u64, end: u64, start: u64) -> win
     // SAFETY: a live buffer.
     let gpu = unsafe { buffer.GetGPUVirtualAddress() } + (start - at);
     Ok(crate::inplace::Placed {
-        buffer, heap: t.heap.clone(), backing: crate::inplace::PlacementBacking::HeapTwin,
-        gpu, bias: start - at, keep: None,
+        buffer,
+        heap: t.heap.clone(),
+        backing: crate::inplace::PlacementBacking::HeapTwin,
+        gpu,
+        bias: start - at,
+        keep: None,
     })
 }
 
@@ -695,10 +763,15 @@ mod tests {
 
     #[test]
     fn runs_of_used_chunks() {
-        let used = [false, true, true, true, false, true, false, false, true, true];
+        let used = [
+            false, true, true, true, false, true, false, false, true, true,
+        ];
         let at = |c: usize| used[c];
         assert_eq!(pieces(used.len(), at, None), vec![(1, 4), (5, 6), (8, 10)]);
-        assert_eq!(pieces(used.len(), at, Some(2)), vec![(1, 3), (3, 4), (5, 6), (8, 10)]);
+        assert_eq!(
+            pieces(used.len(), at, Some(2)),
+            vec![(1, 3), (3, 4), (5, 6), (8, 10)]
+        );
         assert!(pieces(4, |_| false, None).is_empty());
         assert_eq!(pieces(3, |_| true, Some(1)), vec![(0, 1), (1, 2), (2, 3)]);
     }
@@ -718,7 +791,13 @@ mod tests {
         let part = page / 16;
         // Page 2: parts 0, 1 and 15; page 3: part 0 (follows page 2's last).
         let runs = copy_runs(&[2, 3], &[0b1000_0000_0000_0011, 1], 0, usize::MAX);
-        assert_eq!(runs, vec![(2 * page, 2 * page + 2 * part), (2 * page + 15 * part, 3 * page + part)]);
+        assert_eq!(
+            runs,
+            vec![
+                (2 * page, 2 * page + 2 * part),
+                (2 * page + 15 * part, 3 * page + part)
+            ]
+        );
         // Cut to the asked range, and an empty cut left out.
         let runs = copy_runs(&[2], &[u16::MAX], 2 * page + part / 2, 2 * page + part);
         assert_eq!(runs, vec![(2 * page + part / 2, 2 * page + part)]);

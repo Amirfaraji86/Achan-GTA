@@ -88,7 +88,12 @@ fn exported_sdk_version(dll: &[u8]) -> Option<u32> {
     let offset = |rva: u32| -> Option<usize> {
         (0..sections).find_map(|i| {
             let s = table + i * 40;
-            let (size, va, raw_size, raw) = (u32_at(s + 8)?, u32_at(s + 12)?, u32_at(s + 16)?, u32_at(s + 20)?);
+            let (size, va, raw_size, raw) = (
+                u32_at(s + 8)?,
+                u32_at(s + 12)?,
+                u32_at(s + 16)?,
+                u32_at(s + 20)?,
+            );
             (va <= rva && rva < va + size.max(raw_size)).then(|| (rva - va + raw) as usize)
         })
     };
@@ -119,7 +124,9 @@ fn exported_sdk_version(dll: &[u8]) -> Option<u32> {
 /// unreadable (Windows older than 10 2004 reads no `D3D12SDKVersion`), 4.
 #[cfg(windows)]
 fn os_runtime() -> u32 {
-    let system = std::env::var_os("SystemRoot").map(std::path::PathBuf::from).unwrap_or_else(|| r"C:\Windows".into());
+    let system = std::env::var_os("SystemRoot")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| r"C:\Windows".into());
     std::fs::read(system.join("System32").join("D3D12Core.dll"))
         .ok()
         .and_then(|dll| exported_sdk_version(&dll))
@@ -131,7 +138,10 @@ fn os_runtime() -> u32 {
 /// `DARNER_WINDOWS_BUILD` stands in for it (to try Windows 10's path).
 #[cfg(windows)]
 pub(crate) fn windows_build() -> Option<u32> {
-    if let Some(build) = std::env::var("DARNER_WINDOWS_BUILD").ok().and_then(|v| v.trim().parse().ok()) {
+    if let Some(build) = std::env::var("DARNER_WINDOWS_BUILD")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+    {
         return Some(build);
     }
     #[repr(C)]
@@ -147,7 +157,14 @@ pub(crate) fn windows_build() -> Option<u32> {
     unsafe extern "system" {
         fn RtlGetVersion(info: *mut OsVersionInfo) -> i32;
     }
-    let mut info = OsVersionInfo { size: size_of::<OsVersionInfo>() as u32, major: 0, minor: 0, build: 0, platform: 0, service_pack: [0; 128] };
+    let mut info = OsVersionInfo {
+        size: size_of::<OsVersionInfo>() as u32,
+        major: 0,
+        minor: 0,
+        build: 0,
+        platform: 0,
+        service_pack: [0; 128],
+    };
     // SAFETY: `info` is an OSVERSIONINFOW with its size set, as RtlGetVersion takes.
     (unsafe { RtlGetVersion(&mut info) } == 0).then_some(info.build)
 }
@@ -160,7 +177,10 @@ pub(crate) fn on_wine() -> bool {
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetModuleHandleW(name: *const u16) -> *mut core::ffi::c_void;
-        fn GetProcAddress(module: *mut core::ffi::c_void, name: *const u8) -> *const core::ffi::c_void;
+        fn GetProcAddress(
+            module: *mut core::ffi::c_void,
+            name: *const u8,
+        ) -> *const core::ffi::c_void;
     }
     let ntdll: Vec<u16> = "ntdll.dll\0".encode_utf16().collect();
     // SAFETY: both names end in NUL; ntdll is loaded in every process.
@@ -177,7 +197,9 @@ pub(crate) fn on_wine() -> bool {
 #[cfg(windows)]
 pub(crate) fn match_d3d12_core() {
     use std::sync::atomic::Ordering::Relaxed;
-    let Some(core) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("D3D12").join("D3D12Core.dll")))
+    let Some(core) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("D3D12").join("D3D12Core.dll")))
     else {
         return;
     };
@@ -188,13 +210,19 @@ pub(crate) fn match_d3d12_core() {
     match agility_version(&bytes) {
         Some(v) => {
             if v != 614 {
-                println!("{} is the D3D12 Agility SDK 1.{v}: asking Windows for that version.", core.display());
+                println!(
+                    "{} is the D3D12 Agility SDK 1.{v}: asking Windows for that version.",
+                    core.display()
+                );
             }
             D3D12SDKVersion.store(v, Relaxed);
         }
         None => {
             D3D12SDKVersion.store(os_runtime(), Relaxed);
-            println!("{} is not a D3D12 Agility SDK runtime Windows can use: Windows' own is used.", core.display());
+            println!(
+                "{} is not a D3D12 Agility SDK runtime Windows can use: Windows' own is used.",
+                core.display()
+            );
         }
     }
 }
@@ -232,7 +260,8 @@ const DLI_NOTE_PRE_LOAD_LIBRARY: u32 = 1;
 /// A copy of Windows' own Direct3D 12 lies beside this program
 /// ([`check_d3d12_beside`]), so [`delay_load_hook`] loads System32's.
 #[cfg(windows)]
-static WINDOWS_COPY_BESIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static WINDOWS_COPY_BESIDE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// Whether a delay-loaded DLL's name is Direct3D 12's (`d3d12.dll`, in any case).
 #[cfg(windows)]
@@ -255,11 +284,22 @@ fn loads_system32s(notify: u32, name: &[u8], windows_copy_beside: bool) -> bool 
 fn windows_d3d12_version(dll: &[u8]) -> Option<[u32; 4]> {
     let signature = 0xFEEF_04BD_u32.to_le_bytes();
     let at = dll.windows(4).position(|w| w == signature)?;
-    let word = |o: usize| Some(u32::from_le_bytes(dll.get(at + o..at + o + 4)?.try_into().ok()?));
+    let word = |o: usize| {
+        Some(u32::from_le_bytes(
+            dll.get(at + o..at + o + 4)?.try_into().ok()?,
+        ))
+    };
     let (most, least) = (word(8)?, word(12)?);
-    let company: Vec<u8> = "Microsoft Corporation".encode_utf16().flat_map(u16::to_le_bytes).collect();
-    (most >> 16 == 10 && memchr::memmem::find(dll, &company).is_some())
-        .then_some([most >> 16, most & 0xffff, least >> 16, least & 0xffff])
+    let company: Vec<u8> = "Microsoft Corporation"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    (most >> 16 == 10 && memchr::memmem::find(dll, &company).is_some()).then_some([
+        most >> 16,
+        most & 0xffff,
+        least >> 16,
+        least & 0xffff,
+    ])
 }
 
 /// Called by the delay-load helper (build.rs's `/DELAYLOAD:d3d12.dll`) before
@@ -276,7 +316,10 @@ fn windows_d3d12_version(dll: &[u8]) -> Option<[u32; 4]> {
 ///
 /// `info` is the helper's own record, valid for the call.
 #[cfg(windows)]
-unsafe extern "system" fn delay_load_hook(notify: u32, info: *const DelayLoadInfo) -> *mut std::ffi::c_void {
+unsafe extern "system" fn delay_load_hook(
+    notify: u32,
+    info: *const DelayLoadInfo,
+) -> *mut std::ffi::c_void {
     if info.is_null() {
         return std::ptr::null_mut();
     }
@@ -299,12 +342,22 @@ unsafe extern "system" fn delay_load_hook(notify: u32, info: *const DelayLoadInf
 fn system32_d3d12() -> *mut std::ffi::c_void {
     #[link(name = "kernel32")]
     unsafe extern "system" {
-        fn LoadLibraryExW(name: *const u16, file: *mut std::ffi::c_void, flags: u32) -> *mut std::ffi::c_void;
+        fn LoadLibraryExW(
+            name: *const u16,
+            file: *mut std::ffi::c_void,
+            flags: u32,
+        ) -> *mut std::ffi::c_void;
     }
     const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x800;
     let name: Vec<u16> = "d3d12.dll".encode_utf16().chain([0]).collect();
     // SAFETY: a NUL-terminated name, looked for in System32 only.
-    unsafe { LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) }
+    unsafe {
+        LoadLibraryExW(
+            name.as_ptr(),
+            std::ptr::null_mut(),
+            LOAD_LIBRARY_SEARCH_SYSTEM32,
+        )
+    }
 }
 
 /// The delay-load helper's notification hook (delayimp.h's
@@ -314,18 +367,26 @@ fn system32_d3d12() -> *mut std::ffi::c_void {
 #[unsafe(no_mangle)]
 #[used]
 #[allow(non_upper_case_globals)]
-pub static __pfnDliNotifyHook2: Option<unsafe extern "system" fn(u32, *const DelayLoadInfo) -> *mut std::ffi::c_void> =
-    Some(delay_load_hook);
+pub static __pfnDliNotifyHook2: Option<
+    unsafe extern "system" fn(u32, *const DelayLoadInfo) -> *mut std::ffi::c_void,
+> = Some(delay_load_hook);
 
 /// Looks at a `d3d12.dll` beside this program before Direct3D 12 is loaded. A
 /// copy of Windows' own is set aside for System32's ([`delay_load_hook`]), and
 /// that is said; anything else there is loaded as before, unsaid.
 #[cfg(windows)]
 fn check_d3d12_beside() {
-    let Some(beside) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("d3d12.dll"))) else {
+    let Some(beside) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("d3d12.dll")))
+    else {
         return;
     };
-    let Some(v) = std::fs::read(&beside).ok().as_deref().and_then(windows_d3d12_version) else {
+    let Some(v) = std::fs::read(&beside)
+        .ok()
+        .as_deref()
+        .and_then(windows_d3d12_version)
+    else {
         return;
     };
     WINDOWS_COPY_BESIDE.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -624,7 +685,10 @@ fn main() -> Result<()> {
     let command_line: Vec<_> = std::env::args_os().collect();
     // Settings, saves and caches kept under the project's earlier name are found under this one.
     // Not for a look at the help or the version (codeberg #171): those moved the old folder.
-    let only_looking = command_line.iter().skip(1).filter_map(|arg| arg.to_str())
+    let only_looking = command_line
+        .iter()
+        .skip(1)
+        .filter_map(|arg| arg.to_str())
         .any(|arg| matches!(arg, "-h" | "--help" | "-V" | "--version" | "help"));
     darner_core::renamed::carry_over_with(!only_looking);
     // The folders picked in F1 (TOOLS), and the first start after a pick moves the old ones' files.
@@ -648,9 +712,15 @@ fn main() -> Result<()> {
             low.display()
         );
     }
-    let mut options = command_line.iter().skip(1).take_while(|arg| *arg != "--").filter_map(|arg| arg.to_str());
+    let mut options = command_line
+        .iter()
+        .skip(1)
+        .take_while(|arg| *arg != "--")
+        .filter_map(|arg| arg.to_str());
     let explicit = loop {
-        let Some(arg) = options.next() else { break None };
+        let Some(arg) = options.next() else {
+            break None;
+        };
         if arg == "--language" {
             break options.next();
         }
@@ -703,7 +773,8 @@ fn main() -> Result<()> {
     #[cfg(windows)]
     if let Command::Play(options) = &cli.command {
         // (Read before `prepare` clears the `DARNER_...` variables: the menu's restart sets it.)
-        let preload = options.preload || std::env::var_os("DARNER_PRELOAD").is_some_and(|v| v == "1");
+        let preload =
+            options.preload || std::env::var_os("DARNER_PRELOAD").is_some_and(|v| v == "1");
         let clear = std::env::var_os("DARNER_CLEAR_SHADERS").is_some_and(|v| v == "1");
         let named_cache = darner_core::folders::cache_named();
         let own_console = play::console_is_ours();
@@ -711,38 +782,59 @@ fn main() -> Result<()> {
             .and_then(|()| play::prepare(options))
             .inspect_err(play::record_startup_error)
             .and_then(|ready| {
-            // Shaders of an earlier translator are never read again: deleted (and the preload makes them).
-            play::clear_stale_shaders(named_cache);
-            // Not clearing is said and the start goes on: the game makes what it finds missing.
-            if clear && let Err(e) = play::clear_shaders() {
-                println!("{}", i18n::format("play.cache_clear_failed", &[&format!("{e:#}")]));
-            }
-            // An explicit request also runs when the automatic preload already completed.
-            // (After the clearing above: a cache left without made pipelines is preloaded as well, #4176.)
-            let mark = play::preload_needed(&ready);
-            if preload || mark.is_some() {
-                // F1's PRELOAD SHADERS records a completed preload too: the next start does not ask again.
-                play::preload(&ready.exe, mark.as_deref().or(ready.preload_mark.as_deref()));
-            }
-            darner_core::logging::init("info");
-            // F1's MFG UNLOCKER: the mod, before the layer makes its device or loads Streamline.
-            play::load_mfg();
-            // Other mods, each in its own place: after MFG's slot, before the title runs.
-            play::load_mods();
-            let console = if ready.series_s { Console::SeriesS } else { Console::SeriesX };
-            // Every question is asked and answered: the console goes out of the way.
-            play::minimise_console(own_console);
-            run::run(&ready.exe, Unimplemented::Trap, false, true, console).inspect_err(|error| {
-                darner_core::logging::flush(std::time::Duration::from_millis(250));
-                if let Err(log_error) = ready.log_run_error(error) {
-                    eprintln!("{}", i18n::format("play.log_run_error_failed", &[&format_args!("{log_error:#}")]));
+                // Shaders of an earlier translator are never read again: deleted (and the preload makes them).
+                play::clear_stale_shaders(named_cache);
+                // Not clearing is said and the start goes on: the game makes what it finds missing.
+                if clear && let Err(e) = play::clear_shaders() {
+                    println!(
+                        "{}",
+                        i18n::format("play.cache_clear_failed", &[&format!("{e:#}")])
+                    );
                 }
-            })
-        });
+                // An explicit request also runs when the automatic preload already completed.
+                // (After the clearing above: a cache left without made pipelines is preloaded as well, #4176.)
+                let mark = play::preload_needed(&ready);
+                if preload || mark.is_some() {
+                    // F1's PRELOAD SHADERS records a completed preload too: the next start does not ask again.
+                    play::preload(
+                        &ready.exe,
+                        mark.as_deref().or(ready.preload_mark.as_deref()),
+                    );
+                }
+                darner_core::logging::init("info");
+                // F1's MFG UNLOCKER: the mod, before the layer makes its device or loads Streamline.
+                play::load_mfg();
+                // Other mods, each in its own place: after MFG's slot, before the title runs.
+                play::load_mods();
+                let console = if ready.series_s {
+                    Console::SeriesS
+                } else {
+                    Console::SeriesX
+                };
+                // Every question is asked and answered: the console goes out of the way.
+                play::minimise_console(own_console);
+                run::run(&ready.exe, Unimplemented::Trap, false, true, console).inspect_err(
+                    |error| {
+                        darner_core::logging::flush(std::time::Duration::from_millis(250));
+                        if let Err(log_error) = ready.log_run_error(error) {
+                            eprintln!(
+                                "{}",
+                                i18n::format(
+                                    "play.log_run_error_failed",
+                                    &[&format_args!("{log_error:#}")]
+                                )
+                            );
+                        }
+                    },
+                )
+            });
         if let Err(e) = &done
             && bare
         {
-            eprintln!("{}", i18n::format("play.startup_error", &[&format!("{e:#}")]));
+            eprintln!(
+                "{}",
+                i18n::format("play.startup_error", &[&format!("{e:#}")])
+            );
             play::restore_console();
             play::hold_window();
         }
@@ -752,7 +844,10 @@ fn main() -> Result<()> {
     // and standalone shaders/warm/preload clear stale translator artifacts and
     // stamp `translator.txt` so the next `darner play` keeps what they built.
     #[cfg(windows)]
-    if matches!(cli.command, Command::Shaders { .. } | Command::Warm { .. } | Command::Preload { .. }) {
+    if matches!(
+        cli.command,
+        Command::Shaders { .. } | Command::Warm { .. } | Command::Preload { .. }
+    ) {
         let named_cache = darner_core::folders::cache_named();
         play::apply_defaults();
         if !matches!(cli.command, Command::Warm { these: Some(_), .. }) {
@@ -786,11 +881,17 @@ fn main() -> Result<()> {
             warm,
         } => {
             // `DARNER_VIEW_LIMIT=<null slot>`: translate as on a host whose view heap is capped
-            if let Some(n) = std::env::var("DARNER_VIEW_LIMIT").ok().and_then(|v| v.parse().ok()) {
+            if let Some(n) = std::env::var("DARNER_VIEW_LIMIT")
+                .ok()
+                .and_then(|v| v.parse().ok())
+            {
                 darner_shader::emit::set_view_heap_limit(n);
             }
             // `DARNER_HOST_WAVE=32`: translate as for a GPU whose waves are at most 32 lanes
-            if let Some(n) = std::env::var("DARNER_HOST_WAVE").ok().and_then(|v| v.parse().ok()) {
+            if let Some(n) = std::env::var("DARNER_HOST_WAVE")
+                .ok()
+                .and_then(|v| v.parse().ok())
+            {
                 darner_shader::emit::set_host_max_wave(n);
             }
             let jobs = jobs.map(NonZeroUsize::get);
@@ -803,12 +904,29 @@ fn main() -> Result<()> {
             translate::precompile(paths, jobs.map(NonZeroUsize::get))
         }
         #[cfg(windows)]
-        Command::Warm { jobs, limit, again, used, these } => warm::run(jobs, limit, again, used, these),
+        Command::Warm {
+            jobs,
+            limit,
+            again,
+            used,
+            these,
+        } => warm::run(jobs, limit, again, used, these),
         #[cfg(windows)]
-        Command::Preload { paths, jobs, used, all } => {
+        Command::Preload {
+            paths,
+            jobs,
+            used,
+            all,
+        } => {
             // The launcher and the F1 menu's restart pass it as a switch.
             let jobs = jobs
-                .or_else(|| std::env::var("DARNER_PRELOAD_JOBS").ok()?.trim().parse().ok())
+                .or_else(|| {
+                    std::env::var("DARNER_PRELOAD_JOBS")
+                        .ok()?
+                        .trim()
+                        .parse()
+                        .ok()
+                })
                 .filter(|&n| n > 0);
             if let Some(n) = jobs {
                 println!("Preloading on {n} threads at a time (DARNER_PRELOAD_JOBS / --jobs).");
@@ -857,8 +975,15 @@ fn main() -> Result<()> {
         #[cfg(windows)]
         Command::GetMfg => play::get_mfg(),
         #[cfg(windows)]
-        Command::NvProfile { mb, remove, status, exes } => {
-            let own = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
+        Command::NvProfile {
+            mb,
+            remove,
+            status,
+            exes,
+        } => {
+            let own = std::env::current_exe()
+                .ok()
+                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
             let exes = nvprofile::exe_names(own.as_deref(), &exes);
             if remove {
                 nvprofile::remove()
@@ -948,17 +1073,31 @@ fn main() -> Result<()> {
         #[cfg(windows)]
         Command::ZipLogs => zip_logs(),
         #[cfg(windows)]
-        Command::UpscalerCheck { output, device, present, validate, iterations, validate_framegen, lifecycle, frames, focus_wait, combined } => {
+        Command::UpscalerCheck {
+            output,
+            device,
+            present,
+            validate,
+            iterations,
+            validate_framegen,
+            lifecycle,
+            frames,
+            focus_wait,
+            combined,
+        } => {
             let size = output
                 .split_once(['x', 'X'])
                 .and_then(|(w, h)| Some([w.trim().parse().ok()?, h.trim().parse().ok()?]))
                 .ok_or_else(|| anyhow::anyhow!("--output {output}: not <width>x<height>"))?;
             let lines = if combined {
-                darner_hle::streamline::combined_check(size, frames, lifecycle, focus_wait).map_err(anyhow::Error::msg)?
+                darner_hle::streamline::combined_check(size, frames, lifecycle, focus_wait)
+                    .map_err(anyhow::Error::msg)?
             } else if validate_framegen {
-                darner_hle::streamline::framegen_check(size, frames, lifecycle, focus_wait).map_err(anyhow::Error::msg)?
+                darner_hle::streamline::framegen_check(size, frames, lifecycle, focus_wait)
+                    .map_err(anyhow::Error::msg)?
             } else if validate {
-                darner_hle::streamline::verified_check(size, iterations).map_err(anyhow::Error::msg)?
+                darner_hle::streamline::verified_check(size, iterations)
+                    .map_err(anyhow::Error::msg)?
             } else {
                 darner_hle::streamline::check(size, device || present, present)
             };
@@ -977,8 +1116,14 @@ fn zip_logs() -> Result<()> {
     use darner_hle::log_zip;
     let home = log_zip::home().context("no %LOCALAPPDATA% (or DARNER_HOME) to find the logs in")?;
     let data = darner_core::Config::load()?.data_dir;
-    let (zip, names) = log_zip::make(&home, &log_zip::titles_in(&data), None)
-        .with_context(|| format!("zipping the logs in {} and {}", home.join("logs").display(), data.display()))?;
+    let (zip, names) =
+        log_zip::make(&home, &log_zip::titles_in(&data), None).with_context(|| {
+            format!(
+                "zipping the logs in {} and {}",
+                home.join("logs").display(),
+                data.display()
+            )
+        })?;
     for name in &names {
         println!("in the zip: {name}");
     }
@@ -986,7 +1131,11 @@ fn zip_logs() -> Result<()> {
         println!("No log file is in the zip.");
     }
     let size = std::fs::metadata(&zip).map_or(0, |m| m.len());
-    println!("Logs zipped ({} KB): {}", size.div_ceil(1024), zip.display());
+    println!(
+        "Logs zipped ({} KB): {}",
+        size.div_ceil(1024),
+        zip.display()
+    );
     println!("Attach this zip to your issue.");
     log_zip::show(&zip);
     Ok(())
@@ -1071,17 +1220,37 @@ mod tests {
     #[test]
     fn options_alone_are_plays() {
         let with = |a: &[&str]| -> Vec<String> {
-            super::with_play(a.iter().map(Into::into).collect()).iter().map(|a| a.to_string_lossy().into_owned()).collect()
+            super::with_play(a.iter().map(Into::into).collect())
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect()
         };
         assert_eq!(with(&["darner"]), ["darner", "play"]);
-        assert_eq!(with(&["darner", "--set", "DARNER_X=1"]), ["darner", "play", "--set", "DARNER_X=1"]);
-        assert_eq!(with(&["darner", "play", "--set", "DARNER_X=1"]), ["darner", "play", "--set", "DARNER_X=1"]);
+        assert_eq!(
+            with(&["darner", "--set", "DARNER_X=1"]),
+            ["darner", "play", "--set", "DARNER_X=1"]
+        );
+        assert_eq!(
+            with(&["darner", "play", "--set", "DARNER_X=1"]),
+            ["darner", "play", "--set", "DARNER_X=1"]
+        );
         assert_eq!(with(&["darner", "--help"]), ["darner", "--help"]);
         assert_eq!(with(&["darner", "preload"]), ["darner", "preload"]);
-        assert_eq!(with(&["darner", "--language", "zh-CN", "preload"]), ["darner", "--language", "zh-CN", "preload"]);
-        assert_eq!(with(&["darner", "--language=zh-CN", "--help"]), ["darner", "--language=zh-CN", "--help"]);
-        assert_eq!(with(&["darner", "--language=zh-CN", "--set", "DARNER_X=1"]), ["darner", "--language=zh-CN", "play", "--set", "DARNER_X=1"]);
-        assert!(Cli::try_parse_from(with(&["darner", "--set", "DARNER_TEX_PARK_MAX_MB=3072"])).is_ok());
+        assert_eq!(
+            with(&["darner", "--language", "zh-CN", "preload"]),
+            ["darner", "--language", "zh-CN", "preload"]
+        );
+        assert_eq!(
+            with(&["darner", "--language=zh-CN", "--help"]),
+            ["darner", "--language=zh-CN", "--help"]
+        );
+        assert_eq!(
+            with(&["darner", "--language=zh-CN", "--set", "DARNER_X=1"]),
+            ["darner", "--language=zh-CN", "play", "--set", "DARNER_X=1"]
+        );
+        assert!(
+            Cli::try_parse_from(with(&["darner", "--set", "DARNER_TEX_PARK_MAX_MB=3072"])).is_ok()
+        );
     }
 
     fn parse_shader_jobs(args: &[&str], job_args: &[&str]) -> Result<Option<usize>, clap::Error> {
@@ -1154,9 +1323,11 @@ mod tests {
         .unwrap_err();
 
         assert_eq!(lines.len(), 2);
-        assert!(lines
-            .iter()
-            .all(|line| line.starts_with("POLICY VIOLATION: ")));
+        assert!(
+            lines
+                .iter()
+                .all(|line| line.starts_with("POLICY VIOLATION: "))
+        );
         assert!(error.to_string().contains('2'));
     }
 
@@ -1193,8 +1364,10 @@ mod tests {
     /// Under Wine, ntdll has the export the check looks for.
     #[test]
     fn windows_is_not_wine() {
-        let ntdll = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(r"System32\ntdll.dll");
-        let wine = std::fs::read(ntdll).is_ok_and(|bytes| bytes.windows(16).any(|name| name == b"wine_get_version"));
+        let ntdll = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+            .join(r"System32\ntdll.dll");
+        let wine = std::fs::read(ntdll)
+            .is_ok_and(|bytes| bytes.windows(16).any(|name| name == b"wine_get_version"));
         assert_eq!(super::on_wine(), wine);
     }
 
@@ -1222,9 +1395,12 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_own_runtime_tells_its_version() {
-        let system = std::env::var_os("SystemRoot").map(std::path::PathBuf::from).unwrap();
+        let system = std::env::var_os("SystemRoot")
+            .map(std::path::PathBuf::from)
+            .unwrap();
         if let Ok(dll) = std::fs::read(system.join("System32").join("D3D12Core.dll")) {
-            let v = super::exported_sdk_version(&dll).expect("System32's D3D12Core.dll exports D3D12SDKVersion");
+            let v = super::exported_sdk_version(&dll)
+                .expect("System32's D3D12Core.dll exports D3D12SDKVersion");
             // Older Windows runtimes may export versions below 4.
             assert_eq!(super::os_runtime(), v.min(614));
         }
@@ -1244,32 +1420,65 @@ mod tests {
             fn GetModuleFileNameW(module: *mut std::ffi::c_void, name: *mut u16, size: u32) -> u32;
         }
         let pre = super::DLI_NOTE_PRE_LOAD_LIBRARY;
-        assert!(super::loads_system32s(pre, b"D3D12.dll", true) && super::loads_system32s(pre, b"d3d12.dll", true));
-        assert!(!super::loads_system32s(pre, b"d3d12.dll", false), "nothing beside it, or not Windows' own");
-        assert!(!super::loads_system32s(pre, b"dxgi.dll", true) && !super::loads_system32s(pre, b"D3D12Core.dll", true));
-        assert!(!super::loads_system32s(0, b"d3d12.dll", true), "dliStartProcessing is not a load");
+        assert!(
+            super::loads_system32s(pre, b"D3D12.dll", true)
+                && super::loads_system32s(pre, b"d3d12.dll", true)
+        );
+        assert!(
+            !super::loads_system32s(pre, b"d3d12.dll", false),
+            "nothing beside it, or not Windows' own"
+        );
+        assert!(
+            !super::loads_system32s(pre, b"dxgi.dll", true)
+                && !super::loads_system32s(pre, b"D3D12Core.dll", true)
+        );
+        assert!(
+            !super::loads_system32s(0, b"d3d12.dll", true),
+            "dliStartProcessing is not a load"
+        );
 
         // Windows' own file reads as one; a version resource of its numbering
         // without Microsoft's name, Microsoft's name in another numbering, and
         // no version resource do not.
-        let system = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+        let system =
+            std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
         let own = std::fs::read(system.join("d3d12.dll")).unwrap();
         // Under Wine, System32's d3d12.dll is vkd3d-proton's, not Windows' own.
         let windows_own = if super::on_wine() { None } else { Some(10) };
-        assert_eq!(super::windows_d3d12_version(&own).map(|v| v[0]), windows_own);
+        assert_eq!(
+            super::windows_d3d12_version(&own).map(|v| v[0]),
+            windows_own
+        );
         let fixed = |v: [u32; 4]| -> Vec<u8> {
             let mut b = vec![0u8; 40];
-            for w in [0xFEEF_04BD_u32, 0x0001_0000, (v[0] << 16) | v[1], (v[2] << 16) | v[3]] {
+            for w in [
+                0xFEEF_04BD_u32,
+                0x0001_0000,
+                (v[0] << 16) | v[1],
+                (v[2] << 16) | v[3],
+            ] {
                 b.extend_from_slice(&w.to_le_bytes());
             }
             b.extend_from_slice(&[0u8; 16]);
             b
         };
-        let company: Vec<u8> = "Microsoft Corporation".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let company: Vec<u8> = "Microsoft Corporation"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
         let windows_10_2004 = [fixed([10, 0, 19041, 423]), company.clone()].concat();
-        assert_eq!(super::windows_d3d12_version(&windows_10_2004), Some([10, 0, 19041, 423]));
-        assert_eq!(super::windows_d3d12_version(&fixed([10, 0, 19041, 423])), None);
-        assert_eq!(super::windows_d3d12_version(&[fixed([2, 13, 0, 0]), company].concat()), None);
+        assert_eq!(
+            super::windows_d3d12_version(&windows_10_2004),
+            Some([10, 0, 19041, 423])
+        );
+        assert_eq!(
+            super::windows_d3d12_version(&fixed([10, 0, 19041, 423])),
+            None
+        );
+        assert_eq!(
+            super::windows_d3d12_version(&[fixed([2, 13, 0, 0]), company].concat()),
+            None
+        );
         assert_eq!(super::windows_d3d12_version(b"not a dll"), None);
 
         // and what the hook then loads is System32's
@@ -1277,9 +1486,16 @@ mod tests {
         assert!(!module.is_null());
         let mut buf = [0u16; 1024];
         // SAFETY: a loaded module, its file name into a buffer of the given size.
-        let len = unsafe { GetModuleFileNameW(module, buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        let len =
+            unsafe { GetModuleFileNameW(module, buf.as_mut_ptr(), buf.len() as u32) } as usize;
         let path = String::from_utf16_lossy(&buf[..len]).to_ascii_lowercase();
-        assert_eq!(path, system.join("d3d12.dll").to_string_lossy().to_ascii_lowercase());
+        assert_eq!(
+            path,
+            system
+                .join("d3d12.dll")
+                .to_string_lossy()
+                .to_ascii_lowercase()
+        );
     }
 
     #[cfg(windows)]
@@ -1299,5 +1515,4 @@ mod tests {
 
         assert!(super::Cli::try_parse_from(["darner", "preload", "--used", "--all"]).is_err());
     }
-
 }

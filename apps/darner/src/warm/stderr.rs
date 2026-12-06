@@ -11,12 +11,16 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{
-    ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_PIPE_NOT_CONNECTED, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
+    ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_PIPE_NOT_CONNECTED, GENERIC_WRITE, HANDLE,
+    INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_FIRST_PIPE_INSTANCE, OPEN_EXISTING, PIPE_ACCESS_INBOUND, ReadFile,
+    CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_FIRST_PIPE_INSTANCE, OPEN_EXISTING,
+    PIPE_ACCESS_INBOUND, ReadFile,
 };
-use windows_sys::Win32::System::Pipes::{CreateNamedPipeW, PIPE_NOWAIT, PIPE_REJECT_REMOTE_CLIENTS};
+use windows_sys::Win32::System::Pipes::{
+    CreateNamedPipeW, PIPE_NOWAIT, PIPE_REJECT_REMOTE_CLIENTS,
+};
 
 const RETAIN: usize = 8 * 1024;
 const READ: usize = 4 * 1024;
@@ -49,8 +53,16 @@ impl Capture {
         let (read, write) = pipe()?;
         let stopping = Arc::new(AtomicBool::new(false));
         let stop = stopping.clone();
-        let reader = thread::Builder::new().name("darner-warm-stderr".into()).spawn(move || drain(read, &stop))?;
-        Ok((Self { stopping, reader: Some(reader) }, write))
+        let reader = thread::Builder::new()
+            .name("darner-warm-stderr".into())
+            .spawn(move || drain(read, &stop))?;
+        Ok((
+            Self {
+                stopping,
+                reader: Some(reader),
+            },
+            write,
+        ))
     }
 
     pub(super) fn finish(&mut self) -> Option<Tail> {
@@ -82,14 +94,28 @@ fn pipe() -> io::Result<(OwnedHandle, OwnedHandle)> {
     // SAFETY: name is NUL-terminated. Null attributes request defaults.
     let read = owned(unsafe {
         CreateNamedPipeW(
-            name.as_ptr(), PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
-            PIPE_NOWAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 0, READ as u32, 0, null(),
+            name.as_ptr(),
+            PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_NOWAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            1,
+            0,
+            READ as u32,
+            0,
+            null(),
         )
     })?;
     // Default client mode is blocking. Only the reader is in PIPE_NOWAIT.
     // SAFETY: name is valid and no security or template handle is supplied.
     let write = owned(unsafe {
-        CreateFileW(name.as_ptr(), GENERIC_WRITE, 0, null(), OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, null_mut())
+        CreateFileW(
+            name.as_ptr(),
+            GENERIC_WRITE,
+            0,
+            null(),
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,
+            null_mut(),
+        )
     })?;
     Ok((read, write))
 }
@@ -103,7 +129,11 @@ fn owned(handle: HANDLE) -> io::Result<OwnedHandle> {
 }
 
 fn drain(read: OwnedHandle, stopping: &AtomicBool) -> Tail {
-    let mut tail = Tail { bytes: VecDeque::with_capacity(RETAIN), total: 0, incomplete: false };
+    let mut tail = Tail {
+        bytes: VecDeque::with_capacity(RETAIN),
+        total: 0,
+        incomplete: false,
+    };
     let mut buf = [0; READ];
     let mut idle_ms = 1;
     let mut final_reads = 0;
@@ -120,14 +150,25 @@ fn drain(read: OwnedHandle, stopping: &AtomicBool) -> Tail {
         let mut n = 0;
         // SAFETY: the handle is the live PIPE_NOWAIT read end and the pointers
         // name writable storage for this synchronous, nonwaiting read.
-        let ok = unsafe { ReadFile(read.as_raw_handle(), buf.as_mut_ptr(), READ as u32, &mut n, null_mut()) };
+        let ok = unsafe {
+            ReadFile(
+                read.as_raw_handle(),
+                buf.as_mut_ptr(),
+                READ as u32,
+                &mut n,
+                null_mut(),
+            )
+        };
         if ok != 0 && n != 0 {
             tail.add(&buf[..n as usize]);
             idle_ms = 1;
             continue;
         }
         if ok == 0 {
-            match io::Error::last_os_error().raw_os_error().map(|code| code as u32) {
+            match io::Error::last_os_error()
+                .raw_os_error()
+                .map(|code| code as u32)
+            {
                 Some(ERROR_BROKEN_PIPE | ERROR_PIPE_NOT_CONNECTED) => break,
                 Some(ERROR_NO_DATA) => {}
                 _ => {

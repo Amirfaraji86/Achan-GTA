@@ -37,7 +37,9 @@ pub(super) fn on() -> bool {
     *ON.get_or_init(|| {
         let on = std::env::var_os("DARNER_HEAP_FEED").is_some_and(|v| v == "1");
         if on {
-            tracing::info!("DARNER_HEAP_FEED=1: sends go into the card's copies on a copy queue of their own");
+            tracing::info!(
+                "DARNER_HEAP_FEED=1: sends go into the card's copies on a copy queue of their own"
+            );
         }
         on
     })
@@ -120,10 +122,15 @@ pub(super) unsafe fn prepare<'a>(
     copies.peek()?;
     let kept = {
         let mut guard = FEED.lock().unwrap_or_else(|e| e.into_inner());
-        let feed = guard.get_or_insert_with(|| make_feed(&host.device)).as_mut()?;
+        let feed = guard
+            .get_or_insert_with(|| make_feed(&host.device))
+            .as_mut()?;
         // SAFETY: a plain query.
         let done = unsafe { feed.copied.GetCompletedValue() };
-        feed.free.iter().position(|k| k.after <= done).map(|i| feed.free.swap_remove(i))
+        feed.free
+            .iter()
+            .position(|k| k.after <= done)
+            .map(|i| feed.free.swap_remove(i))
     };
     // SAFETY: a kept list's last run finished (its value was reached); a new
     // one is closed until reset here. The caller's buffers are live.
@@ -132,11 +139,21 @@ pub(super) unsafe fn prepare<'a>(
             let kept = match kept {
                 Some(kept) => kept,
                 None => {
-                    let allocator = host.device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_COPY)?;
-                    let list: ID3D12GraphicsCommandList =
-                        host.device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_COPY, &allocator, None)?;
+                    let allocator = host
+                        .device
+                        .CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_COPY)?;
+                    let list: ID3D12GraphicsCommandList = host.device.CreateCommandList(
+                        0,
+                        D3D12_COMMAND_LIST_TYPE_COPY,
+                        &allocator,
+                        None,
+                    )?;
                     list.Close()?;
-                    Kept { allocator, list, after: 0 }
+                    Kept {
+                        allocator,
+                        list,
+                        after: 0,
+                    }
                 }
             };
             kept.allocator.Reset()?;
@@ -151,7 +168,11 @@ pub(super) unsafe fn prepare<'a>(
                 }
             }
             kept.list.Close()?;
-            Ok(Run { kept, copies: n, bytes })
+            Ok(Run {
+                kept,
+                copies: n,
+                bytes,
+            })
         })()
     };
     match made {
@@ -171,9 +192,15 @@ impl Run {
     pub(super) fn send(self, drawing: &ID3D12CommandQueue) {
         let mut guard = FEED.lock().unwrap_or_else(|e| e.into_inner());
         let Some(Some(feed)) = guard.as_mut() else {
-            fail(format_args!("DARNER_HEAP_FEED: a run of copies with no copy queue"));
+            fail(format_args!(
+                "DARNER_HEAP_FEED: a run of copies with no copy queue"
+            ));
         };
-        let Run { mut kept, copies, bytes } = self;
+        let Run {
+            mut kept,
+            copies,
+            bytes,
+        } = self;
         // SAFETY: our queues and fences; the list is closed and its buffers
         // are the caller's (kept until the submission has finished).
         let sent = unsafe {
@@ -191,7 +218,9 @@ impl Run {
             })()
         };
         if let Err(e) = sent {
-            fail(format_args!("DARNER_HEAP_FEED: copies could not be ordered on the copy queue ({e})"));
+            fail(format_args!(
+                "DARNER_HEAP_FEED: copies could not be ordered on the copy queue ({e})"
+            ));
         }
         kept.after = feed.copied_sent;
         feed.free.push(kept);
@@ -217,7 +246,8 @@ pub(super) fn line(frames: f64) {
     if !on() {
         return;
     }
-    let [runs, copies, bytes, stayed] = [0, 1, 2, 3].map(|i| STATS[i].swap(0, Ordering::Relaxed) as f64 / frames);
+    let [runs, copies, bytes, stayed] =
+        [0, 1, 2, 3].map(|i| STATS[i].swap(0, Ordering::Relaxed) as f64 / frames);
     tracing::info!(
         "DARNER_HEAP_FEED: {runs:.1} copy-queue runs/frame, {copies:.0} copies, {:.1} MB/frame; {stayed:.1} sends/frame stayed on the drawing queue",
         bytes / 1048576.0
@@ -240,11 +270,19 @@ mod tests {
             let fence: ID3D12Fence = host.device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
             assert!(prepare(host, std::iter::empty()).is_none());
             for round in 1..=3u64 {
-                let expected: Vec<u8> = (0..4096).map(|i| (i as u8).wrapping_mul(31).wrapping_add(round as u8)).collect();
+                let expected: Vec<u8> = (0..4096)
+                    .map(|i| (i as u8).wrapping_mul(31).wrapping_add(round as u8))
+                    .collect();
                 std::ptr::copy_nonoverlapping(expected.as_ptr(), data, 4096);
                 // Ranges as a send makes them: separate, unaligned, one empty.
                 let copies = [(0u64, 5u64, 13u64), (1000, 1000, 0), (2048, 100, 777)];
-                let run = prepare(host, copies.iter().map(|&(at, from, n)| (&card, at, &source, from, n))).unwrap();
+                let run = prepare(
+                    host,
+                    copies
+                        .iter()
+                        .map(|&(at, from, n)| (&card, at, &source, from, n)),
+                )
+                .unwrap();
                 assert_eq!((run.copies, run.bytes), (2, 790));
                 allocator.Reset().unwrap();
                 list.Reset(&allocator, None).unwrap();
@@ -253,9 +291,12 @@ mod tests {
                 list.CopyBufferRegion(&readback, 0, &card, 0, 4096);
                 list.Close().unwrap();
                 run.send(&host.queue);
-                host.queue.ExecuteCommandLists(&[Some(list.cast().unwrap())]);
+                host.queue
+                    .ExecuteCommandLists(&[Some(list.cast().unwrap())]);
                 host.queue.Signal(&fence, round).unwrap();
-                fence.SetEventOnCompletion(round, HANDLE::default()).unwrap();
+                fence
+                    .SetEventOnCompletion(round, HANDLE::default())
+                    .unwrap();
                 let bytes = std::slice::from_raw_parts(result, 4096);
                 assert_eq!(&bytes[..13], &expected[5..18]);
                 assert_eq!(&bytes[2048..2048 + 777], &expected[100..877]);

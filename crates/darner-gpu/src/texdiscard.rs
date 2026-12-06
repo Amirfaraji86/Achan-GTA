@@ -136,7 +136,11 @@ impl Given {
 
     fn overlapping(&self, start: usize, end: usize) -> Vec<(usize, usize)> {
         let low = start.saturating_sub(self.longest);
-        self.map.range(low..end).filter(|&(_, &e)| e > start).map(|(&s, &e)| (s, e)).collect()
+        self.map
+            .range(low..end)
+            .filter(|&(_, &e)| e > start)
+            .map(|(&s, &e)| (s, e))
+            .collect()
     }
 }
 
@@ -196,7 +200,18 @@ pub(crate) fn keep(resource: usize, serial: u64, first: u32, start: usize, end: 
     let mut keeping = KEEPING.lock().unwrap_or_else(|e| e.into_inner());
     let keeping = keeping.get_or_insert_with(Keeping::default);
     keeping.remove(resource);
-    keeping.by_resource.insert(resource, Kept { serial, first, start, end, asked, checked: crate::frame::current(), pending: false });
+    keeping.by_resource.insert(
+        resource,
+        Kept {
+            serial,
+            first,
+            start,
+            end,
+            asked,
+            checked: crate::frame::current(),
+            pending: false,
+        },
+    );
     keeping.at.insert((start, resource), end);
     keeping.longest = keeping.longest.max(end - start);
     KEPT_N.store(keeping.by_resource.len(), Relaxed);
@@ -225,9 +240,18 @@ pub(crate) fn pending(resource: usize, serial: u64, start: usize, end: usize) {
     let mut keeping = KEEPING.lock().unwrap_or_else(|e| e.into_inner());
     let keeping = keeping.get_or_insert_with(Keeping::default);
     keeping.remove(resource);
-    keeping
-        .by_resource
-        .insert(resource, Kept { serial, first: 0, start, end, asked: 0, checked: 0, pending: true });
+    keeping.by_resource.insert(
+        resource,
+        Kept {
+            serial,
+            first: 0,
+            start,
+            end,
+            asked: 0,
+            checked: 0,
+            pending: true,
+        },
+    );
     keeping.at.insert((start, resource), end);
     keeping.longest = keeping.longest.max(end - start);
     KEPT_N.store(keeping.by_resource.len(), Relaxed);
@@ -238,8 +262,13 @@ pub(crate) fn pending(resource: usize, serial: u64, start: usize, end: usize) {
 /// copy or upload came since); it is taken out either way.
 pub(crate) fn take_pending(resource: usize, serial: u64) -> bool {
     let mut keeping = KEEPING.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(keeping) = keeping.as_mut() else { return false };
-    let stands = keeping.by_resource.get(&resource).is_some_and(|k| k.pending && k.serial == serial);
+    let Some(keeping) = keeping.as_mut() else {
+        return false;
+    };
+    let stands = keeping
+        .by_resource
+        .get(&resource)
+        .is_some_and(|k| k.pending && k.serial == serial);
     if stands {
         keeping.remove(resource);
     }
@@ -268,8 +297,12 @@ pub(crate) fn written(at: usize, len: usize) {
         return;
     };
     let low = at.saturating_sub(keeping.longest);
-    let hit: Vec<usize> =
-        keeping.at.range((low, 0)..(end, 0)).filter(|&(_, &e)| e > at).map(|(&(_, r), _)| r).collect();
+    let hit: Vec<usize> = keeping
+        .at
+        .range((low, 0)..(end, 0))
+        .filter(|&(_, &e)| e > at)
+        .map(|(&(_, r), _)| r)
+        .collect();
     for resource in hit {
         if keeping.remove(resource) {
             STATS[3].fetch_add(1, Relaxed);
@@ -284,7 +317,11 @@ pub(crate) fn written(at: usize, len: usize) {
 pub(crate) fn give_up(start: usize, len: usize) -> Option<u64> {
     let runtime = RUNTIME.get()?;
     let end = start.checked_add(len)?;
-    GIVEN.write().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Given::default).insert(start, end);
+    GIVEN
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Given::default)
+        .insert(start, end);
     let mut views = Vec::new();
     let given = (runtime.give_up)(start, len, &mut views);
     let mut g = GIVEN.write().unwrap_or_else(|e| e.into_inner());
@@ -352,9 +389,26 @@ mod tests {
 /// per check and logged every 5 s while counting: which check stops them.
 pub(crate) static GATES: [AtomicU64; 20] = [const { AtomicU64::new(0) }; 20];
 const GATE_NAMES: [&str; 20] = [
-    "skip_path", "may:on_demand", "may:once", "may:exact", "may:never_detiled", "may:too_recent",
-    "once_path", "entered", "given_or_not_uploaded_or_dirty", "not_mine", "no_hash", "not_asked_or_dirty",
-    "not_committed", "written_since", "runtime_gave_0", "given", "pending_dropped", "may:ok", "", "",
+    "skip_path",
+    "may:on_demand",
+    "may:once",
+    "may:exact",
+    "may:never_detiled",
+    "may:too_recent",
+    "once_path",
+    "entered",
+    "given_or_not_uploaded_or_dirty",
+    "not_mine",
+    "no_hash",
+    "not_asked_or_dirty",
+    "not_committed",
+    "written_since",
+    "runtime_gave_0",
+    "given",
+    "pending_dropped",
+    "may:ok",
+    "",
+    "",
 ];
 static GATES_LOGGED: AtomicU64 = AtomicU64::new(0);
 
@@ -363,7 +417,11 @@ pub(crate) fn gate(i: usize) {
     GATES[i].fetch_add(1, Relaxed);
     let now = crate::host::now_ms();
     let last = GATES_LOGGED.load(Relaxed);
-    if now >= last + 5000 && GATES_LOGGED.compare_exchange(last, now, Relaxed, Relaxed).is_ok() {
+    if now >= last + 5000
+        && GATES_LOGGED
+            .compare_exchange(last, now, Relaxed, Relaxed)
+            .is_ok()
+    {
         let s: Vec<String> = GATES
             .iter()
             .zip(GATE_NAMES)

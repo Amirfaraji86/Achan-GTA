@@ -322,17 +322,33 @@ fn main() {
             println!("cargo:rerun-if-changed={p}");
         }
     }
-    let build = std::env::var("DARNER_BUILD_NAME").ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| {
-        match git(&["describe", "--tags", "--match", "v20*", "--long", "HEAD"]) {
-            // tag-commits-gHASH
-            Some(d) => {
-                let mut parts = d.rsplitn(3, '-');
-                let (_, since, tag) = (parts.next(), parts.next().unwrap_or("0"), parts.next().unwrap_or(&d));
-                if since == "0" { tag.to_owned() } else { format!("{tag}-{since}") }
+    let build = std::env::var("DARNER_BUILD_NAME")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| {
+            match git(&["describe", "--tags", "--match", "v20*", "--long", "HEAD"]) {
+                // tag-commits-gHASH
+                Some(d) => {
+                    let mut parts = d.rsplitn(3, '-');
+                    let (_, since, tag) = (
+                        parts.next(),
+                        parts.next().unwrap_or("0"),
+                        parts.next().unwrap_or(&d),
+                    );
+                    if since == "0" {
+                        tag.to_owned()
+                    } else {
+                        format!("{tag}-{since}")
+                    }
+                }
+                None => {
+                    git(&["rev-parse", "--short=8", "HEAD"]).unwrap_or_else(|| "unknown".to_owned())
+                }
             }
-            None => git(&["rev-parse", "--short=8", "HEAD"]).unwrap_or_else(|| "unknown".to_owned()),
-        }
-    });
+        });
     println!("cargo:rustc-env=DARNER_BUILD={build}");
-    println!("cargo:rustc-env=DARNER_TRANSLATOR={}", hash.finalize().to_hex());
+    println!(
+        "cargo:rustc-env=DARNER_TRANSLATOR={}",
+        hash.finalize().to_hex()
+    );
 }

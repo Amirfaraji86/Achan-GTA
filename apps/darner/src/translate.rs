@@ -161,10 +161,12 @@ struct Checks<'a> {
 /// A missing scan root is an input error. Once inside a title folder, keep
 /// walking past inaccessible entries so the rest can still be translated.
 fn scan_entries(root: &Path) -> impl Iterator<Item = Result<walkdir::DirEntry>> {
-    walkdir::WalkDir::new(root).into_iter().filter_map(|entry| match entry {
-        Err(e) if e.depth() > 0 => None,
-        entry => Some(entry.context("cannot scan shader input")),
-    })
+    walkdir::WalkDir::new(root)
+        .into_iter()
+        .filter_map(|entry| match entry {
+            Err(e) if e.depth() > 0 => None,
+            entry => Some(entry.context("cannot scan shader input")),
+        })
 }
 
 /// `translate --warm <file>`: the containers whose hash the file names are
@@ -184,11 +186,17 @@ pub fn warm(paths: Vec<PathBuf>, file: &Path, jobs: Option<usize>) -> Result<()>
                 }
             }
         }
-        anyhow::ensure!(!wanted.is_empty(), "no 16-digit shader hash in {}", file.display());
+        anyhow::ensure!(
+            !wanted.is_empty(),
+            "no 16-digit shader hash in {}",
+            file.display()
+        );
     }
     // `DARNER_WARM_SECONDS=<n>`: stop taking new shaders after n seconds
     // (what is done stays in the cache; the next warm-up goes on from there).
-    let limit = std::env::var("DARNER_WARM_SECONDS").ok().and_then(|v| v.trim().parse::<u64>().ok());
+    let limit = std::env::var("DARNER_WARM_SECONDS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok());
     let cfg = darner_core::Config::load()?;
     darner_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?);
     let paths = crate::default_paths(paths)?;
@@ -231,7 +239,9 @@ pub fn warm(paths: Vec<PathBuf>, file: &Path, jobs: Option<usize>) -> Result<()>
                                 counts[3].fetch_add(1, Ordering::Relaxed);
                                 break;
                             }
-                            if (!all && !wanted.contains(&hash)) || !lock(&done).insert(hash.clone()) {
+                            if (!all && !wanted.contains(&hash))
+                                || !lock(&done).insert(hash.clone())
+                            {
                                 continue;
                             }
                             // `DARNER_SHADER_SAVE=<dir>` (outside the repository): each container asked for,
@@ -241,7 +251,10 @@ pub fn warm(paths: Vec<PathBuf>, file: &Path, jobs: Option<usize>) -> Result<()>
                             }
                             let n = counts[4].fetch_add(1, Ordering::Relaxed) + 1;
                             if n.is_multiple_of(1000) {
-                                println!("warm-up      {n} shaders so far, {:.0} s", began.elapsed().as_secs_f64());
+                                println!(
+                                    "warm-up      {n} shaders so far, {:.0} s",
+                                    began.elapsed().as_secs_f64()
+                                );
                             }
                             let which = match darner_hle::modules::d3d12x::warm_shader(&bytes) {
                                 Ok(true) => 0,
@@ -256,8 +269,16 @@ pub fn warm(paths: Vec<PathBuf>, file: &Path, jobs: Option<usize>) -> Result<()>
         }
     }
     let [translated, there, failed] = [0, 1, 2].map(|i| counts[i].load(Ordering::Relaxed));
-    let asked = if all { "all".to_owned() } else { wanted.len().to_string() };
-    let stopped = if counts[3].load(Ordering::Relaxed) > 0 { " (stopped at the time limit)" } else { "" };
+    let asked = if all {
+        "all".to_owned()
+    } else {
+        wanted.len().to_string()
+    };
+    let stopped = if counts[3].load(Ordering::Relaxed) > 0 {
+        " (stopped at the time limit)"
+    } else {
+        ""
+    };
     println!(
         "warm-up      {asked} hashes asked, {} found: {translated} translated now, {there} in the cache already, {failed} do not translate; {:.1} s on {threads} threads{stopped}",
         translated + there + failed,
@@ -274,7 +295,10 @@ pub fn run(
     jobs: Option<usize>,
 ) -> Result<()> {
     // Dumped shaders and validator reports are game-derived (rule #1).
-    for dir in ["DARNER_EMIT_DUMP", "DARNER_FAIL_DUMP"].into_iter().filter_map(std::env::var_os) {
+    for dir in ["DARNER_EMIT_DUMP", "DARNER_FAIL_DUMP"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+    {
         darner_core::ensure_outside_repo(Path::new(&dir))?;
     }
     if let Ok(spec) = std::env::var("DARNER_DUMP_MATCH")
@@ -285,11 +309,16 @@ pub fn run(
     let paths = crate::default_paths(paths)?;
     // `DARNER_HOST_MAX_WAVE=32`: translate as for a host whose waves have
     // at most 32 lanes (as the runtime does on such a card).
-    if let Some(n) = std::env::var("DARNER_HOST_MAX_WAVE").ok().and_then(|v| v.parse().ok()) {
+    if let Some(n) = std::env::var("DARNER_HOST_MAX_WAVE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
         darner_shader::emit::set_host_max_wave(n);
     }
     // `DARNER_HOST_RDNA=1`: as for an AMD RDNA card (`DARNER_RDNA_FLOAT`).
-    darner_shader::emit::set_host_rdna(std::env::var_os("DARNER_HOST_RDNA").is_some_and(|v| v == "1"));
+    darner_shader::emit::set_host_rdna(
+        std::env::var_os("DARNER_HOST_RDNA").is_some_and(|v| v == "1"),
+    );
     let dll = validate.then(Validator::default_path).flatten();
     if validate {
         Validator::load(dll.as_deref()).map_err(anyhow::Error::msg)?;
@@ -412,15 +441,18 @@ pub fn run(
                     && emit::mesh_link_enabled()
                     && emit::mesh_requires_link(&vs.dxil).unwrap_or(false)
                 {
-                    emit::link_pixel(pixel_source).map_err(|e| e.to_string()).and_then(|mut ps| {
-                        let mut ms = emit::link_mesh(source, Some(&ps.dxil)).map_err(|e| e.to_string())?;
-                        if validate {
-                            let mut validator = Validator::load(dll.as_deref())?;
-                            validator.validate(&mut ps.dxil)?;
-                            validator.validate(&mut ms.dxil)?;
-                        }
-                        host.mesh_pipeline(&ms, &ps)
-                    })
+                    emit::link_pixel(pixel_source)
+                        .map_err(|e| e.to_string())
+                        .and_then(|mut ps| {
+                            let mut ms = emit::link_mesh(source, Some(&ps.dxil))
+                                .map_err(|e| e.to_string())?;
+                            if validate {
+                                let mut validator = Validator::load(dll.as_deref())?;
+                                validator.validate(&mut ps.dxil)?;
+                                validator.validate(&mut ms.dxil)?;
+                            }
+                            host.mesh_pipeline(&ms, &ps)
+                        })
                 } else if vs.stage == HwStage::Ms {
                     host.mesh_pipeline(vs, ps)
                 } else {
@@ -474,7 +506,10 @@ fn may_hold_shaders(path: &std::path::Path) -> bool {
 fn contain_panic<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     match catch_unwind(AssertUnwindSafe(f)) {
         Ok(result) => result,
-        Err(payload) => Err(format!("translation panicked: {}", panic_text(payload.as_ref()))),
+        Err(payload) => Err(format!(
+            "translation panicked: {}",
+            panic_text(payload.as_ref())
+        )),
     }
 }
 
@@ -497,8 +532,19 @@ mod scan_tests {
     #[test]
     fn skips_known_non_shader_assets_case_insensitively() {
         for extension in [
-            "ttpf", "png", "jpg", "jpeg", "dds", "bik", "bk2", "wem", "bnk", "xml", "pri",
-            "config", "alignmentchunk",
+            "ttpf",
+            "png",
+            "jpg",
+            "jpeg",
+            "dds",
+            "bik",
+            "bk2",
+            "wem",
+            "bnk",
+            "xml",
+            "pri",
+            "config",
+            "alignmentchunk",
         ] {
             assert!(!may_hold_shaders(Path::new(&format!("asset.{extension}"))));
             assert!(!may_hold_shaders(Path::new(&format!(
@@ -557,7 +603,9 @@ fn precompile_visits_each_source_once_and_singletons_stay_on_the_caller() {
     for (n, threads) in [(0, 8), (1, 8), (7, 1), (137, 6)] {
         let jobs: Vec<_> = (0..n).map(|_| AtomicUsize::new(0)).collect();
         for_sources(&jobs, threads, |seen| {
-            if n.min(threads) == 1 { assert_eq!(caller, std::thread::current().id()); }
+            if n.min(threads) == 1 {
+                assert_eq!(caller, std::thread::current().id());
+            }
             seen.fetch_add(1, Ordering::Relaxed);
         });
         assert!(jobs.into_iter().all(|s| s.into_inner() == 1));
@@ -631,7 +679,10 @@ fn precompile_file(
                 clean.store(false, Ordering::Relaxed);
                 lock(&run.seen).insert(hash, false);
                 let mut failed = lock(&run.failed);
-                failed.entry(why).or_insert_with(|| (0, hash.to_hex()[..16].to_owned())).0 += 1;
+                failed
+                    .entry(why)
+                    .or_insert_with(|| (0, hash.to_hex()[..16].to_owned()))
+                    .0 += 1;
             }
         }
     });
@@ -664,7 +715,10 @@ pub fn precompile(paths: Vec<PathBuf>, jobs: Option<usize>) -> Result<()> {
     let mut stamps = stamps::asked_for()
         .then(|| {
             d3d12x::shader_wait_for_prune();
-            Some((d3d12x::shader_build_key()?, d3d12x::shader_cache_generation()?))
+            Some((
+                d3d12x::shader_build_key()?,
+                d3d12x::shader_cache_generation()?,
+            ))
         })
         .flatten()
         .map(|(key, generation)| stamps::Stamps::open(&shaders, &key, &generation));
@@ -710,7 +764,14 @@ pub fn precompile(paths: Vec<PathBuf>, jobs: Option<usize>) -> Result<()> {
         }
         // Before the read: the first files hold no shaders, so the count of shaders alone
         // printed nothing for the first 15 to 20 s and the preload window looked stuck.
-        println!("{}", progress_line(run.done.load(Ordering::Relaxed), at, started.elapsed().as_secs_f64()));
+        println!(
+            "{}",
+            progress_line(
+                run.done.load(Ordering::Relaxed),
+                at,
+                started.elapsed().as_secs_f64()
+            )
+        );
         let Ok(data) = std::fs::read(path) else {
             continue;
         };
@@ -740,7 +801,10 @@ pub fn precompile(paths: Vec<PathBuf>, jobs: Option<usize>) -> Result<()> {
         );
     }
     let failed = run.failed.into_inner().unwrap_or_else(|e| e.into_inner());
-    let (done, new) = (run.done.load(Ordering::Relaxed), run.new.load(Ordering::Relaxed));
+    let (done, new) = (
+        run.done.load(Ordering::Relaxed),
+        run.new.load(Ordering::Relaxed),
+    );
     println!(
         "{done} shaders in the cache ({new} new, {} from the cache), {} do not translate, {:.0} s",
         done.saturating_sub(new),
@@ -786,7 +850,11 @@ fn translate(
     let Ok(container) = Container::parse(&bytes) else {
         return t.fail("no DXIL part (SM5 or older)".into(), example);
     };
-    let Some(dxil) = container.part(FourCC::DXIL).or(container.part(FourCC::ACCC)).map(|p| p.data) else {
+    let Some(dxil) = container
+        .part(FourCC::DXIL)
+        .or(container.part(FourCC::ACCC))
+        .map(|p| p.data)
+    else {
         return t.fail("no DXIL part (SM5 or older)".into(), example);
     };
     // `~`: the hash of the code alone; containers that differ only around
@@ -800,7 +868,10 @@ fn translate(
         && let Some((dir, texts)) = spec.split_once(';')
     {
         let line = example();
-        if texts.split('|').any(|text| !text.is_empty() && line.contains(text)) {
+        if texts
+            .split('|')
+            .any(|text| !text.is_empty() && line.contains(text))
+        {
             let name: String = source
                 .label()
                 .chars()
@@ -809,7 +880,10 @@ fn translate(
                 .take(70)
                 .collect();
             let _ = std::fs::create_dir_all(dir);
-            let _ = std::fs::write(std::path::Path::new(dir).join(format!("{name}.{hash}.cdxil")), &bytes[..]);
+            let _ = std::fs::write(
+                std::path::Path::new(dir).join(format!("{name}.{hash}.cdxil")),
+                &bytes[..],
+            );
         }
     }
     if !lock(seen).insert(code) {
@@ -826,16 +900,27 @@ fn translate(
     // `DARNER_FAIL_DUMP=<dir>`: the first 3 containers of each failure reason, as the title
     // has them (`.cdxil`), to work on a translator gap offline
     let dump = std::env::var_os("DARNER_FAIL_DUMP");
-    let before: Option<BTreeMap<String, usize>> = dump.as_ref().map(|_| t.failed.iter().map(|(k, v)| (k.clone(), v.0)).collect());
+    let before: Option<BTreeMap<String, usize>> = dump
+        .as_ref()
+        .map(|_| t.failed.iter().map(|(k, v)| (k.clone(), v.0)).collect());
     // (with the loop limit `DARNER_SHADER_LOOP_LIMIT_OF` names for the program, as a run has it)
-    emit::with_program_loop_limit(&bytes, || translate_programs(&container, &bytes, programs, &example, t, checks));
+    emit::with_program_loop_limit(&bytes, || {
+        translate_programs(&container, &bytes, programs, &example, t, checks)
+    });
     if let (Some(dir), Some(before)) = (dump, before) {
         for (reason, (n, _)) in &t.failed {
             let was = before.get(reason).copied().unwrap_or(0);
             if *n > was && was < 3 {
-                let stem: String = reason.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).take(60).collect();
+                let stem: String = reason
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                    .take(60)
+                    .collect();
                 let _ = std::fs::create_dir_all(&dir);
-                let _ = std::fs::write(std::path::Path::new(&dir).join(format!("{stem}_{was}.cdxil")), &bytes[..]);
+                let _ = std::fs::write(
+                    std::path::Path::new(&dir).join(format!("{stem}_{was}.cdxil")),
+                    &bytes[..],
+                );
             }
         }
     }
@@ -917,9 +1002,15 @@ fn translate_programs(
                             census_line(&label(), &p, &program, &shader);
                             // `DARNER_EMIT_OUT=<dir>`: each emitted shader's DXIL, to read with `dxc -dumpbin`
                             if let Some(dir) = std::env::var_os("DARNER_EMIT_OUT") {
-                                let name: String = label().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+                                let name: String = label()
+                                    .chars()
+                                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                                    .collect();
                                 let _ = std::fs::create_dir_all(&dir);
-                                let _ = std::fs::write(std::path::Path::new(&dir).join(format!("{name}.dxil")), &shader.dxil);
+                                let _ = std::fs::write(
+                                    std::path::Path::new(&dir).join(format!("{name}.dxil")),
+                                    &shader.dxil,
+                                );
                             }
                             *counter(t, p.stage, 1) += 1;
                             check(shader, bytes, t, checks, label);
@@ -948,12 +1039,16 @@ fn translate_programs(
 /// static count of the whole program, not of one thread's path), and the
 /// host module's instructions by kind (`emit::census::KINDS`).
 fn census_line(label: &str, native: &NativeProgram, p: &ir::Program, shader: &emit::HostShader) {
-    use std::io::Write;
     use darner_shader::gfx10::Fields;
+    use std::io::Write;
     static OUT: std::sync::OnceLock<Option<Mutex<std::fs::File>>> = std::sync::OnceLock::new();
     let Some(out) = OUT.get_or_init(|| {
         let path = std::env::var_os("DARNER_SHADER_CENSUS")?;
-        let file = std::fs::OpenOptions::new().create(true).append(true).open(path).ok()?;
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .ok()?;
         Some(Mutex::new(file))
     }) else {
         return;
@@ -978,7 +1073,12 @@ fn census_line(label: &str, native: &NativeProgram, p: &ir::Program, shader: &em
         console[k] += 1;
     }
     let mut line = format!("{label}\twave64={}", u8::from(native.wave64));
-    for (name, n) in ["c_total", "c_valu", "c_sop", "c_smem", "c_buffer", "c_image", "c_ds", "c_sopp", "c_other"].iter().zip(console) {
+    for (name, n) in [
+        "c_total", "c_valu", "c_sop", "c_smem", "c_buffer", "c_image", "c_ds", "c_sopp", "c_other",
+    ]
+    .iter()
+    .zip(console)
+    {
         line.push_str(&format!("\t{name}={n}"));
     }
     for (name, n) in emit::census::KINDS.iter().zip(census.counts) {
@@ -1005,7 +1105,11 @@ fn check(
         && emit::mesh_requires_link(&shader.dxil).unwrap_or(false);
     if let Some(keep) = &checks.keep {
         let name = label();
-        if checks.pairs.iter().any(|(vs, ps)| name.contains(vs) || name.contains(ps)) {
+        if checks
+            .pairs
+            .iter()
+            .any(|(vs, ps)| name.contains(vs) || name.contains(ps))
+        {
             lock(keep).push((name, shader.clone(), source.to_vec()));
         }
     }
@@ -1017,14 +1121,16 @@ fn check(
             Err(e) => return t.fail(format!("mesh link: {e}"), label),
         }
         if t.list {
-            t.lines.push(format!("{}  linked (no pixel inputs)", label()));
+            t.lines
+                .push(format!("{}  linked (no pixel inputs)", label()));
         }
     }
     // With `--list`: a hash of the module and of what the host binds for it,
     // to show which shaders a change to the translator touches.
     if t.list {
         let hash = blake3::hash(format!("{shader:?}").as_bytes()).to_hex();
-        t.lines.push(format!("{}  emitted {}", label(), &hash[..16]));
+        t.lines
+            .push(format!("{}  emitted {}", label(), &hash[..16]));
     }
     // `DARNER_EMIT_DUMP` with `--list`: every emitted shader as a file.
     if t.list
@@ -1279,9 +1385,11 @@ mod tests {
         let failed: Result<(), String> = super::contain_panic(|| panic!("bad shader"));
         assert_eq!(failed, Err("translation panicked: bad shader".to_owned()));
         assert_eq!(super::contain_panic(|| Ok::<_, String>(7)), Ok(7));
-        let unknown: Result<(), String> =
-            super::contain_panic(|| std::panic::panic_any(17_u32));
-        assert_eq!(unknown, Err("translation panicked: non-string panic".to_owned()));
+        let unknown: Result<(), String> = super::contain_panic(|| std::panic::panic_any(17_u32));
+        assert_eq!(
+            unknown,
+            Err("translation panicked: non-string panic".to_owned())
+        );
     }
 
     /// A file of empty 32-byte containers, one for each of `ids`, that differ in their digest.
@@ -1340,37 +1448,104 @@ mod tests {
     fn a_failed_or_panicking_shader_leaves_its_file_unstamped() {
         for threads in [1, 3] {
             let run = a_run(threads);
-            assert!(run_file(&run, &file_of(&[1, 2, 3]), |_| false, |_| false, |_| false), "all well");
-            assert!(!run_file(&run, &file_of(&[4, 5]), |id| id == 5, |_| false, |_| false), "one failed");
-            assert!(!run_file(&run, &file_of(&[6, 7]), |_| false, |id| id == 7, |_| false), "one panicked");
-            assert!(run_file(&run, &file_of(&[8]), |_| false, |_| false, |_| false), "the next file is not hurt");
-            assert_eq!(run.done.load(std::sync::atomic::Ordering::Relaxed), 3 + 1 + 1 + 1);
+            assert!(
+                run_file(&run, &file_of(&[1, 2, 3]), |_| false, |_| false, |_| false),
+                "all well"
+            );
+            assert!(
+                !run_file(&run, &file_of(&[4, 5]), |id| id == 5, |_| false, |_| false),
+                "one failed"
+            );
+            assert!(
+                !run_file(&run, &file_of(&[6, 7]), |_| false, |id| id == 7, |_| false),
+                "one panicked"
+            );
+            assert!(
+                run_file(&run, &file_of(&[8]), |_| false, |_| false, |_| false),
+                "the next file is not hurt"
+            );
+            assert_eq!(
+                run.done.load(std::sync::atomic::Ordering::Relaxed),
+                3 + 1 + 1 + 1
+            );
             assert_eq!(run.new.load(std::sync::atomic::Ordering::Relaxed), 6);
             assert_eq!(run.failed.lock().unwrap().len(), 2);
         }
         // A file with no shader in it is clean.
-        assert!(run_file(&a_run(2), b"no shaders", |_| true, |_| true, |_| true));
+        assert!(run_file(
+            &a_run(2),
+            b"no shaders",
+            |_| true,
+            |_| true,
+            |_| true
+        ));
     }
 
     #[test]
     fn a_failure_seen_in_an_earlier_file_taints_a_later_one() {
         let run = a_run(2);
-        assert!(!run_file(&run, &file_of(&[1, 2]), |id| id == 2, |_| false, |_| false));
+        assert!(!run_file(
+            &run,
+            &file_of(&[1, 2]),
+            |id| id == 2,
+            |_| false,
+            |_| false
+        ));
         // Shader 2 is not translated again here, so the earlier failure must follow it.
-        assert!(!run_file(&run, &file_of(&[2, 3]), |_| false, |_| false, |_| false));
+        assert!(!run_file(
+            &run,
+            &file_of(&[2, 3]),
+            |_| false,
+            |_| false,
+            |_| false
+        ));
         // A file that shares only a good shader is clean.
-        assert!(run_file(&run, &file_of(&[1, 4]), |_| false, |_| false, |_| false));
+        assert!(run_file(
+            &run,
+            &file_of(&[1, 4]),
+            |_| false,
+            |_| false,
+            |_| false
+        ));
     }
 
     #[test]
     fn an_unstored_translation_is_not_clean() {
         let run = a_run(2);
-        assert!(!run_file(&run, &file_of(&[1, 2]), |_| false, |_| false, |id| id == 2));
+        assert!(!run_file(
+            &run,
+            &file_of(&[1, 2]),
+            |_| false,
+            |_| false,
+            |id| id == 2
+        ));
         // Which one was not kept is not known, so a later file with either is not clean.
-        assert!(!run_file(&run, &file_of(&[1]), |_| false, |_| false, |_| false));
-        assert!(!run_file(&run, &file_of(&[2]), |_| false, |_| false, |_| false));
-        assert!(run_file(&run, &file_of(&[3]), |_| false, |_| false, |_| false));
-        assert_eq!(run.failed.lock().unwrap().len(), 0, "not a failure to translate");
+        assert!(!run_file(
+            &run,
+            &file_of(&[1]),
+            |_| false,
+            |_| false,
+            |_| false
+        ));
+        assert!(!run_file(
+            &run,
+            &file_of(&[2]),
+            |_| false,
+            |_| false,
+            |_| false
+        ));
+        assert!(run_file(
+            &run,
+            &file_of(&[3]),
+            |_| false,
+            |_| false,
+            |_| false
+        ));
+        assert_eq!(
+            run.failed.lock().unwrap().len(),
+            0,
+            "not a failure to translate"
+        );
     }
 
     #[test]

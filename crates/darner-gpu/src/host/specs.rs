@@ -23,7 +23,9 @@ fn fixed() -> &'static Fixed {
         let key = "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0";
         let (_, total, _) = super::panel::pc_memory();
         Fixed {
-            cpu: registry_string(key, "ProcessorNameString").map(|n| short_cpu(&n)).unwrap_or_else(|| "UNKNOWN".to_owned()),
+            cpu: registry_string(key, "ProcessorNameString")
+                .map(|n| short_cpu(&n))
+                .unwrap_or_else(|| "UNKNOWN".to_owned()),
             base_mhz: registry_dword(key, "~MHz").unwrap_or(0),
             threads: std::thread::available_parallelism().map_or(1, |n| n.get()),
             ram_gb: total as f64 / (1u64 << 30) as f64,
@@ -36,7 +38,14 @@ fn fixed() -> &'static Fixed {
 /// name has.
 fn short_cpu(name: &str) -> String {
     let mut s = name.to_ascii_uppercase();
-    for cut in ["(R)", "(TM)", " CPU", " PROCESSOR", " WITH RADEON GRAPHICS", " W/ RADEON GRAPHICS"] {
+    for cut in [
+        "(R)",
+        "(TM)",
+        " CPU",
+        " PROCESSOR",
+        " WITH RADEON GRAPHICS",
+        " W/ RADEON GRAPHICS",
+    ] {
         s = s.replace(cut, "");
     }
     if let Some(at) = s.find(" @ ") {
@@ -50,7 +59,13 @@ pub(super) fn drawable(s: &str) -> String {
     let kept: String = s
         .to_ascii_uppercase()
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || ".-/()+,_:%".contains(c) { c } else { ' ' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || ".-/()+,_:%".contains(c) {
+                c
+            } else {
+                ' '
+            }
+        })
         .collect();
     kept.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -66,7 +81,15 @@ fn registry_string(key: &str, value: &str) -> Option<String> {
     let mut bytes = (buffer.len() * 2) as u32;
     // SAFETY: NUL-terminated names and a buffer of `bytes` bytes.
     let status = unsafe {
-        RegGetValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), value.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), buffer.as_mut_ptr().cast(), &mut bytes)
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            buffer.as_mut_ptr().cast(),
+            &mut bytes,
+        )
     };
     if status != 0 {
         return None;
@@ -76,13 +99,23 @@ fn registry_string(key: &str, value: &str) -> Option<String> {
 }
 
 fn registry_dword(key: &str, value: &str) -> Option<u32> {
-    use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW};
+    use windows_sys::Win32::System::Registry::{
+        HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW,
+    };
     let (key, value) = (wide(key), wide(value));
     let mut out = 0u32;
     let mut bytes = 4u32;
     // SAFETY: NUL-terminated names and room for a DWORD.
     let status = unsafe {
-        RegGetValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), value.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&raw mut out).cast(), &mut bytes)
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&raw mut out).cast(),
+            &mut bytes,
+        )
     };
     (status == 0).then_some(out)
 }
@@ -126,8 +159,14 @@ const DIMM: u8 = 0x09;
 
 /// The filled memory slots in `tables` (after the 8-byte header).
 fn sticks(tables: &[u8]) -> Vec<Stick> {
-    let word = |s: &[u8], at: usize| s.get(at..at + 2).map_or(0, |b| u32::from(u16::from_le_bytes([b[0], b[1]])));
-    let dword = |s: &[u8], at: usize| s.get(at..at + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let word = |s: &[u8], at: usize| {
+        s.get(at..at + 2)
+            .map_or(0, |b| u32::from(u16::from_le_bytes([b[0], b[1]])))
+    };
+    let dword = |s: &[u8], at: usize| {
+        s.get(at..at + 4)
+            .map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    };
     let mut out = Vec::new();
     let mut at = 0usize;
     while at + 4 <= tables.len() {
@@ -162,7 +201,11 @@ fn sticks(tables: &[u8]) -> Vec<Stick> {
                     kind: s[0x12],
                     form: s[0x0E],
                     rated: speed(0x15, 0x54),
-                    configured: if s.len() >= 0x22 { speed(0x20, 0x58) } else { 0 },
+                    configured: if s.len() >= 0x22 {
+                        speed(0x20, 0x58)
+                    } else {
+                        0
+                    },
                     part,
                 });
             }
@@ -185,7 +228,9 @@ fn part_speed(part: &str) -> Option<u32> {
     let plausible = |v: u32| (2400..=10000).contains(&v);
     let digits = |from: usize, n: usize| -> Option<u32> {
         let d = b.get(from..from + n)?;
-        d.iter().all(u8::is_ascii_digit).then(|| d.iter().fold(0u32, |a, &c| a * 10 + u32::from(c - b'0')))
+        d.iter()
+            .all(u8::is_ascii_digit)
+            .then(|| d.iter().fold(0u32, |a, &c| a * 10 + u32::from(c - b'0')))
     };
     let hundreds = |v: u32| match v {
         26 => 2666,
@@ -214,7 +259,8 @@ fn part_speed(part: &str) -> Option<u32> {
     };
     // Four digits standing alone (not part of a longer number).
     for i in 0..b.len() {
-        let alone = (i == 0 || !b[i - 1].is_ascii_digit()) && b.get(i + 4).is_none_or(|c| !c.is_ascii_digit());
+        let alone = (i == 0 || !b[i - 1].is_ascii_digit())
+            && b.get(i + 4).is_none_or(|c| !c.is_ascii_digit());
         if alone
             && let Some(v) = digits(i, 4)
             && (v % 100 == 0 || matches!(v, 2666 | 2933 | 3466 | 4266) || ddr4_vendor_rate(i, v))
@@ -265,12 +311,19 @@ pub(super) fn ram_below_rating() -> Option<(u32, u32)> {
 
 /// [`ram_below_rating`] of the sticks found.
 fn slow_sticks(sticks: &[Stick]) -> Option<(u32, u32)> {
-    let desktop: Vec<&Stick> = sticks.iter().filter(|s| s.form == DIMM && matches!(s.kind, DDR4 | DDR5)).collect();
+    let desktop: Vec<&Stick> = sticks
+        .iter()
+        .filter(|s| s.form == DIMM && matches!(s.kind, DDR4 | DDR5))
+        .collect();
     if desktop.is_empty() || desktop.len() != sticks.len() {
         return None;
     }
     // The slowest stick's speed is the one they all run at.
-    let running = desktop.iter().map(|s| s.configured).filter(|&v| v > 0).min()?;
+    let running = desktop
+        .iter()
+        .map(|s| s.configured)
+        .filter(|&v| v > 0)
+        .min()?;
     // What all of them are made for: the lowest any one of them says.
     let made_for = desktop
         .iter()
@@ -282,7 +335,10 @@ fn slow_sticks(sticks: &[Stick]) -> Option<(u32, u32)> {
 
 /// [`smbios_memory`] of the tables after the 8-byte header.
 fn memory_devices(tables: &[u8]) -> Option<(u32, u32)> {
-    let word = |s: &[u8], at: usize| s.get(at..at + 2).map(|b| u32::from(u16::from_le_bytes([b[0], b[1]])));
+    let word = |s: &[u8], at: usize| {
+        s.get(at..at + 2)
+            .map(|b| u32::from(u16::from_le_bytes([b[0], b[1]])))
+    };
     let (mut at, mut sticks, mut speed) = (0usize, 0u32, 0u32);
     while at + 4 <= tables.len() {
         let (kind, length) = (tables[at], usize::from(tables[at + 1]));
@@ -294,9 +350,17 @@ fn memory_devices(tables: &[u8]) -> Option<(u32, u32)> {
             let size = word(s, 0x0C).unwrap_or(0);
             if size != 0 && size != 0xFFFF {
                 sticks += 1;
-                let configured = if length >= 0x22 { word(s, 0x20).unwrap_or(0) } else { 0 };
+                let configured = if length >= 0x22 {
+                    word(s, 0x20).unwrap_or(0)
+                } else {
+                    0
+                };
                 let rated = word(s, 0x15).unwrap_or(0);
-                let this = if configured != 0 && configured != 0xFFFF { configured } else { rated };
+                let this = if configured != 0 && configured != 0xFFFF {
+                    configured
+                } else {
+                    rated
+                };
                 if this != 0xFFFF {
                     speed = speed.max(this);
                 }
@@ -320,7 +384,8 @@ fn memory_devices(tables: &[u8]) -> Option<(u32, u32)> {
 /// first call, which starts the count.
 fn performance() -> Option<f64> {
     use windows_sys::Win32::System::Performance::{
-        PDH_FMT_COUNTERVALUE, PDH_FMT_DOUBLE, PdhAddEnglishCounterW, PdhCollectQueryData, PdhGetFormattedCounterValue, PdhOpenQueryW,
+        PDH_FMT_COUNTERVALUE, PDH_FMT_DOUBLE, PdhAddEnglishCounterW, PdhCollectQueryData,
+        PdhGetFormattedCounterValue, PdhOpenQueryW,
     };
     struct Query(usize, usize);
     static QUERY: OnceLock<Option<Mutex<Query>>> = OnceLock::new();
@@ -329,7 +394,9 @@ fn performance() -> Option<f64> {
         let path = wide("\\Processor Information(_Total)\\% Processor Performance");
         // SAFETY: room for the handles; a NUL-terminated path.
         unsafe {
-            if PdhOpenQueryW(std::ptr::null(), 0, &mut q) != 0 || PdhAddEnglishCounterW(q, path.as_ptr(), 0, &mut c) != 0 {
+            if PdhOpenQueryW(std::ptr::null(), 0, &mut q) != 0
+                || PdhAddEnglishCounterW(q, path.as_ptr(), 0, &mut c) != 0
+            {
                 return None;
             }
             PdhCollectQueryData(q);
@@ -343,7 +410,10 @@ fn performance() -> Option<f64> {
         if PdhCollectQueryData(q.0 as _) != 0 {
             return None;
         }
-        if PdhGetFormattedCounterValue(q.1 as _, PDH_FMT_DOUBLE, std::ptr::null_mut(), &mut value) != 0 || value.CStatus > 1 {
+        if PdhGetFormattedCounterValue(q.1 as _, PDH_FMT_DOUBLE, std::ptr::null_mut(), &mut value)
+            != 0
+            || value.CStatus > 1
+        {
             return None;
         }
         Some(value.Anonymous.doubleValue)
@@ -357,9 +427,17 @@ fn card(host: &super::Host) -> Option<(String, u64)> {
         let adapter = host.adapter.as_ref()?;
         // SAFETY: a plain query.
         let desc = unsafe { adapter.GetDesc1() }.ok()?;
-        let n = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
+        let n = desc
+            .Description
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(desc.Description.len());
         let name = String::from_utf16_lossy(&desc.Description[..n]).to_ascii_uppercase();
-        let name = name.replace("NVIDIA ", "").replace("AMD ", "").replace("(R)", "").replace("(TM)", "");
+        let name = name
+            .replace("NVIDIA ", "")
+            .replace("AMD ", "")
+            .replace("(R)", "")
+            .replace("(TM)", "");
         Some((drawable(&name), desc.DedicatedVideoMemory as u64))
     })
     .clone()
@@ -374,7 +452,9 @@ pub(super) fn lines(host: &super::Host, columns: usize) -> Vec<String> {
         _ => String::new(),
     };
     let ram = match f.ram_speed {
-        Some((speed, sticks)) if speed > 0 => format!("RAM {:.0} GB  {speed} MT/S  {sticks} STICKS", f.ram_gb),
+        Some((speed, sticks)) if speed > 0 => {
+            format!("RAM {:.0} GB  {speed} MT/S  {sticks} STICKS", f.ram_gb)
+        }
         Some((_, sticks)) => format!("RAM {:.0} GB  {sticks} STICKS", f.ram_gb),
         None => format!("RAM {:.0} GB", f.ram_gb),
     };
@@ -382,7 +462,12 @@ pub(super) fn lines(host: &super::Host, columns: usize) -> Vec<String> {
         Some((name, vram)) => format!("GPU {name}  {:.0} GB", vram as f64 / (1u64 << 30) as f64),
         None => "GPU UNKNOWN".to_owned(),
     };
-    let mut out = vec![format!("CPU {}", f.cpu), format!("CPU {clock}  {} THREADS", f.threads), ram, gpu];
+    let mut out = vec![
+        format!("CPU {}", f.cpu),
+        format!("CPU {clock}  {} THREADS", f.threads),
+        ram,
+        gpu,
+    ];
     for line in &mut out {
         line.truncate(columns);
     }
@@ -395,8 +480,14 @@ mod tests {
 
     #[test]
     fn names_are_short_and_drawable() {
-        assert_eq!(short_cpu("AMD Ryzen 7 7800X3D 8-Core Processor           "), "AMD RYZEN 7 7800X3D 8-CORE");
-        assert_eq!(short_cpu("Intel(R) Core(TM) i9-14900K CPU @ 3.20GHz"), "INTEL CORE I9-14900K");
+        assert_eq!(
+            short_cpu("AMD Ryzen 7 7800X3D 8-Core Processor           "),
+            "AMD RYZEN 7 7800X3D 8-CORE"
+        );
+        assert_eq!(
+            short_cpu("Intel(R) Core(TM) i9-14900K CPU @ 3.20GHz"),
+            "INTEL CORE I9-14900K"
+        );
         assert_eq!(drawable("GeForce RTX 5090 [x]"), "GEFORCE RTX 5090 X");
     }
 
@@ -438,28 +529,55 @@ mod tests {
     }
 
     fn stick(kind: u8, form: u8, rated: u32, configured: u32, part: &str) -> Stick {
-        Stick { kind, form, rated, configured, part: part.to_owned() }
+        Stick {
+            kind,
+            form,
+            rated,
+            configured,
+            part: part.to_owned(),
+        }
     }
 
     #[test]
     fn slow_desktop_memory_is_found() {
         // XMP off: a 6000 kit at its 4800 JEDEC speed.
-        let off = [stick(DDR5, DIMM, 4800, 4800, "F5-6000J3038F16G"), stick(DDR5, DIMM, 4800, 4800, "F5-6000J3038F16G")];
+        let off = [
+            stick(DDR5, DIMM, 4800, 4800, "F5-6000J3038F16G"),
+            stick(DDR5, DIMM, 4800, 4800, "F5-6000J3038F16G"),
+        ];
         assert_eq!(slow_sticks(&off), Some((4800, 6000)));
         // XMP on.
-        let on = [stick(DDR5, DIMM, 4800, 6000, "F5-6000J3038F16G"), stick(DDR5, DIMM, 4800, 6000, "F5-6000J3038F16G")];
+        let on = [
+            stick(DDR5, DIMM, 4800, 6000, "F5-6000J3038F16G"),
+            stick(DDR5, DIMM, 4800, 6000, "F5-6000J3038F16G"),
+        ];
         assert_eq!(slow_sticks(&on), None);
         // A board rounding 3600 to 3466 is not worth a note.
-        assert_eq!(slow_sticks(&[stick(DDR4, DIMM, 2133, 3466, "F4-3600C16-16GTZNC")]), None);
+        assert_eq!(
+            slow_sticks(&[stick(DDR4, DIMM, 2133, 3466, "F4-3600C16-16GTZNC")]),
+            None
+        );
         // OEM sticks with nothing in the name, at their own speed.
-        assert_eq!(slow_sticks(&[stick(DDR4, DIMM, 3200, 3200, "M378A2K43EB1-CWE")]), None);
+        assert_eq!(
+            slow_sticks(&[stick(DDR4, DIMM, 3200, 3200, "M378A2K43EB1-CWE")]),
+            None
+        );
         // Firmware that reports the rated speed itself.
-        assert_eq!(slow_sticks(&[stick(DDR4, DIMM, 3200, 2133, "")]), Some((2133, 3200)));
+        assert_eq!(
+            slow_sticks(&[stick(DDR4, DIMM, 3200, 2133, "")]),
+            Some((2133, 3200))
+        );
         // Mixed kits: the slowest stick's rating counts.
-        let mixed = [stick(DDR4, DIMM, 2133, 2133, "F4-3600C16-16GTZNC"), stick(DDR4, DIMM, 2133, 2133, "M378A2K43EB1-CWE")];
+        let mixed = [
+            stick(DDR4, DIMM, 2133, 2133, "F4-3600C16-16GTZNC"),
+            stick(DDR4, DIMM, 2133, 2133, "M378A2K43EB1-CWE"),
+        ];
         assert_eq!(slow_sticks(&mixed), None);
         // Laptops (SO-DIMM, soldered LPDDR) are left alone.
-        assert_eq!(slow_sticks(&[stick(DDR5, 0x0D, 4800, 4800, "KF560S40IB-16")]), None);
+        assert_eq!(
+            slow_sticks(&[stick(DDR5, 0x0D, 4800, 4800, "KF560S40IB-16")]),
+            None
+        );
         assert_eq!(slow_sticks(&[stick(0x23, 0x0B, 6400, 6400, "")]), None);
         assert_eq!(slow_sticks(&[]), None);
     }
@@ -469,14 +587,28 @@ mod tests {
         // Real Corsair and G.Skill DDR4 kits whose XMP rate is not a multiple of 100.
         for (part, rate) in [("CMK16GX4M2B3333C16", 3333), ("F4-3733C17D-16GTZA", 3733)] {
             assert_eq!(part_speed(part), Some(rate));
-            assert_eq!(slow_sticks(&[stick(DDR4, DIMM, 2133, 2133, part), stick(DDR4, DIMM, 2133, 2133, part)]), Some((2133, rate)));
+            assert_eq!(
+                slow_sticks(&[
+                    stick(DDR4, DIMM, 2133, 2133, part),
+                    stick(DDR4, DIMM, 2133, 2133, part)
+                ]),
+                Some((2133, rate))
+            );
             assert_eq!(slow_sticks(&[stick(DDR4, DIMM, 2133, rate, part)]), None);
         }
         // Unrelated OEM/numeric identifiers, DDR5 prefix, and unrecognised digits must not match.
-        for part in ["M378A3333EB1-CWE", "CMK16GX5M2B3333C16", "CMK16GX4M2B3334C16", "F4-3735C17D-16GTZA"] {
+        for part in [
+            "M378A3333EB1-CWE",
+            "CMK16GX5M2B3333C16",
+            "CMK16GX4M2B3334C16",
+            "F4-3735C17D-16GTZA",
+        ] {
             assert_eq!(part_speed(part), None);
         }
-        assert_eq!(slow_sticks(&[stick(DDR4, DIMM, 2133, 2133, "M378A3333EB1-CWE")]), None);
+        assert_eq!(
+            slow_sticks(&[stick(DDR4, DIMM, 2133, 2133, "M378A3333EB1-CWE")]),
+            None
+        );
     }
 
     #[test]
@@ -508,7 +640,19 @@ mod tests {
     #[ignore = "reads this PC"]
     fn this_pc() {
         let f = fixed();
-        eprintln!("{} {} MHz {} threads {:.1} GB {:?} perf {:?}", f.cpu, f.base_mhz, f.threads, f.ram_gb, f.ram_speed, performance());
-        eprintln!("sticks {:?} below rating {:?}", smbios_tables().map(|t| sticks(&t[8..])), ram_below_rating());
+        eprintln!(
+            "{} {} MHz {} threads {:.1} GB {:?} perf {:?}",
+            f.cpu,
+            f.base_mhz,
+            f.threads,
+            f.ram_gb,
+            f.ram_speed,
+            performance()
+        );
+        eprintln!(
+            "sticks {:?} below rating {:?}",
+            smbios_tables().map(|t| sticks(&t[8..])),
+            ram_below_rating()
+        );
     }
 }

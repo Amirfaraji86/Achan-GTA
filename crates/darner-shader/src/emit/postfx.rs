@@ -57,7 +57,9 @@ fn vignette_branch(native: &NativeProgram) -> Option<(usize, u32)> {
     }
     let insns = gfx10::decode(&native.code).ok()?;
     insns.windows(4).find_map(|w| {
-        let [load, wait, cmp, branch] = w else { return None };
+        let [load, wait, cmp, branch] = w else {
+            return None;
+        };
         if load.name() != Some("s_buffer_load_dwordx4")
             || wait.name() != Some("s_waitcnt")
             || cmp.name() != Some("s_cmp_eq_u32")
@@ -66,12 +68,24 @@ fn vignette_branch(native: &NativeProgram) -> Option<(usize, u32)> {
         {
             return None;
         }
-        let Fields::Smem { data: Some(Operand::Scalar { code: d, dwords: 4 }), offset: 544, .. } = load.fields(native.wave64)
+        let Fields::Smem {
+            data: Some(Operand::Scalar { code: d, dwords: 4 }),
+            offset: 544,
+            ..
+        } = load.fields(native.wave64)
         else {
             return None;
         };
-        let Fields::Sop { src, .. } = cmp.fields(native.wave64) else { return None };
-        let weight = [Operand::Scalar { code: d.saturating_add(3), dwords: 1 }, Operand::Const(128)];
+        let Fields::Sop { src, .. } = cmp.fields(native.wave64) else {
+            return None;
+        };
+        let weight = [
+            Operand::Scalar {
+                code: d.saturating_add(3),
+                dwords: 1,
+            },
+            Operand::Const(128),
+        ];
         (src.as_slice() == weight).then_some((branch.offset, ALWAYS))
     })
 }
@@ -94,12 +108,29 @@ fn find_postfx_overlay_branch(native: &NativeProgram) -> Option<(usize, u32)> {
     let insns = gfx10::decode(&native.code).ok()?;
     let load = insns.iter().position(|i| {
         i.name() == Some("s_buffer_load_dwordx4")
-            && matches!(i.fields(native.wave64), Fields::Smem { data: Some(Operand::Scalar { dwords: 4, .. }), offset: 1152, .. })
+            && matches!(
+                i.fields(native.wave64),
+                Fields::Smem {
+                    data: Some(Operand::Scalar { dwords: 4, .. }),
+                    offset: 1152,
+                    ..
+                }
+            )
     })?;
-    let Fields::Smem { data: Some(Operand::Scalar { code: d, .. }), .. } = insns[load].fields(native.wave64) else {
+    let Fields::Smem {
+        data: Some(Operand::Scalar { code: d, .. }),
+        ..
+    } = insns[load].fields(native.wave64)
+    else {
         return None;
     };
-    let weight = [Operand::Scalar { code: d.saturating_add(3), dwords: 1 }, Operand::Const(128)];
+    let weight = [
+        Operand::Scalar {
+            code: d.saturating_add(3),
+            dwords: 1,
+        },
+        Operand::Const(128),
+    ];
     let cmp = load
         + insns[load..].iter().position(|i| {
             i.name() == Some("s_cmp_eq_u32") && matches!(i.fields(native.wave64), Fields::Sop { ref src, .. } if src.as_slice() == weight)
@@ -144,16 +175,22 @@ fn find_postfx_gradient_muls(native: &NativeProgram) -> Option<[(usize, u32); 6]
     };
     let start = insns.iter().position(|i| load16(i, 0x290))?;
     let horizontal = start + insns[start..].iter().position(|i| load16(i, 0x2d0))?;
-    let end = horizontal + insns[horizontal..].iter().position(|i| i.name() == Some("s_cbranch_scc1"))?;
+    let end = horizontal
+        + insns[horizontal..]
+            .iter()
+            .position(|i| i.name() == Some("s_cbranch_scc1"))?;
     let last_writer = |k: usize, r: u32| (start..k).rev().find(|&j| writes_vgpr(&insns[j], r));
     let lerp_on = |k: usize, r: u32, uv: u32| {
         last_writer(k, r).is_some_and(|j| matches!(insns[j].words.as_slice(), &[w] if w >> 25 == 0x2b && (w >> 9) & 0xff == uv))
     };
     // (vdst, vsrc1, src0 as a VGPR) of a one-word VOP2 v_mul_legacy_f32.
     let mul = |i: &gfx10::Instruction| -> Option<(u32, u32, u32)> {
-        let &[w] = i.words.as_slice() else { return None };
+        let &[w] = i.words.as_slice() else {
+            return None;
+        };
         let src0 = w & 0x1ff;
-        (i.name() == Some("v_mul_legacy_f32") && w >> 25 == 0x07 && src0 >= 256).then(|| ((w >> 17) & 0xff, (w >> 9) & 0xff, src0 - 256))
+        (i.name() == Some("v_mul_legacy_f32") && w >> 25 == 0x07 && src0 >= 256)
+            .then(|| ((w >> 17) & 0xff, (w >> 9) & 0xff, src0 - 256))
     };
     let mut firsts: Vec<(usize, u32, u32)> = Vec::new();
     let mut seconds: Vec<(usize, u32, u32, usize)> = Vec::new();
@@ -162,7 +199,10 @@ fn find_postfx_gradient_muls(native: &NativeProgram) -> Option<[(usize, u32); 6]
             continue;
         };
         let pair = [(s0, s1), (s1, s0)];
-        if let Some(&(_, c)) = pair.iter().find(|&&(g, c)| lerp_on(k, g, 5) && !lerp_on(k, c, 5)) {
+        if let Some(&(_, c)) = pair
+            .iter()
+            .find(|&&(g, c)| lerp_on(k, g, 5) && !lerp_on(k, c, 5))
+        {
             firsts.push((k, d, c));
         } else if let Some((a, j)) = pair.iter().find_map(|&(a, h)| {
             let j = last_writer(k, a)?;
@@ -183,7 +223,12 @@ fn find_postfx_gradient_muls(native: &NativeProgram) -> Option<[(usize, u32); 6]
     const ONE: u32 = 0xf2; // the inline constant 1.0
     let op = |vdst: u32, vsrc1: u32| 0x0e00_0000 | (vdst << 17) | (vsrc1 << 9) | ONE;
     let mut out = [(0, 0); 6];
-    for (n, (k, d, src)) in firsts.iter().copied().chain(seconds.iter().map(|&(k, d, a, _)| (k, d, a))).enumerate() {
+    for (n, (k, d, src)) in firsts
+        .iter()
+        .copied()
+        .chain(seconds.iter().map(|&(k, d, a, _)| (k, d, a)))
+        .enumerate()
+    {
         out[n] = (insns[k].offset, op(d, src));
     }
     Some(out)
@@ -217,11 +262,16 @@ fn find_grid_gradient_muls(native: &NativeProgram) -> Option<[(usize, u32); 6]> 
             _ => None,
         })
     };
-    let sampled = |k: usize, r: u32| last_writer(k, r).is_some_and(|j| insns[j].words.first().is_some_and(|w| w >> 26 == 0x3c));
+    let sampled = |k: usize, r: u32| {
+        last_writer(k, r).is_some_and(|j| insns[j].words.first().is_some_and(|w| w >> 26 == 0x3c))
+    };
     let mul = |i: &gfx10::Instruction| -> Option<(u32, u32, u32)> {
-        let &[w] = i.words.as_slice() else { return None };
+        let &[w] = i.words.as_slice() else {
+            return None;
+        };
         let src0 = w & 0x1ff;
-        (i.name() == Some("v_mul_legacy_f32") && w >> 25 == 0x07 && src0 >= 256).then(|| ((w >> 17) & 0xff, (w >> 9) & 0xff, src0 - 256))
+        (i.name() == Some("v_mul_legacy_f32") && w >> 25 == 0x07 && src0 >= 256)
+            .then(|| ((w >> 17) & 0xff, (w >> 9) & 0xff, src0 - 256))
     };
     // (index, vdst, colour, lerp register) and (index, vdst, product, its first's index, lerp register).
     let mut firsts: Vec<(usize, u32, u32, u32)> = Vec::new();
@@ -231,7 +281,10 @@ fn find_grid_gradient_muls(native: &NativeProgram) -> Option<[(usize, u32); 6]> 
             continue;
         };
         let pair = [(s0, s1), (s1, s0)];
-        if let Some((c, x)) = pair.iter().find_map(|&(g, c)| Some((c, lerp_on(k, g).filter(|_| sampled(k, c))?))) {
+        if let Some((c, x)) = pair
+            .iter()
+            .find_map(|&(g, c)| Some((c, lerp_on(k, g).filter(|_| sampled(k, c))?)))
+        {
             firsts.push((k, d, c, x));
         } else if let Some((a, j, y)) = pair.iter().find_map(|&(a, h)| {
             let j = last_writer(k, a)?;
@@ -375,22 +428,43 @@ pub fn postfx_strips_for(container: &[u8], asked: Strips) -> Strips {
     let none = Strips::default();
     // (cheap tests first: this is asked of every shader while a switch is on)
     let composite = container.len() <= 16_384 && container.windows(9).any(|w| w == b"Composite");
-    let grid = asked.gradient && container.len() <= 65_536 && container.windows(GRID.len()).any(|w| w == GRID);
+    let grid = asked.gradient
+        && container.len() <= 65_536
+        && container.windows(GRID.len()).any(|w| w == GRID);
     // (the names of the programs that work out a circle of confusion)
-    const DOF: [&[u8]; 5] = [b"CoC", b"DOF", b"Composite", b"TileDownsample", b"Downsample8x8"];
-    let dof = asked.dof && container.len() <= 16_384 && DOF.iter().any(|n| container.windows(n.len()).any(|w| w == *n));
+    const DOF: [&[u8]; 5] = [
+        b"CoC",
+        b"DOF",
+        b"Composite",
+        b"TileDownsample",
+        b"Downsample8x8",
+    ];
+    let dof = asked.dof
+        && container.len() <= 16_384
+        && DOF
+            .iter()
+            .any(|n| container.windows(n.len()).any(|w| w == *n));
     if !asked.any() || !composite && !grid && !dof {
         return none;
     }
-    let Ok(c) = Container::parse(container) else { return none };
-    let Some(dxil) = c.part(FourCC::DXIL).or(c.part(FourCC::ACCC)) else { return none };
-    let Ok(programs) = crate::native_programs(dxil.data) else { return none };
+    let Ok(c) = Container::parse(container) else {
+        return none;
+    };
+    let Some(dxil) = c.part(FourCC::DXIL).or(c.part(FourCC::ACCC)) else {
+        return none;
+    };
+    let Ok(programs) = crate::native_programs(dxil.data) else {
+        return none;
+    };
     let has = |find: &dyn Fn(&NativeProgram) -> bool| programs.iter().any(find);
     Strips {
         vignette: asked.vignette && composite && has(&|p| vignette_branch(p).is_some()),
         overlay: asked.overlay && composite && has(&|p| find_postfx_overlay_branch(p).is_some()),
         gradient: asked.gradient
-            && has(&|p| composite && find_postfx_gradient_muls(p).is_some() || grid && find_grid_gradient_muls(p).is_some()),
+            && has(&|p| {
+                composite && find_postfx_gradient_muls(p).is_some()
+                    || grid && find_grid_gradient_muls(p).is_some()
+            }),
         dof: dof && has(&|p| !dof_clamps(p).is_empty()),
     }
 }
@@ -404,25 +478,62 @@ mod tests {
     const NOP: u32 = 0xbf80_0000;
     const WAIT: u32 = 0xbf8c_0000;
     const SCC1: u32 = 0xbf85_0000;
-    const VIGNETTE: Strips = Strips { vignette: true, overlay: false, gradient: false, dof: false };
-    const OVERLAY: Strips = Strips { vignette: false, overlay: true, gradient: false, dof: false };
-    const GRADIENT: Strips = Strips { vignette: false, overlay: false, gradient: true, dof: false };
-    const DOF: Strips = Strips { vignette: false, overlay: false, gradient: false, dof: true };
+    const VIGNETTE: Strips = Strips {
+        vignette: true,
+        overlay: false,
+        gradient: false,
+        dof: false,
+    };
+    const OVERLAY: Strips = Strips {
+        vignette: false,
+        overlay: true,
+        gradient: false,
+        dof: false,
+    };
+    const GRADIENT: Strips = Strips {
+        vignette: false,
+        overlay: false,
+        gradient: true,
+        dof: false,
+    };
+    const DOF: Strips = Strips {
+        vignette: false,
+        overlay: false,
+        gradient: false,
+        dof: true,
+    };
 
     #[test]
     fn the_circle_of_confusion_clamps_become_zero() {
         // `s_mov_b32 s8, -23.0` ; `v_med3_f32 v1, v2, s8, 23.0` ;
         // `v_med3_f32 v7, v7, 0, 23.0` ; one from s9, which holds no -23.0.
         let words = [
-            0xbe88_03ff, 0xc1b8_0000,
-            0xd557_0001, 0x03fc_1102, 0x41b8_0000,
-            0xd557_0007, 0x03fd_0107, 0x41b8_0000,
-            0xd557_0002, 0x03fc_1302, 0x41b8_0000,
+            0xbe88_03ff,
+            0xc1b8_0000,
+            0xd557_0001,
+            0x03fc_1102,
+            0x41b8_0000,
+            0xd557_0007,
+            0x03fd_0107,
+            0x41b8_0000,
+            0xd557_0002,
+            0x03fc_1302,
+            0x41b8_0000,
             ENDPGM,
         ];
         let mut p = program(HwStage::Ps, &words);
         let found = patches(&p, DOF);
-        assert_eq!(found, [(8, 0x7e02_0280), (12, NOP), (16, NOP), (20, 0x7e0e_0280), (24, NOP), (28, NOP)]);
+        assert_eq!(
+            found,
+            [
+                (8, 0x7e02_0280),
+                (12, NOP),
+                (16, NOP),
+                (20, 0x7e0e_0280),
+                (24, NOP),
+                (28, NOP)
+            ]
+        );
         assert!(patches(&p, VIGNETTE).is_empty());
         with_postfx_strips(DOF, || apply(&mut p));
         assert_eq!(names(&p, &[found[0], found[3]]), ["v_mov_b32"; 2]);
@@ -496,7 +607,16 @@ mod tests {
 
     fn names(p: &NativeProgram, at: &[(usize, u32)]) -> Vec<&'static str> {
         let insns = gfx10::decode(&p.code).unwrap();
-        at.iter().map(|&(a, _)| insns.iter().find(|i| i.offset == a).unwrap().name().unwrap()).collect()
+        at.iter()
+            .map(|&(a, _)| {
+                insns
+                    .iter()
+                    .find(|i| i.offset == a)
+                    .unwrap()
+                    .name()
+                    .unwrap()
+            })
+            .collect()
     }
 
     #[test]
@@ -548,8 +668,16 @@ mod tests {
 
     #[test]
     fn nothing_is_stripped_from_what_is_no_container() {
-        let all = Strips { vignette: true, overlay: true, gradient: true, dof: true };
+        let all = Strips {
+            vignette: true,
+            overlay: true,
+            gradient: true,
+            dof: true,
+        };
         assert_eq!(postfx_strips_for(b"Composite", all), Strips::default());
-        assert_eq!(postfx_strips_for(b"ComputeLuminanceBilateralGrid", all), Strips::default());
+        assert_eq!(
+            postfx_strips_for(b"ComputeLuminanceBilateralGrid", all),
+            Strips::default()
+        );
     }
 }

@@ -165,7 +165,9 @@ fn hdr_switch() -> Option<bool> {
 /// (`DARNER_SHARPEN_AT=dlss`: not, on DLSS's output as before).
 fn at_present_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("DARNER_SHARPEN_AT").map_or(true, |v| !v.trim().eq_ignore_ascii_case("dlss")))
+    *ON.get_or_init(|| {
+        std::env::var("DARNER_SHARPEN_AT").map_or(true, |v| !v.trim().eq_ignore_ascii_case("dlss"))
+    })
 }
 
 /// Whether the last present was sharpened: DLSS's output is then left alone.
@@ -365,7 +367,11 @@ impl Plan {
     }
 
     fn kind(&self) -> usize {
-        if self.cas { KIND_CAS } else { usize::from(self.hdr) }
+        if self.cas {
+            KIND_CAS
+        } else {
+            usize::from(self.hdr)
+        }
     }
 
     /// The root constants of the pass's shader.
@@ -663,7 +669,9 @@ fn record(
     pipe: &Pipe,
 ) -> bool {
     let mut pass = PASS.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(p) = ready(host, &mut pass) else { return false };
+    let Some(p) = ready(host, &mut pass) else {
+        return false;
+    };
     let key = (desc.Width, desc.Height, desc.Format.0);
     if p.copy.as_ref().is_none_or(|(_, k)| *k != key) {
         // The old copy (if any) lives on in the lists that used it until they are reset.
@@ -886,9 +894,12 @@ pub(crate) fn at_present(
     video: bool,
 ) -> Option<(ID3D12Resource, D3D12_RESOURCE_STATES)> {
     let strength = strength();
-    let shown = (strength > 0.0 && at_present_on() && !video && crate::streamline::upscaled_lately().is_some())
-        .then(|| sharpen_plane(host, list, base, state, strength))
-        .flatten();
+    let shown = (strength > 0.0
+        && at_present_on()
+        && !video
+        && crate::streamline::upscaled_lately().is_some())
+    .then(|| sharpen_plane(host, list, base, state, strength))
+    .flatten();
     // Once the plane has been sharpened, DLSS's output stays alone until the
     // switch or the amount turns it off: a movie, a menu or a pause (no plane
     // sharpened then) would otherwise hand the first frames after it to the
@@ -930,7 +941,12 @@ fn sharpen_plane(
         Err(Skip::Off) => return None,
         Err(Skip::Unsupported(why)) => {
             static SAID: std::sync::Once = std::sync::Once::new();
-            SAID.call_once(|| tracing::warn!(format = desc.Format.0, "{SWITCH}: the presented scene is not sharpened, DLSS's output is: {why}"));
+            SAID.call_once(|| {
+                tracing::warn!(
+                    format = desc.Format.0,
+                    "{SWITCH}: the presented scene is not sharpened, DLSS's output is: {why}"
+                )
+            });
             return None;
         }
     };
@@ -1100,7 +1116,10 @@ mod tests {
         // past 1 the slider goes on, on the same lines, to MAX; above it clamps
         let top = config(MAX, [8, 8], [8, 8], false).unwrap();
         assert!(close(top.sharp_strength_min, 0.4 + 1.5 * 1.25 * 1.2));
-        assert!(close(top.sharp_strength_scale, (1.6 + 1.5 * 1.25 * 1.8) - (0.4 + 1.5 * 1.25 * 1.2)));
+        assert!(close(
+            top.sharp_strength_scale,
+            (1.6 + 1.5 * 1.25 * 1.8) - (0.4 + 1.5 * 1.25 * 1.2)
+        ));
         assert_eq!(config(7.0, [8, 8], [8, 8], false), Some(top));
         let mut strengths = [0.0, 0.2, 0.35, 0.5, 0.7, 1.0, 1.5, MAX]
             .map(|s| config(s, [8, 8], [8, 8], true).unwrap().sharp_strength_min);
@@ -1123,13 +1142,28 @@ mod tests {
         assert!(close(cas_peak(1.5), -6.0 / 28.0));
         assert!(close(cas_peak(MAX), -2.0 / 9.0));
         assert!(cas_peak(9.0) > -0.25 && cas_peak(1.1) < cas_peak(1.0));
-        let nis = plan(0.5, &texture(DXGI_FORMAT_R8G8B8A8_UNORM), UAV, [1920, 1080], None).unwrap();
+        let nis = plan(
+            0.5,
+            &texture(DXGI_FORMAT_R8G8B8A8_UNORM),
+            UAV,
+            [1920, 1080],
+            None,
+        )
+        .unwrap();
         assert_eq!(nis.kind(), 0);
         let cas = nis.with_cas().unwrap();
         assert_eq!((cas.kind(), cas.groups), (KIND_CAS, [240, 135]));
         assert_eq!(cas.words()[..4], [(-0.1f32).to_bits(), 1920, 1080, 0]);
-        for other in [DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R10G10B10A2_UNORM] {
-            assert!(plan(0.5, &texture(other), UAV, [1920, 1080], None).unwrap().with_cas().is_none());
+        for other in [
+            DXGI_FORMAT_R16G16B16A16_FLOAT,
+            DXGI_FORMAT_R10G10B10A2_UNORM,
+        ] {
+            assert!(
+                plan(0.5, &texture(other), UAV, [1920, 1080], None)
+                    .unwrap()
+                    .with_cas()
+                    .is_none()
+            );
         }
     }
 

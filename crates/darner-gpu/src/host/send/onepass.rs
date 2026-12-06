@@ -141,7 +141,10 @@ pub(super) fn take(
     }
     // (A copy with nothing to send, `DARNER_PAGE_BUFFERS=3`'s windows with only tiles to map,
     // does not count.)
-    if dirty.iter().any(|(shadow, ranges)| shadow.mirrorless() && !ranges.is_empty()) {
+    if dirty
+        .iter()
+        .any(|(shadow, ranges)| shadow.mirrorless() && !ranges.is_empty())
+    {
         // `DARNER_NO_MIRROR`: a copy without its mirror sends out of title
         // memory, which only the pass as before does (`Shadow::read_side`).
         give_back(memory);

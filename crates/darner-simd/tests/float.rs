@@ -17,40 +17,71 @@ fn floats(seed: u64, n: usize) -> Vec<f32> {
 
 /// Values the arithmetic must carry through exactly as the reference does.
 fn specials(n: usize) -> Vec<f32> {
-    let all = [0.0, -0.0, 1.0, -1.0, f32::MIN_POSITIVE, f32::MIN_POSITIVE / 4.0, f32::MAX, f32::INFINITY, f32::NEG_INFINITY, f32::NAN, 1e-30, -3.5];
+    let all = [
+        0.0,
+        -0.0,
+        1.0,
+        -1.0,
+        f32::MIN_POSITIVE,
+        f32::MIN_POSITIVE / 4.0,
+        f32::MAX,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::NAN,
+        1e-30,
+        -3.5,
+    ];
     (0..n).map(|i| all[(i * 7 + i / 3) % all.len()]).collect()
 }
 
 fn same_bits(a: &[f32], b: &[f32]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits() || (x.is_nan() && y.is_nan()))
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(x, y)| x.to_bits() == y.to_bits() || (x.is_nan() && y.is_nan()))
 }
 
 fn mac(k: &FloatKernels, inputs: &[Vec<f32>; 6]) -> (Vec<f32>, Vec<f32>) {
     let (mut yr, mut yi) = (inputs[0].clone(), inputs[1].clone());
-    (k.complex_mac)(&mut yr, &mut yi, &inputs[2], &inputs[3], &inputs[4], &inputs[5]);
+    (k.complex_mac)(
+        &mut yr, &mut yi, &inputs[2], &inputs[3], &inputs[4], &inputs[5],
+    );
     (yr, yi)
 }
 
 fn inputs(seed: u64, n: usize, special: bool) -> [Vec<f32>; 6] {
-    std::array::from_fn(|i| if special && i % 2 == 1 { specials(n + i)[i..].to_vec() } else { floats(seed * 6 + i as u64, n) })
+    std::array::from_fn(|i| {
+        if special && i % 2 == 1 {
+            specials(n + i)[i..].to_vec()
+        } else {
+            floats(seed * 6 + i as u64, n)
+        }
+    })
 }
 
 #[test]
 fn complex_mac_is_the_reference_to_the_bit_at_every_length() {
-    let Some(k) = vector_kernels(false) else { return };
+    let Some(k) = vector_kernels(false) else {
+        return;
+    };
     for n in 0..70 {
         for special in [false, true] {
             let inputs = inputs(n as u64, n, special);
             let (gr, gi) = mac(&k, &inputs);
             let (wr, wi) = mac(&SCALAR, &inputs);
-            assert!(same_bits(&gr, &wr) && same_bits(&gi, &wi), "n = {n}, special = {special}");
+            assert!(
+                same_bits(&gr, &wr) && same_bits(&gi, &wi),
+                "n = {n}, special = {special}"
+            );
         }
     }
 }
 
 #[test]
 fn complex_mac_with_fma_stays_within_a_few_ulps_of_the_reference() {
-    let Some(k) = vector_kernels(true) else { return };
+    let Some(k) = vector_kernels(true) else {
+        return;
+    };
     for n in [0, 1, 7, 8, 9, 1024, 1031] {
         let inputs = inputs(n as u64 + 99, n, false);
         let (gr, gi) = mac(&k, &inputs);
@@ -64,12 +95,15 @@ fn complex_mac_with_fma_stays_within_a_few_ulps_of_the_reference() {
 
 #[test]
 fn butterflies_are_the_reference_to_the_bit_at_every_length() {
-    let Some(k) = vector_kernels(false) else { return };
+    let Some(k) = vector_kernels(false) else {
+        return;
+    };
     for n in 0..70 {
         for special in [false, true] {
             let i = inputs(n as u64 + 7, n, special);
             let run = |k: &FloatKernels| {
-                let (mut ar, mut ai, mut br, mut bi) = (i[0].clone(), i[1].clone(), i[2].clone(), i[3].clone());
+                let (mut ar, mut ai, mut br, mut bi) =
+                    (i[0].clone(), i[1].clone(), i[2].clone(), i[3].clone());
                 (k.butterflies)(&mut ar, &mut ai, &mut br, &mut bi, &i[4], &i[5]);
                 [ar, ai, br, bi]
             };
@@ -83,7 +117,9 @@ fn butterflies_are_the_reference_to_the_bit_at_every_length() {
 
 #[test]
 fn scale_is_the_reference_to_the_bit_at_every_length() {
-    let Some(k) = vector_kernels(false) else { return };
+    let Some(k) = vector_kernels(false) else {
+        return;
+    };
     for n in 0..70 {
         for input in [floats(n as u64, n), specials(n)] {
             for factor in [1.0, 0.5 / 2048.0, -3.0, 0.0, f32::INFINITY] {

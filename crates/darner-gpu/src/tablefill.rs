@@ -78,7 +78,11 @@ fn noted(table: u64) -> bool {
 /// the table was just filled on this thread.
 #[inline]
 pub(crate) fn tag(slot: u32, table: u64) -> u32 {
-    if active() && noted(table) { slot | FILLED } else { slot }
+    if active() && noted(table) {
+        slot | FILLED
+    } else {
+        slot
+    }
 }
 
 /// The slot of a bind's slot word, and whether its table was just filled
@@ -108,8 +112,9 @@ pub(crate) struct GroupKey {
 
 impl GroupKey {
     fn at(&self) -> usize {
-        let h = (self.plan as u64 ^ (self.group as u64).rotate_left(29) ^ self.version.rotate_left(13))
-            .wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let h =
+            (self.plan as u64 ^ (self.group as u64).rotate_left(29) ^ self.version.rotate_left(13))
+                .wrapping_mul(0x9e37_79b9_7f4a_7c15);
         (h >> (64 - 6)) as usize
     }
 }
@@ -118,7 +123,11 @@ impl GroupKey {
 #[derive(Default)]
 pub(crate) struct ListTables {
     /// Table address → version, for the binds of the list.
-    at: std::collections::HashMap<u64, u64, std::hash::BuildHasherDefault<crate::host::AddressHash>>,
+    at: std::collections::HashMap<
+        u64,
+        u64,
+        std::hash::BuildHasherDefault<crate::host::AddressHash>,
+    >,
     /// The version bound at each root slot (0: nothing described), graphics
     /// and compute.
     slots: [Vec<u64>; 2],
@@ -175,7 +184,10 @@ impl ListTables {
 
     /// The version of the table bound at root `slot` (0: not described).
     pub(crate) fn version(&self, compute: bool, slot: u8) -> u64 {
-        self.slots[usize::from(compute)].get(usize::from(slot)).copied().unwrap_or(0)
+        self.slots[usize::from(compute)]
+            .get(usize::from(slot))
+            .copied()
+            .unwrap_or(0)
     }
 
     /// Whether the group `key` was brought up to date at `epoch`, and if so
@@ -209,7 +221,11 @@ static LAST_LINE: AtomicU64 = AtomicU64::new(0);
 fn line() {
     let frame = crate::frame::current();
     let last = LAST_LINE.load(Relaxed);
-    if frame < last + 600 || LAST_LINE.compare_exchange(last, frame, Relaxed, Relaxed).is_err() {
+    if frame < last + 600
+        || LAST_LINE
+            .compare_exchange(last, frame, Relaxed, Relaxed)
+            .is_err()
+    {
         return;
     }
     let frames = (frame - last).max(1) as f64;
@@ -251,7 +267,14 @@ mod tests {
         assert_eq!(t.version(true, 1), v);
         t.bound(false, 2, 0x1000, true);
         assert_ne!(t.version(false, 2), v);
-        let key = GroupKey { plan: 1, group: 0, compute: false, version: t.version(false, 2), heap: 9, depth: 0 };
+        let key = GroupKey {
+            plan: 1,
+            group: 0,
+            compute: false,
+            version: t.version(false, 2),
+            heap: 9,
+            depth: 0,
+        };
         assert_eq!(t.done(&key, 5), None);
         t.note_done(key, 5, true);
         assert_eq!(t.done(&key, 5), Some(true));

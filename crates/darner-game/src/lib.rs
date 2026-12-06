@@ -158,7 +158,12 @@ const MOV_R8D_256: &[u8] = &[0x41, 0xb8, 0x00, 0x01, 0x00, 0x00];
 
 /// A pool alignment place of [`CbvAlign::pool`].
 const fn pool_site(name: &'static str, rva: u32) -> CodePatch {
-    CodePatch { name, rva, expect: MOV_R8D_16, write: MOV_R8D_256 }
+    CodePatch {
+        name,
+        rva,
+        expect: MOV_R8D_16,
+        write: MOV_R8D_256,
+    }
 }
 
 /// A file of the package that the build needs, relative to its folder
@@ -248,7 +253,11 @@ pub const KNOWN_BUILDS: &[KnownBuild] = &[KnownBuild {
     // 185 MB in five parts; the first two (10 MB and 1 MB) keep their
     // treatment, the last three are the transient pool, the per-frame arenas
     // and the constant heaps the card reads.
-    graphics_heap: Some(GraphicsHeap { total: 0xb90_0000, prefix: 0xb0_0000, kind: 0x4_2000 }),
+    graphics_heap: Some(GraphicsHeap {
+        total: 0xb90_0000,
+        prefix: 0xb0_0000,
+        kind: 0x4_2000,
+    }),
     cbv_align: Some(CbvAlign {
         pool: &[
             pool_site("graphics constants, copied", 0x3_78dd),
@@ -293,14 +302,18 @@ pub const KNOWN_BUILDS: &[KnownBuild] = &[KnownBuild {
                 name: "material heap: units taken",
                 rva: 0xf_9f11,
                 expect: &[0x48, 0x83, 0xc2, 0x0f, 0x48, 0xc1, 0xea, 0x04],
-                body: &[0x48, 0x81, 0xc2, 0xff, 0x00, 0x00, 0x00, 0x48, 0xc1, 0xea, 0x08],
+                body: &[
+                    0x48, 0x81, 0xc2, 0xff, 0x00, 0x00, 0x00, 0x48, 0xc1, 0xea, 0x08,
+                ],
             },
             // add r8, 0Fh; shr r8, 4 -> add r8, 0FFh; shr r8, 8.
             CodeDetour {
                 name: "material heap: units given back",
                 rva: 0x4fb_033b,
                 expect: &[0x49, 0x83, 0xc0, 0x0f, 0x49, 0xc1, 0xe8, 0x04],
-                body: &[0x49, 0x81, 0xc0, 0xff, 0x00, 0x00, 0x00, 0x49, 0xc1, 0xe8, 0x08],
+                body: &[
+                    0x49, 0x81, 0xc0, 0xff, 0x00, 0x00, 0x00, 0x49, 0xc1, 0xe8, 0x08,
+                ],
             },
         ],
     }),
@@ -309,15 +322,30 @@ pub const KNOWN_BUILDS: &[KnownBuild] = &[KnownBuild {
     write_sites: &[0x4e9_d2ae, 0x4e9_d821],
     stream_pager: Some(StreamPager {
         // Four pushes (r15, r14, r13, r12).
-        init: TitleFn { rva: 0x1e6_c110, entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54] },
+        init: TitleFn {
+            rva: 0x1e6_c110,
+            entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54],
+        },
         // Four pushes (r14, rsi, rdi, rbx).
-        alloc_map: TitleFn { rva: 0x14_c640, entry: &[0x41, 0x56, 0x56, 0x57, 0x53] },
+        alloc_map: TitleFn {
+            rva: 0x14_c640,
+            entry: &[0x41, 0x56, 0x56, 0x57, 0x53],
+        },
         // Three pushes (r15, r14, r13).
-        free_map: TitleFn { rva: 0x4f8_ed40, entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55] },
+        free_map: TitleFn {
+            rva: 0x4f8_ed40,
+            entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55],
+        },
         // Four pushes (r14, rsi, rdi, rbx).
-        span_encode: TitleFn { rva: 0x4ff_d920, entry: &[0x41, 0x56, 0x56, 0x57, 0x53] },
+        span_encode: TitleFn {
+            rva: 0x4ff_d920,
+            entry: &[0x41, 0x56, 0x56, 0x57, 0x53],
+        },
         // Six pushes (r15, r14, rsi, rdi, rbp, rbx).
-        readback_dest: TitleFn { rva: 0x97_99e0, entry: &[0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53] },
+        readback_dest: TitleFn {
+            rva: 0x97_99e0,
+            entry: &[0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53],
+        },
         readback_calls: ReadbackCalls {
             substitute: 0x248_4b20,
             blocks: 0x515_1f10,
@@ -345,15 +373,27 @@ pub const KNOWN_BUILDS: &[KnownBuild] = &[KnownBuild {
     // From the CNF layer's table for this build: each fill begins with
     // eight pushes; the first four (r15, r14, r13, r12) are the prologue.
     table_fills: Some([
-        TitleFn { rva: 0x4d9_efd0, entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54] },
-        TitleFn { rva: 0x4ee_c8e0, entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54] },
+        TitleFn {
+            rva: 0x4d9_efd0,
+            entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54],
+        },
+        TitleFn {
+            rva: 0x4ee_c8e0,
+            entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54],
+        },
     ]),
     wc_heap: Some(WcHeap {
         allocator: 0x71c_2808,
         // Four pushes (r14, rsi, rdi, rbx) and the frame's allocation.
-        alloc: TitleFn { rva: 0x221_a620, entry: &[0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x28] },
+        alloc: TitleFn {
+            rva: 0x221_a620,
+            entry: &[0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x28],
+        },
         // Three pushes (rsi, rdi, rbx) and the frame's allocation.
-        free: TitleFn { rva: 0x53e_a000, entry: &[0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x20] },
+        free: TitleFn {
+            rva: 0x53e_a000,
+            entry: &[0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x20],
+        },
     }),
 }];
 
@@ -408,7 +448,12 @@ mod tests {
             }
             if let Some(cbv) = build.cbv_align {
                 // Same-length swaps; detours long enough for a 5-byte jump.
-                for p in cbv.pool.iter().chain(cbv.heap_shifts).chain([&cbv.view_block]) {
+                for p in cbv
+                    .pool
+                    .iter()
+                    .chain(cbv.heap_shifts)
+                    .chain([&cbv.view_block])
+                {
                     assert_eq!(p.expect.len(), p.write.len(), "{}", p.name);
                     assert_ne!(p.expect, p.write, "{}", p.name);
                 }
@@ -418,8 +463,14 @@ mod tests {
             }
             if let Some(heap) = build.graphics_heap {
                 // Whole 64 KiB pages below 4 GiB, the twin's part not empty.
-                assert!(heap.prefix < heap.total && heap.total <= u32::MAX as usize, "{heap:?}");
-                assert!(heap.total.is_multiple_of(64 << 10) && heap.prefix.is_multiple_of(64 << 10), "{heap:?}");
+                assert!(
+                    heap.prefix < heap.total && heap.total <= u32::MAX as usize,
+                    "{heap:?}"
+                );
+                assert!(
+                    heap.total.is_multiple_of(64 << 10) && heap.prefix.is_multiple_of(64 << 10),
+                    "{heap:?}"
+                );
             }
         }
         assert!(identify("00").is_none());

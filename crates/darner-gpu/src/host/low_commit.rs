@@ -37,7 +37,9 @@ fn floor() -> u64 {
 
 /// The floor a switch's value names, in bytes; not a number: the default.
 fn floor_of(mb: Option<&str>) -> u64 {
-    mb.and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(FLOOR_MB).saturating_mul(1 << 20)
+    mb.and_then(|v| v.trim().parse::<u64>().ok())
+        .unwrap_or(FLOOR_MB)
+        .saturating_mul(1 << 20)
 }
 
 /// Whether `free_commit` is under `floor` (a floor of 0 is never reached).

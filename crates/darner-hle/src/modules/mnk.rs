@@ -2,8 +2,8 @@ use super::{
     A, B, DOWN, LEFT, LEFT_SHOULDER, LEFT_STICK, MENU, PadState, RIGHT, RIGHT_SHOULDER,
     RIGHT_STICK, UP, VIEW, X, Y,
 };
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use darner_core::pad::PadControl;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::{
@@ -47,7 +47,10 @@ pub(crate) fn note_button(message: u32, wparam: usize) -> bool {
         // `wparam`'s high word: XBUTTON1 is Mouse4, XBUTTON2 is Mouse5.
         wm::WM_XBUTTONDOWN | wm::WM_XBUTTONUP => {
             let which = ((wparam >> 16) & 0xffff) as u16;
-            (if which == 2 { 6 } else { 5 }, message == wm::WM_XBUTTONDOWN)
+            (
+                if which == 2 { 6 } else { 5 },
+                message == wm::WM_XBUTTONDOWN,
+            )
         }
         _ => return false,
     };
@@ -77,8 +80,18 @@ const BUTTONS: &[(&str, u32)] = &[
 /// The triggers, the left stick's four ways and the right stick's (look). The look keys
 /// let `DARNER_BINDINGS_ONLY=1` push the right stick from keys, beside the mouse (car jack
 /// and fishing need it pushed and held).
-const AXES: [&str; 10] =
-    ["LT", "RT", "MoveLeft", "MoveRight", "MoveDown", "MoveUp", "LookLeft", "LookRight", "LookDown", "LookUp"];
+const AXES: [&str; 10] = [
+    "LT",
+    "RT",
+    "MoveLeft",
+    "MoveRight",
+    "MoveDown",
+    "MoveUp",
+    "LookLeft",
+    "LookRight",
+    "LookDown",
+    "LookUp",
+];
 
 /// The mouse wheel as two pseudo virtual keys. Real keyboards have no VK 0x0E or 0x0F (both
 /// unassigned, above the mouse buttons 0x01-0x06), so they cannot collide with a key.
@@ -299,7 +312,11 @@ fn bound_controls(b: &Bindings) -> Vec<(PadControl, Vec<u8>)> {
         PadControl::RightStickUp,
     ];
     let buttons = BUTTON_CONTROLS.iter().map(|&(bit, control)| {
-        let keys = b.buttons.iter().filter(|&&(_, on)| on == bit).map(|&(key, _)| key);
+        let keys = b
+            .buttons
+            .iter()
+            .filter(|&&(_, on)| on == bit)
+            .map(|&(key, _)| key);
         (control, keys.collect())
     });
     // A look way with no key stays the mouse's in the prompts, as before the look keys.
@@ -326,7 +343,11 @@ fn config() -> Option<Arc<Bindings>> {
 /// after a file that did not read: a typo in `bindings.ini` turned mouse and keyboard off at
 /// the start, and KEY BINDINGS, which writes the line picked over it ("USED AT ONCE"), was
 /// never read again until a restart. A file that no longer reads keeps the last bindings.
-fn refresh<B>(state: &mut (u32, Option<Option<Arc<B>>>), changed: u32, load: impl FnOnce() -> Option<B>) -> Option<Arc<B>> {
+fn refresh<B>(
+    state: &mut (u32, Option<Option<Arc<B>>>),
+    changed: u32,
+    load: impl FnOnce() -> Option<B>,
+) -> Option<Arc<B>> {
     match &state.1 {
         None => *state = (changed, Some(load().map(Arc::new))),
         Some(_) if state.0 != changed => {
@@ -371,7 +392,10 @@ struct Mouse {
 }
 fn mouse() -> std::sync::MutexGuard<'static, Mouse> {
     static STATE: OnceLock<Mutex<Mouse>> = OnceLock::new();
-    STATE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+    STATE
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
 }
 
 // Sample cursor displacement on the input polling thread, independently of frame delivery.
@@ -511,11 +535,17 @@ pub(super) fn sample() -> Option<PadState> {
         WHEEL_UP | WHEEL_DOWN => wheel_key == Some(vk),
         _ => {
             let vk = darner_core::pad::letter_in_layout(vk, |scan| unsafe {
-                use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VSC_TO_VK, MapVirtualKeyExW};
+                use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+                    MAPVK_VSC_TO_VK, MapVirtualKeyExW,
+                };
                 MapVirtualKeyExW(scan, MAPVK_VSC_TO_VK, layout)
             });
             let down = (unsafe { GetAsyncKeyState(vk.into()) }) < 0;
-            if is_mouse_button(vk) { down || latched(vk) } else { down }
+            if is_mouse_button(vk) {
+                down || latched(vk)
+            } else {
+                down
+            }
         }
     };
     let axes = b
@@ -551,7 +581,11 @@ mod tests {
     fn prompts_name_the_bound_keys() {
         let b = parse("A = Shift, Enter\nRT = Mouse1\nMoveUp = W").unwrap();
         let keys = bound_controls(&b);
-        let of = |control| keys.iter().find(|(c, _)| *c == control).map(|(_, k)| k.clone());
+        let of = |control| {
+            keys.iter()
+                .find(|(c, _)| *c == control)
+                .map(|(_, k)| k.clone())
+        };
         assert_eq!(of(PadControl::A), Some(vec![16, 13]));
         assert_eq!(of(PadControl::RightTrigger), Some(vec![1]));
         assert_eq!(of(PadControl::LeftStickUp), Some(vec![b'W']));
@@ -559,7 +593,12 @@ mod tests {
         assert_eq!(of(PadControl::RightStickUp), None, "the mouse");
         let b = parse("LookUp = I").unwrap();
         let keys = bound_controls(&b);
-        assert_eq!(keys.iter().find(|(c, _)| *c == PadControl::RightStickUp).map(|(_, k)| k.clone()), Some(vec![b'I']));
+        assert_eq!(
+            keys.iter()
+                .find(|(c, _)| *c == PadControl::RightStickUp)
+                .map(|(_, k)| k.clone()),
+            Some(vec![b'I'])
+        );
         assert_eq!(b.axes[9], [b'I']);
     }
     #[test]
@@ -595,15 +634,30 @@ mod tests {
     #[test]
     fn bindings_are_read_again_after_a_write_even_after_a_file_that_did_not_read() {
         let mut state = (0, None);
-        assert!(refresh(&mut state, 0, || parse("RT = LeftClick").ok()).is_none(), "a typo: off");
-        assert!(refresh(&mut state, 0, || -> Option<Bindings> { panic!("read again with no write") }).is_none());
+        assert!(
+            refresh(&mut state, 0, || parse("RT = LeftClick").ok()).is_none(),
+            "a typo: off"
+        );
+        assert!(
+            refresh(&mut state, 0, || -> Option<Bindings> {
+                panic!("read again with no write")
+            })
+            .is_none()
+        );
         // KEY BINDINGS set the line: read again, and in use at once
-        let fixed = refresh(&mut state, 1, || parse("RT = Mouse1").ok()).expect("read again after the write");
+        let fixed = refresh(&mut state, 1, || parse("RT = Mouse1").ok())
+            .expect("read again after the write");
         assert_eq!(fixed.axes[1], [1]);
         // a later write that does not read keeps them
-        let kept = refresh(&mut state, 2, || parse("RT = LeftClick").ok()).expect("the last bindings kept");
+        let kept = refresh(&mut state, 2, || parse("RT = LeftClick").ok())
+            .expect("the last bindings kept");
         assert_eq!(kept.axes[1], [1]);
-        assert!(refresh(&mut state, 2, || -> Option<Bindings> { panic!("read again with no write") }).is_some());
+        assert!(
+            refresh(&mut state, 2, || -> Option<Bindings> {
+                panic!("read again with no write")
+            })
+            .is_some()
+        );
     }
 
     #[test]

@@ -67,10 +67,15 @@ use super::This;
 /// passed, 2 syncs only (any access).
 pub(crate) fn mode() -> u8 {
     static MODE: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
-    *MODE.get_or_init(|| match std::env::var("DARNER_ENHANCED_BARRIERS").as_deref().map(str::trim) {
-        Ok("1") => 1,
-        Ok("2") => 2,
-        _ => 0,
+    *MODE.get_or_init(|| {
+        match std::env::var("DARNER_ENHANCED_BARRIERS")
+            .as_deref()
+            .map(str::trim)
+        {
+            Ok("1") => 1,
+            Ok("2") => 2,
+            _ => 0,
+        }
     })
 }
 
@@ -117,7 +122,13 @@ const ACCESS_KNOWN: u32 = 0x1_FFFF;
 /// contains (the specification's "Layout Access Compatibility", a direct
 /// queue's): COMMON, GENERIC_READ, RENDER_TARGET, DEPTH_STENCIL_WRITE,
 /// RESOLVE_DEST. (CNF's `LAYOUTS`.)
-const LAYOUTS: [u32; 5] = [0x80 | 0x400 | 0x800 | 0x10, 0x80 | 0x800 | 0x40 | 0x2000 | 0x10000, 0x8, 0x20 | 0x40, 0x1000];
+const LAYOUTS: [u32; 5] = [
+    0x80 | 0x400 | 0x800 | 0x10,
+    0x80 | 0x800 | 0x40 | 0x2000 | 0x10000,
+    0x8,
+    0x20 | 0x40,
+    0x1000,
+];
 
 /// A texture barrier's first mip level when it names every subresource.
 const ALL_SUBRESOURCES: u32 = u32::MAX;
@@ -178,7 +189,8 @@ const _: () = assert!(size_of::<TextureRecord>() == 64);
 /// Whether a sync and access pair is one the host takes as it is.
 fn known(sync: [u32; 2], access: [u32; 2]) -> bool {
     let access_ok = |a: u32| a == ACCESS_NO_ACCESS || a & !ACCESS_KNOWN == 0;
-    sync.iter().all(|&s| s & !(SYNC_KNOWN | SYNC_SPLIT) == 0) && access.iter().all(|&a| access_ok(a))
+    sync.iter().all(|&s| s & !(SYNC_KNOWN | SYNC_SPLIT) == 0)
+        && access.iter().all(|&a| access_ok(a))
 }
 
 /// The sync pair of an entry without split halves: `None` for a first half
@@ -219,7 +231,14 @@ pub(crate) unsafe fn pack(count: u32, groups: *const u8) -> Vec<Entry> {
         if sync[0] == SYNC_NONE || sync[1] == SYNC_NONE {
             return;
         }
-        out.push(Entry { kind: KIND_GLOBAL, whole: 0, sync, access, layout: [0, 0], resource: std::ptr::null() });
+        out.push(Entry {
+            kind: KIND_GLOBAL,
+            whole: 0,
+            sync,
+            access,
+            layout: [0, 0],
+            resource: std::ptr::null(),
+        });
     };
     for g in groups {
         if g.count == 0 {
@@ -235,7 +254,8 @@ pub(crate) unsafe fn pack(count: u32, groups: *const u8) -> Vec<Entry> {
                 let size = if g.kind == 0 { 16 } else { 40 };
                 for i in 0..g.count as usize {
                     // SAFETY: `count` barriers of that size, each beginning with four 32-bit values.
-                    let [sb, sa, ab, aa] = unsafe { g.records.add(i * size).cast::<[u32; 4]>().read_unaligned() };
+                    let [sb, sa, ab, aa] =
+                        unsafe { g.records.add(i * size).cast::<[u32; 4]>().read_unaligned() };
                     global(&mut out, [sb, sa], [ab, aa]);
                 }
             }
@@ -248,7 +268,9 @@ pub(crate) unsafe fn pack(count: u32, groups: *const u8) -> Vec<Entry> {
                         continue;
                     }
                     // (A first half: the second moves the texture and orders.)
-                    let Some(sync) = unsplit(r.sync) else { continue };
+                    let Some(sync) = unsplit(r.sync) else {
+                        continue;
+                    };
                     out.push(Entry {
                         kind: KIND_TEXTURE,
                         whole: u32::from(r.sub[0] == ALL_SUBRESOURCES),
@@ -347,7 +369,10 @@ pub(crate) fn log(frames: f64) {
     if mode() == 0 || frames <= 0.0 {
         return;
     }
-    let s: Vec<f64> = STATS.iter().map(|c| c.swap(0, Relaxed) as f64 / frames).collect();
+    let s: Vec<f64> = STATS
+        .iter()
+        .map(|c| c.swap(0, Relaxed) as f64 / frames)
+        .collect();
     tracing::info!(
         "enhanced barriers per frame (DARNER_ENHANCED_BARRIERS={}): {:.1} calls, {:.1} globals; texture entries {:.1} transitioned, {:.1} already there, {:.1} left to the uses; {:.1} without list7",
         mode(),
@@ -366,7 +391,9 @@ pub(crate) fn log(frames: f64) {
 /// every resource where the list has no `ID3D12GraphicsCommandList7`).
 pub(crate) fn record(this: This, entries: &[Entry]) {
     super::with_state(this, |_, state| state.synced());
-    let Some(list) = super::host_list(this) else { return };
+    let Some(list) = super::host_list(this) else {
+        return;
+    };
     // `DARNER_WAIT_SHARE`: this is no full wait.
     if super::QUIET.get().is_some() {
         super::QUIET.set(Some(0));
@@ -430,14 +457,18 @@ pub(crate) fn record(this: This, entries: &[Entry]) {
         let group = [D3D12_BARRIER_GROUP {
             Type: D3D12_BARRIER_TYPE_GLOBAL,
             NumBarriers: host.len() as u32,
-            Anonymous: D3D12_BARRIER_GROUP_0 { pGlobalBarriers: host.as_ptr() },
+            Anonymous: D3D12_BARRIER_GROUP_0 {
+                pGlobalBarriers: host.as_ptr(),
+            },
         }];
         // SAFETY: an open list; global barriers name no resource.
         unsafe { list7.Barrier(&group) };
     } else {
         STATS[5].fetch_add(1, Relaxed);
         // SAFETY: the same layout; no resource named.
-        let barrier = unsafe { std::mem::transmute::<super::Barrier, D3D12_RESOURCE_BARRIER>(super::UAV_BARRIER) };
+        let barrier = unsafe {
+            std::mem::transmute::<super::Barrier, D3D12_RESOURCE_BARRIER>(super::UAV_BARRIER)
+        };
         // SAFETY: an open list.
         unsafe { crate::barstat::rb(&list.list, &[barrier]) };
     }
@@ -460,9 +491,9 @@ fn move_texture(list: &crate::host::HostList, e: &Entry) -> Option<Option<D3D12_
     }
     drop(copy);
     // (A state change: for aliased textures, no texel read or written by it.)
-    let Some((texture, before)) =
-        crate::alias_rt::via(crate::alias_rt::Via::Barrier, || list.transition(e.resource, wanted))
-    else {
+    let Some((texture, before)) = crate::alias_rt::via(crate::alias_rt::Via::Barrier, || {
+        list.transition(e.resource, wanted)
+    }) else {
         return Some(None);
     };
     let after = crate::host::legal_state(texture, wanted);
@@ -481,15 +512,26 @@ mod tests {
     use super::*;
 
     fn group(kind: u32, count: u32, records: *const u8) -> Group {
-        Group { kind, count, records }
+        Group {
+            kind,
+            count,
+            records,
+        }
     }
 
     #[test]
     fn globals_and_buffers_are_passed_and_no_ops_dropped() {
-        let globals: [[u32; 4]; 3] = [[0x80, 0x10, 0x10, 0x80], [0, 0x80, 0, 0x80], [0x80, 0, 0x10, 0]];
+        let globals: [[u32; 4]; 3] = [
+            [0x80, 0x10, 0x10, 0x80],
+            [0, 0x80, 0, 0x80],
+            [0x80, 0, 0x10, 0],
+        ];
         let mut buffer = [0u8; 40];
         buffer[..16].copy_from_slice(bytemuck_u32s(&[0x80, 0x800, 0x10, 0x200]).as_slice());
-        let groups = [group(0, 3, globals.as_ptr().cast()), group(2, 1, buffer.as_ptr())];
+        let groups = [
+            group(0, 3, globals.as_ptr().cast()),
+            group(2, 1, buffer.as_ptr()),
+        ];
         // SAFETY: live groups.
         let out = unsafe { pack(2, groups.as_ptr().cast()) };
         assert_eq!(out.len(), 2);
@@ -504,7 +546,10 @@ mod tests {
     #[test]
     fn unknown_groups_and_values_wait_for_everything() {
         let globals: [[u32; 4]; 1] = [[0x80, 0x10, 0x4000_0000, 0x80]];
-        let groups = [group(7, 1, globals.as_ptr().cast()), group(0, 1, globals.as_ptr().cast())];
+        let groups = [
+            group(7, 1, globals.as_ptr().cast()),
+            group(0, 1, globals.as_ptr().cast()),
+        ];
         // SAFETY: live groups.
         let out = unsafe { pack(2, groups.as_ptr().cast()) };
         assert_eq!(out, vec![FULL, FULL]);
@@ -523,12 +568,20 @@ mod tests {
             flags: 0,
             _pad: 0,
         };
-        let records = [t([0x40, 0x10], u32::MAX), t([0x40, SYNC_SPLIT], 0), t([SYNC_SPLIT, 0x10], 0), t([0, 0x10], 3)];
+        let records = [
+            t([0x40, 0x10], u32::MAX),
+            t([0x40, SYNC_SPLIT], 0),
+            t([SYNC_SPLIT, 0x10], 0),
+            t([0, 0x10], 3),
+        ];
         let groups = [group(1, 4, records.as_ptr().cast())];
         // SAFETY: live groups.
         let out = unsafe { pack(1, groups.as_ptr().cast()) };
         assert_eq!(out.len(), 3);
-        assert_eq!((out[0].whole, out[0].layout, out[0].sync), (1, [2, 6], [0x40, 0x10]));
+        assert_eq!(
+            (out[0].whole, out[0].layout, out[0].sync),
+            (1, [2, 6], [0x40, 0x10])
+        );
         assert_eq!((out[1].whole, out[1].sync), (0, [SYNC_ALL, 0x10]));
         // (No ordering, still a layout.)
         assert_eq!(out[2].sync, [0, 0x10]);
@@ -549,12 +602,24 @@ mod tests {
     #[test]
     fn globals_the_host_refuses_get_any_access() {
         // Render target to shader resource: no one layout holds both.
-        assert_eq!(host_global([0x40, 0x10], [0x8, 0x80], false), [0x40, 0x10, 0, 0]);
+        assert_eq!(
+            host_global([0x40, 0x10], [0x8, 0x80], false),
+            [0x40, 0x10, 0, 0]
+        );
         // Unordered access to shader resource: COMMON holds both.
-        assert_eq!(host_global([0x80, 0x10], [0x10, 0x80], false), [0x80, 0x10, 0x10, 0x80]);
-        assert_eq!(host_global([0x80, 0x10], [0x10, 0x80], true), [0x80, 0x10, 0, 0]);
+        assert_eq!(
+            host_global([0x80, 0x10], [0x10, 0x80], false),
+            [0x80, 0x10, 0x10, 0x80]
+        );
+        assert_eq!(
+            host_global([0x80, 0x10], [0x10, 0x80], true),
+            [0x80, 0x10, 0, 0]
+        );
         // Indirect arguments: the clamp's compute read too.
-        assert_eq!(host_global([0x80, 0x800], [0x10, 0x200], false), [0x80, 0x880, 0x10, 0x290]);
+        assert_eq!(
+            host_global([0x80, 0x800], [0x10, 0x200], false),
+            [0x80, 0x880, 0x10, 0x290]
+        );
         assert!(!global_takes([ACCESS_NO_ACCESS, 0x80]));
         assert!(global_takes([0, 0]));
     }

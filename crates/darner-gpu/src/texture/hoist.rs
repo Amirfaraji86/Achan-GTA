@@ -60,7 +60,11 @@ pub(crate) fn on() -> bool {
 /// Unset, it grows with slow frames ([`wait_limit_for`]).
 pub(crate) fn wait_limit() -> Duration {
     static US: OnceLock<Option<u64>> = OnceLock::new();
-    let set = *US.get_or_init(|| std::env::var("DARNER_THIN_UPLOAD_WAIT_US").ok().and_then(|v| v.trim().parse().ok()));
+    let set = *US.get_or_init(|| {
+        std::env::var("DARNER_THIN_UPLOAD_WAIT_US")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+    });
     match set {
         Some(us) => Duration::from_micros(us),
         None => wait_limit_for(crate::host::METER_FPS_TENTHS.load(Relaxed)),
@@ -76,7 +80,11 @@ pub(crate) fn wait_limit() -> Duration {
 pub(crate) fn wait_limit_for(fps_tenths: u32) -> Duration {
     const FLOOR_US: u64 = 50_000;
     const CAP_US: u64 = 200_000;
-    let two_frames = if fps_tenths == 0 { 0 } else { 2 * 10_000_000 / u64::from(fps_tenths) };
+    let two_frames = if fps_tenths == 0 {
+        0
+    } else {
+        2 * 10_000_000 / u64::from(fps_tenths)
+    };
     Duration::from_micros(two_frames.clamp(FLOOR_US, CAP_US))
 }
 
@@ -173,7 +181,12 @@ impl<T> Hoist<T> {
                 if held {
                     HELD.set(HELD.get() + 1);
                 }
-                return Open { hoist: self, side, held, number };
+                return Open {
+                    hoist: self,
+                    side,
+                    held,
+                    number,
+                };
             }
             self.close(side);
         }
@@ -187,7 +200,10 @@ impl<T> Hoist<T> {
     }
 
     pub(crate) fn push(&self, item: T) {
-        self.queue.lock().unwrap_or_else(|e| e.into_inner()).push(item);
+        self.queue
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(item);
     }
 
     /// Closes the current epoch, waits at most `limit` for its passes to
@@ -207,14 +223,22 @@ impl<T> Hoist<T> {
                         timed_out = true;
                         break;
                     }
-                    lock = self.closed.wait_timeout(lock, left).unwrap_or_else(|e| e.into_inner()).0;
+                    lock = self
+                        .closed
+                        .wait_timeout(lock, left)
+                        .unwrap_or_else(|e| e.into_inner())
+                        .0;
                 }
                 self.waiting.fetch_sub(1, SeqCst);
             }
         }
         let waited = started.elapsed();
         let items = std::mem::take(&mut *self.queue.lock().unwrap_or_else(|e| e.into_inner()));
-        Taken { items, waited, timed_out }
+        Taken {
+            items,
+            waited,
+            timed_out,
+        }
     }
 }
 
@@ -236,19 +260,31 @@ impl<T> Hoist<T> {
                     timed_out = true;
                     break;
                 }
-                live = self.ended.wait_timeout(live, left).unwrap_or_else(|e| e.into_inner()).0;
+                live = self
+                    .ended
+                    .wait_timeout(live, left)
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
                 waited = started.elapsed().max(Duration::from_micros(1));
             }
         }
         let items = std::mem::take(&mut *self.queue.lock().unwrap_or_else(|e| e.into_inner()));
-        Taken { items, waited, timed_out }
+        Taken {
+            items,
+            waited,
+            timed_out,
+        }
     }
 
     /// What is queued, without closing the epoch or waiting: passes still
     /// open stay for a later [`Hoist::take`].
     pub(crate) fn take_queued(&self) -> Taken<T> {
         let items = std::mem::take(&mut *self.queue.lock().unwrap_or_else(|e| e.into_inner()));
-        Taken { items, waited: Duration::ZERO, timed_out: false }
+        Taken {
+            items,
+            waited: Duration::ZERO,
+            timed_out: false,
+        }
     }
 }
 
@@ -326,7 +362,17 @@ pub(crate) fn line() {
     if !on() {
         return;
     }
-    let [pushed, moved, idle, skipped, again, waits, wait_us, longest, timeouts] = STATS.each_ref().map(|s| s.swap(0, Relaxed));
+    let [
+        pushed,
+        moved,
+        idle,
+        skipped,
+        again,
+        waits,
+        wait_us,
+        longest,
+        timeouts,
+    ] = STATS.each_ref().map(|s| s.swap(0, Relaxed));
     tracing::info!(
         "thin upload order: {pushed} uploads from texture passes queued, {moved} claimed ahead by a submission ({idle} had \
          nothing to upload), {skipped} then skipped by their own list ({again} uploaded again); waited for passes {waits} \

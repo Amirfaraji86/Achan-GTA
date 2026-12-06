@@ -44,9 +44,12 @@ fn icon() {
     let dir = std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
     let file = std::path::Path::new(&dir).join("darner.ico");
     println!("cargo:rerun-if-changed={}", file.display());
-    let Ok(ico) = std::fs::read(&file) else { return };
+    let Ok(ico) = std::fs::read(&file) else {
+        return;
+    };
     let word = |at: usize| u16::from_le_bytes([ico[at], ico[at + 1]]) as usize;
-    let long = |at: usize| u32::from_le_bytes([ico[at], ico[at + 1], ico[at + 2], ico[at + 3]]) as usize;
+    let long =
+        |at: usize| u32::from_le_bytes([ico[at], ico[at + 1], ico[at + 2], ico[at + 3]]) as usize;
     if ico.len() < 6 || word(0) != 0 || word(2) != 1 || ico.len() < 6 + 16 * word(4) {
         println!("cargo:warning=darner.ico is not an icon file: no icon");
         return;
@@ -82,7 +85,8 @@ fn icon() {
         group.extend((i as u16 + 1).to_le_bytes());
     }
     entry(&mut res, 14, 1, &group);
-    let out = std::path::Path::new(&std::env::var("OUT_DIR").expect("cargo sets OUT_DIR")).join("darner-icon.res");
+    let out = std::path::Path::new(&std::env::var("OUT_DIR").expect("cargo sets OUT_DIR"))
+        .join("darner-icon.res");
     std::fs::write(&out, res).expect("the .res is written into OUT_DIR");
     println!("cargo:rustc-link-arg-bins={}", out.display());
 }

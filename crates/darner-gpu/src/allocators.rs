@@ -52,7 +52,8 @@ pub(crate) fn on() -> bool {
 
 /// The kinds of allocator: for direct lists and for copy lists.
 pub(crate) const DIRECT: usize = 0;
-const KINDS: [D3D12_COMMAND_LIST_TYPE; 2] = [D3D12_COMMAND_LIST_TYPE_DIRECT, D3D12_COMMAND_LIST_TYPE_COPY];
+const KINDS: [D3D12_COMMAND_LIST_TYPE; 2] =
+    [D3D12_COMMAND_LIST_TYPE_DIRECT, D3D12_COMMAND_LIST_TYPE_COPY];
 
 /// One allocator and what it is used for.
 struct Pooled {
@@ -138,7 +139,9 @@ fn free(pooled: Arc<Pooled>) {
     // SAFETY: every list recorded from it since its reset gave its lease
     // back: none is recording, and none the card may still run.
     if let Err(e) = unsafe { pooled.allocator.Reset() } {
-        crate::host::fail(format_args!("a shared host command allocator did not reset ({e})"));
+        crate::host::fail(format_args!(
+            "a shared host command allocator did not reset ({e})"
+        ));
     }
     COUNTS[RESET].fetch_add(1, Relaxed);
     let kind = pooled.kind;
@@ -191,7 +194,10 @@ fn open_with<T>(
                 taken.let_go();
                 taken.frame = frame;
             }
-            let found = taken.by_kind[kind].iter().find(|p| claim(p, frame)).cloned();
+            let found = taken.by_kind[kind]
+                .iter()
+                .find(|p| claim(p, frame))
+                .cloned();
             match found {
                 Some(p) => Ok(p),
                 None => {
@@ -209,7 +215,10 @@ fn open_with<T>(
             Ok(p)
         })?;
     // (Dropped on an error below: the allocator is given back.)
-    let lease = Lease { pooled, recording: AtomicBool::new(true) };
+    let lease = Lease {
+        pooled,
+        recording: AtomicBool::new(true),
+    };
     COUNTS[LISTS].fetch_add(1, Relaxed);
     let made = with(&lease.pooled.allocator)?;
     Ok((lease, made))
@@ -238,12 +247,19 @@ fn take(kind: usize, taken: bool) -> windows::core::Result<Arc<Pooled>> {
         Some(p) => p,
         None => {
             let Some(host) = crate::host::host() else {
-                return Err(windows::core::Error::from(windows::Win32::Foundation::E_FAIL));
+                return Err(windows::core::Error::from(
+                    windows::Win32::Foundation::E_FAIL,
+                ));
             };
             // SAFETY: plain object creation.
-            let allocator: ID3D12CommandAllocator = unsafe { host.device.CreateCommandAllocator(KINDS[kind]) }?;
+            let allocator: ID3D12CommandAllocator =
+                unsafe { host.device.CreateCommandAllocator(KINDS[kind]) }?;
             COUNTS[ALIVE].fetch_add(1, Relaxed);
-            Arc::new(Pooled { allocator, kind, state: Mutex::default() })
+            Arc::new(Pooled {
+                allocator,
+                kind,
+                state: Mutex::default(),
+            })
         }
     };
     lock(&pooled).taken = taken;
@@ -261,10 +277,16 @@ pub(crate) fn open(kind: usize, list: &ID3D12GraphicsCommandList) -> windows::co
 
 /// As [`open`], on an allocator of its own (a retry after the shared one
 /// ran out of memory): it is reset once the list gives its lease back.
-pub(crate) fn open_alone(kind: usize, list: &ID3D12GraphicsCommandList) -> windows::core::Result<Lease> {
+pub(crate) fn open_alone(
+    kind: usize,
+    list: &ID3D12GraphicsCommandList,
+) -> windows::core::Result<Lease> {
     let pooled = take(kind, false)?;
     claim(&pooled, crate::queue::presented());
-    let lease = Lease { pooled, recording: AtomicBool::new(true) };
+    let lease = Lease {
+        pooled,
+        recording: AtomicBool::new(true),
+    };
     COUNTS[LISTS].fetch_add(1, Relaxed);
     // SAFETY: a closed list of ours, onto a reset allocator only it uses.
     unsafe { list.Reset(&lease.pooled.allocator, None) }?;
@@ -273,17 +295,31 @@ pub(crate) fn open_alone(kind: usize, list: &ID3D12GraphicsCommandList) -> windo
 
 /// A new list of `kind`, open for recording on one of this thread's
 /// allocators, and its lease.
-pub(crate) fn create(kind: usize, device: &ID3D12Device) -> windows::core::Result<(Lease, ID3D12GraphicsCommandList)> {
+pub(crate) fn create(
+    kind: usize,
+    device: &ID3D12Device,
+) -> windows::core::Result<(Lease, ID3D12GraphicsCommandList)> {
     // SAFETY: plain object creation, on an allocator of its type no other
     // list is recording on.
-    open_with(kind, |allocator| unsafe { device.CreateCommandList(0, KINDS[kind], allocator, None) })
+    open_with(kind, |allocator| unsafe {
+        device.CreateCommandList(0, KINDS[kind], allocator, None)
+    })
 }
 
 /// A new list of `kind`, closed, on no allocator ([`open`] opens it).
-pub(crate) fn closed_list(kind: usize, device: &ID3D12Device) -> windows::core::Result<ID3D12GraphicsCommandList> {
+pub(crate) fn closed_list(
+    kind: usize,
+    device: &ID3D12Device,
+) -> windows::core::Result<ID3D12GraphicsCommandList> {
     use windows::core::Interface;
     // SAFETY: plain object creation.
-    unsafe { device.cast::<ID3D12Device4>()?.CreateCommandList1(0, KINDS[kind], D3D12_COMMAND_LIST_FLAG_NONE) }
+    unsafe {
+        device.cast::<ID3D12Device4>()?.CreateCommandList1(
+            0,
+            KINDS[kind],
+            D3D12_COMMAND_LIST_FLAG_NONE,
+        )
+    }
 }
 
 const USED: usize = 0;
@@ -301,7 +337,12 @@ pub(crate) fn line(frames: f64) {
         return;
     }
     let [used, reset, lists] = [USED, RESET, LISTS].map(|i| COUNTS[i].swap(0, Relaxed));
-    let free = FREE.lock().unwrap_or_else(|e| e.into_inner()).iter().map(Vec::len).sum::<usize>();
+    let free = FREE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .map(Vec::len)
+        .sum::<usize>();
     tracing::info!(
         "shared command allocators a frame: {:.1} recorded into, {:.1} lists opened on them ({:.1} an allocator), {:.1} reset; \
          {} alive, {free} of them reset and free (DARNER_SHARED_ALLOCATORS)",
@@ -347,7 +388,11 @@ pub(crate) fn hand_landed(
     if landed.is_empty() {
         return Ok(());
     }
-    LANDED.lock().unwrap_or_else(|e| e.into_inner()).0.extend(landed);
+    LANDED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .0
+        .extend(landed);
     LANDED_MOVED.notify_one();
     Ok(())
 }
@@ -390,10 +435,18 @@ mod tests {
         a.closed();
         let list_b = closed_list(DIRECT, &host.device).expect("list b");
         let b = open(DIRECT, &list_b).expect("open b");
-        assert_eq!(a.allocator().as_raw(), b.allocator().as_raw(), "a list opened after a close takes the same allocator");
+        assert_eq!(
+            a.allocator().as_raw(),
+            b.allocator().as_raw(),
+            "a list opened after a close takes the same allocator"
+        );
         let list_c = closed_list(DIRECT, &host.device).expect("list c");
         let c = open(DIRECT, &list_c).expect("open c");
-        assert_ne!(b.allocator().as_raw(), c.allocator().as_raw(), "a list opened while another records takes another");
+        assert_ne!(
+            b.allocator().as_raw(),
+            c.allocator().as_raw(),
+            "a list opened while another records takes another"
+        );
         // SAFETY: our open lists.
         unsafe {
             list_b.Close().expect("close b");

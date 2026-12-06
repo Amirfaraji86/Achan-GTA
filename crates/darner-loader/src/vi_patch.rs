@@ -18,15 +18,25 @@
 //! (`postfx_lens_flares_intensity` 0) at full strength, every frame.
 
 /// `cmp byte [rip+...], 1 ; jne +27h`: `SPOTMETER_aiming`'s block.
-const AIM: (usize, &[u8]) = (0x49_6aaf, &[0x80, 0x3d, 0xf6, 0x0f, 0x70, 0x07, 0x01, 0x75, 0x27]);
+const AIM: (usize, &[u8]) = (
+    0x49_6aaf,
+    &[0x80, 0x3d, 0xf6, 0x0f, 0x70, 0x07, 0x01, 0x75, 0x27],
+);
 /// `test al, 40h ; sete cl ; or cl, bl ; test cl, 1 ; jne +43h`:
 /// `SPOTMETER_fast`'s block.
-const FAST: (usize, &[u8]) = (0x49_6b47, &[0xa8, 0x40, 0x0f, 0x94, 0xc1, 0x08, 0xd9, 0xf6, 0xc1, 0x01, 0x75, 0x43]);
+const FAST: (usize, &[u8]) = (
+    0x49_6b47,
+    &[
+        0xa8, 0x40, 0x0f, 0x94, 0xc1, 0x08, 0xd9, 0xf6, 0xc1, 0x01, 0x75, 0x43,
+    ],
+);
 
 /// `mov rcx, [rip+...] ; call +0x494eb0`: the lens-flare slot's call.
 const FLARE_CALL_AT: usize = 0x49_4dc4;
 
-const FLARE_CALL: [u8; 12] = [0x48, 0x8b, 0x0d, 0xc5, 0xab, 0x6e, 0x0a, 0xe8, 0xe0, 0x00, 0x00, 0x00];
+const FLARE_CALL: [u8; 12] = [
+    0x48, 0x8b, 0x0d, 0xc5, 0xab, 0x6e, 0x0a, 0xe8, 0xe0, 0x00, 0x00, 0x00,
+];
 
 /// The function it calls (performance mode's modifiers).
 const FLARE_SLOT: usize = 0x49_4eb0;
@@ -76,7 +86,9 @@ pub unsafe fn apply_aim_vignette(base: usize, size: usize) -> Patched {
 
     // SAFETY: the caller's mapped, readable image.
     let image = unsafe { std::slice::from_raw_parts(base as *const u8, size) };
-    let Some([aim, fast]) = jumps(image) else { return Patched::Differs };
+    let Some([aim, fast]) = jumps(image) else {
+        return Patched::Differs;
+    };
     let (aim, fast) = (base + aim, base + fast);
     let (mut old_aim, mut old_fast) = (0, 0);
     // Both writable before either changes.
@@ -85,7 +97,8 @@ pub unsafe fn apply_aim_vignette(base: usize, size: usize) -> Patched {
         return Patched::Failed("Windows would not make it writable");
     }
     // SAFETY: as above.
-    let writable = unsafe { VirtualProtect(fast as *const _, 1, PAGE_EXECUTE_READWRITE, &mut old_fast) } != 0;
+    let writable =
+        unsafe { VirtualProtect(fast as *const _, 1, PAGE_EXECUTE_READWRITE, &mut old_fast) } != 0;
     if writable {
         for at in [aim, fast] {
             // SAFETY: writable now, and nothing runs it (the caller). `jmp rel8`.
@@ -103,7 +116,11 @@ pub unsafe fn apply_aim_vignette(base: usize, size: usize) -> Patched {
     }
     // SAFETY: as above.
     unsafe { VirtualProtect(aim as *const _, 1, old_aim, &mut old) };
-    if writable { Patched::Done } else { Patched::Failed("Windows would not make it writable") }
+    if writable {
+        Patched::Done
+    } else {
+        Patched::Failed("Windows would not make it writable")
+    }
 }
 
 /// The lens flare's stub for an image at `base`, at `stub`: `sub rsp, 28h`,
@@ -158,7 +175,10 @@ pub unsafe fn apply_lens_flare(base: usize, size: usize) -> Patched {
     let Some(stub) = crate::console_insn::near(call) else {
         return Patched::Failed("no room for code near the title's");
     };
-    let (Some(code), Ok(to_stub)) = (flare_stub(stub, base), i32::try_from(stub as i64 - (call as i64 + 5))) else {
+    let (Some(code), Ok(to_stub)) = (
+        flare_stub(stub, base),
+        i32::try_from(stub as i64 - (call as i64 + 5)),
+    ) else {
         return Patched::Failed("out of reach");
     };
     let mut old = 0;
@@ -205,7 +225,10 @@ mod tests {
 
     /// Where the rel32 at `at` of `code`, placed at `stub`, goes.
     fn target(code: &[u8], stub: usize, at: usize) -> usize {
-        (stub as i64 + at as i64 + 4 + i64::from(i32::from_le_bytes(code[at..at + 4].try_into().unwrap()))) as usize
+        (stub as i64
+            + at as i64
+            + 4
+            + i64::from(i32::from_le_bytes(code[at..at + 4].try_into().unwrap()))) as usize
     }
 
     #[test]
@@ -229,19 +252,32 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn the_jumps_become_unconditional() {
-        use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc, VirtualFree};
+        use windows_sys::Win32::System::Memory::{
+            MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc, VirtualFree,
+        };
         let bytes = image();
         // SAFETY: fresh memory of our own, written and read inside it.
         unsafe {
-            let place = VirtualAlloc(std::ptr::null(), bytes.len(), MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE) as *mut u8;
+            let place = VirtualAlloc(
+                std::ptr::null(),
+                bytes.len(),
+                MEM_COMMIT | MEM_RESERVE,
+                PAGE_EXECUTE_READWRITE,
+            ) as *mut u8;
             assert!(!place.is_null());
             std::ptr::copy_nonoverlapping(bytes.as_ptr(), place, bytes.len());
-            assert_eq!(apply_aim_vignette(place as usize, bytes.len()), Patched::Done);
+            assert_eq!(
+                apply_aim_vignette(place as usize, bytes.len()),
+                Patched::Done
+            );
             let after = std::slice::from_raw_parts(place, bytes.len());
             let changed: Vec<usize> = (0..bytes.len()).filter(|&i| after[i] != bytes[i]).collect();
             assert_eq!(changed, jumps(&bytes).unwrap());
             assert!(changed.iter().all(|&i| after[i] == 0xeb));
-            assert_eq!(apply_aim_vignette(place as usize, bytes.len()), Patched::Differs);
+            assert_eq!(
+                apply_aim_vignette(place as usize, bytes.len()),
+                Patched::Differs
+            );
             VirtualFree(place.cast(), 0, MEM_RELEASE);
         }
     }

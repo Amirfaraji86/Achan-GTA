@@ -10,15 +10,17 @@
 //! The marks alone only count how many such textures it could let go; with
 //! `DARNER_SAMPLED_EVICT=1` it lets them go ([`evict_on`]).
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::{Acquire, Relaxed, Release}};
 use darner_shader::emit::SAMPLED_MARKS;
+use std::sync::atomic::{
+    AtomicBool, AtomicU32, AtomicU64,
+    Ordering::{Acquire, Relaxed, Release},
+};
 use windows::Win32::Graphics::Direct3D12::{
     D3D12_RANGE, D3D12_RESOURCE_BARRIER, D3D12_RESOURCE_BARRIER_0,
     D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_BARRIER_FLAG_NONE,
     D3D12_RESOURCE_BARRIER_TYPE_TRANSITION, D3D12_RESOURCE_STATE_COMMON,
-    D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE,
-    D3D12_RESOURCE_STATES, D3D12_RESOURCE_TRANSITION_BARRIER,
-    ID3D12GraphicsCommandList, ID3D12Resource,
+    D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATES,
+    D3D12_RESOURCE_TRANSITION_BARRIER, ID3D12GraphicsCommandList, ID3D12Resource,
 };
 
 struct Marks {
@@ -58,7 +60,11 @@ const SWEEP_EVERY: u64 = 30;
 const HELD_SWEEP_EVERY: u64 = 4;
 
 const fn sweep_cadence(any_held: bool) -> u64 {
-    if any_held { HELD_SWEEP_EVERY } else { SWEEP_EVERY }
+    if any_held {
+        HELD_SWEEP_EVERY
+    } else {
+        SWEEP_EVERY
+    }
 }
 
 /// Readback cadence while texture residency mode 2 (`DARNER_TEX_RESIDENCY=2`)
@@ -139,7 +145,10 @@ fn used_words_for(null: u32) -> usize {
         0 => SAMPLED_MARKS as usize * 32,
         null => null as usize + 1,
     };
-    slots.div_ceil(32).next_multiple_of(4 * PARTS).min(SAMPLED_MARKS as usize)
+    slots
+        .div_ceil(32)
+        .next_multiple_of(4 * PARTS)
+        .min(SAMPLED_MARKS as usize)
 }
 
 /// With `DARNER_SAMPLED_EVICT=1` (and the marks): slot eviction lets go
@@ -149,7 +158,8 @@ fn used_words_for(null: u32) -> usize {
 pub(crate) fn evict_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        darner_shader::emit::sampled_marks_on() && std::env::var_os("DARNER_SAMPLED_EVICT").is_some_and(|v| v == "1")
+        darner_shader::emit::sampled_marks_on()
+            && std::env::var_os("DARNER_SAMPLED_EVICT").is_some_and(|v| v == "1")
     })
 }
 
@@ -216,7 +226,11 @@ fn barrier(
 /// GPU copy of the VRAM bitmask into `readback` followed by a GPU clear.
 /// Returns `true` if a copy was recorded (caller must invoke [`sent`] after
 /// executing the command list).
-pub(crate) fn on_present(host: &crate::host::Host, list: &ID3D12GraphicsCommandList, frame: u64) -> bool {
+pub(crate) fn on_present(
+    host: &crate::host::Host,
+    list: &ID3D12GraphicsCommandList,
+    frame: u64,
+) -> bool {
     let Some(m) = MARKS.get().and_then(|o| o.as_ref()) else {
         return false;
     };
@@ -234,11 +248,18 @@ pub(crate) fn on_present(host: &crate::host::Host, list: &ID3D12GraphicsCommandL
     // (Mode 3: adaptive, `crate::resource::tex_residency_marks_cadence`; the
     // quick cadence for slots held for room still rules.)
     let cadence = if let Some(every) = crate::resource::tex_residency_marks_cadence(frame) {
-        if crate::descriptor::host::any_held_textures() { every.min(HELD_SWEEP_EVERY) } else { every }
+        if crate::descriptor::host::any_held_textures() {
+            every.min(HELD_SWEEP_EVERY)
+        } else {
+            every
+        }
     } else if crate::resource::tex_residency_two() && crate::resource::tex_residency_watching() {
         RESIDENCY_SWEEP_EVERY
     } else {
-        sweep_cadence(crate::descriptor::host::any_held_textures() || crate::resource::tex_residency_watching())
+        sweep_cadence(
+            crate::descriptor::host::any_held_textures()
+                || crate::resource::tex_residency_watching(),
+        )
     };
     let last = m.last_copy_frame.load(Relaxed);
     if frame < last.saturating_add(cadence) {
@@ -249,11 +270,22 @@ pub(crate) fn on_present(host: &crate::host::Host, list: &ID3D12GraphicsCommandL
     // (implicitly promotes to COPY_SOURCE on CopyResource) and returns to
     // COMMON so the next frame's shaders promote it to UNORDERED_ACCESS.
     unsafe {
-        { let _m = crate::marks::copy(list, "ours: sampled marks"); list.CopyResource(&m.readback, &m.buffer); }
-        let to_dest = barrier(&m.buffer, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
+        {
+            let _m = crate::marks::copy(list, "ours: sampled marks");
+            list.CopyResource(&m.readback, &m.buffer);
+        }
+        let to_dest = barrier(
+            &m.buffer,
+            D3D12_RESOURCE_STATE_COPY_SOURCE,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+        );
         list.ResourceBarrier(&[to_dest]);
         list.CopyResource(&m.buffer, &m.zero);
-        let to_common = barrier(&m.buffer, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON);
+        let to_common = barrier(
+            &m.buffer,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+            D3D12_RESOURCE_STATE_COMMON,
+        );
         list.ResourceBarrier(&[to_common]);
     }
     true
@@ -293,7 +325,10 @@ fn consume_readback(m: &Marks, frame: u64) {
     if !again.is_empty() {
         let back: Vec<(u32, Vec<usize>)> = {
             let mut e = EVICTED.lock().unwrap_or_else(|e| e.into_inner());
-            let found = again.iter().filter_map(|&i| Some((i, e.remove(&i)?))).collect();
+            let found = again
+                .iter()
+                .filter_map(|&i| Some((i, e.remove(&i)?)))
+                .collect();
             if e.is_empty() {
                 EVICTED_ANY.store(false, Relaxed);
             }
@@ -314,7 +349,13 @@ fn consume_readback(m: &Marks, frame: u64) {
     if crate::resource::tex_residency_three() {
         let fresh = m.history.fresh.load(Relaxed);
         let nanos = began.elapsed().as_nanos() as u64;
-        crate::resource::tex_residency_marks_read(frame, crate::frame::current(), marked, fresh, nanos);
+        crate::resource::tex_residency_marks_read(
+            frame,
+            crate::frame::current(),
+            marked,
+            fresh,
+            nanos,
+        );
     }
     // Texture residency looks at the slots of its evicted textures now.
     crate::resource::tex_residency_poke();
@@ -324,7 +365,11 @@ fn consume_readback(m: &Marks, frame: u64) {
         let [blocked, cold, bytes] = COLD.each_ref().map(|c| c.load(Relaxed));
         let [noted, queued] = AGAIN.each_ref().map(|c| c.load(Relaxed));
         let waiting = EVICTED.lock().unwrap_or_else(|e| e.into_inner()).len();
-        let span = if prev == 0 { SWEEP_EVERY } else { frame.saturating_sub(prev).max(1) };
+        let span = if prev == 0 {
+            SWEEP_EVERY
+        } else {
+            frame.saturating_sub(prev).max(1)
+        };
         tracing::info!(
             "texture slots shaders sampled (DARNER_SAMPLED_MARKS=1, VRAM): {marked} marked over the last {span} frames; \
              slot eviction's last pass: of {blocked} textures shown by a slot shaders pick by index, \
@@ -354,7 +399,11 @@ struct ReadbackHistory {
 
 impl ReadbackHistory {
     fn new(slots: usize) -> Self {
-        Self { completed: AtomicU64::new(0), seen: (0..slots).map(|_| AtomicU32::new(0)).collect(), fresh: AtomicU64::new(0) }
+        Self {
+            completed: AtomicU64::new(0),
+            seen: (0..slots).map(|_| AtomicU32::new(0)).collect(),
+            fresh: AtomicU64::new(0),
+        }
     }
 
     fn consume(&self, frame: u64, words: &[u32], mut on_mark: impl FnMut(u32)) -> u64 {
@@ -422,7 +471,11 @@ impl ReadbackHistory {
 
 /// Whether a shader marked slot `index` in frame `cutoff` or later.
 pub(crate) fn sampled_since(index: u32, cutoff: u64) -> Option<bool> {
-    MARKS.get()?.as_ref()?.history.marked_since(index, |_| cutoff)
+    MARKS
+        .get()?
+        .as_ref()?
+        .history
+        .marked_since(index, |_| cutoff)
 }
 
 /// For texture residency (`crate::resource`'s `texres`): the frame of the
@@ -436,7 +489,11 @@ pub(crate) fn last_marked(index: u32, from: u64) -> Option<Option<u64>> {
 /// Whether the slot was marked in the latest completed sample's lookback
 /// window. Unknown slots stay eligible during warm-up.
 pub(crate) fn sampled_lately(index: u32, frames: u64) -> Option<bool> {
-    MARKS.get()?.as_ref()?.history.marked_since(index, |last| last.saturating_sub(frames))
+    MARKS
+        .get()?
+        .as_ref()?
+        .history
+        .marked_since(index, |last| last.saturating_sub(frames))
 }
 
 /// Whether a `seen` stamp is of frame `cutoff` or later (both by their low
@@ -452,7 +509,10 @@ mod tests {
         use super::{PARTS, SAMPLED_MARKS, used_words_for};
         for null in [0, 999_999, (1 << 21) - 1, (1 << 22) - 1, 31] {
             let w = used_words_for(null);
-            assert!(w.is_multiple_of(4 * PARTS) && w <= SAMPLED_MARKS as usize, "{null}");
+            assert!(
+                w.is_multiple_of(4 * PARTS) && w <= SAMPLED_MARKS as usize,
+                "{null}"
+            );
             assert!(null == 0 || w * 32 > null as usize, "{null}");
         }
         assert_eq!(used_words_for(0), SAMPLED_MARKS as usize);
@@ -466,10 +526,13 @@ mod tests {
         assert_eq!(history.marked_since(0, |_| 0), None);
         // The writer has seen the first word of the first completed GPU copy.
         // Until the whole CPU scan is published, every slot remains unknown.
-        assert_eq!(history.consume(30, &[1, 2], |_| {
-            assert_eq!(latest(0), None);
-            assert_eq!(latest(33), None);
-        }), 2);
+        assert_eq!(
+            history.consume(30, &[1, 2], |_| {
+                assert_eq!(latest(0), None);
+                assert_eq!(latest(33), None);
+            }),
+            2
+        );
         assert_eq!(latest(0), Some(true));
         assert_eq!(latest(33), Some(true));
         assert_eq!(latest(4), Some(false));
@@ -494,7 +557,11 @@ mod tests {
         history.consume(30, &[1, 0], |_| {});
         assert_eq!(history.last_marked(0, 0), Some(Some(30)));
         assert_eq!(history.last_marked(1, 0), Some(None));
-        assert_eq!(history.last_marked(0, 31), None, "a readback this old cannot speak for frame 31 on");
+        assert_eq!(
+            history.last_marked(0, 31),
+            None,
+            "a readback this old cannot speak for frame 31 on"
+        );
         history.consume(60, &[2, 0], |_| {});
         assert_eq!(history.last_marked(0, 0), Some(Some(30)));
         assert_eq!(history.last_marked(1, 40), Some(Some(60)));
@@ -515,19 +582,34 @@ mod tests {
         const CHILD: &str = "DARNER_TEST_PENDING_SAMPLED_COPY";
         if std::env::var_os(CHILD).is_none() {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "sampled::tests::a_scheduled_first_copy_cannot_classify_a_texture_slot"])
+                .args([
+                    "--exact",
+                    "sampled::tests::a_scheduled_first_copy_cannot_classify_a_texture_slot",
+                ])
                 .env(CHILD, "1")
                 .env("DARNER_SAMPLED_MARKS", "1")
                 .output()
                 .unwrap();
-            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stdout)
+            );
             return;
         }
         let Some(marks) = super::marks() else { return };
         marks.last_copy_frame.store(30, super::Relaxed);
         super::sent(1, 30);
-        assert_eq!(super::sampled_lately(0, 120), None, "upload eligibility before the fence");
-        assert_eq!(super::sampled_since(0, 0), None, "eviction eligibility before the fence");
+        assert_eq!(
+            super::sampled_lately(0, 120),
+            None,
+            "upload eligibility before the fence"
+        );
+        assert_eq!(
+            super::sampled_since(0, 0),
+            None,
+            "eviction eligibility before the fence"
+        );
     }
 
     #[test]

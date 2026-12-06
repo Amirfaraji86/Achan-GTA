@@ -93,8 +93,17 @@ const MESH: u32 = 10;
 /// dispatch's compute program) reads its record where it is, in `mode`,
 /// with the record at `offset` and the count at `count_offset` of their
 /// copies.
-pub(crate) fn runs_direct(mode: u8, kind: u32, hash: Option<&str>, offset: u64, count_offset: Option<u64>) -> bool {
-    if mode == 0 || !offset.is_multiple_of(4) || count_offset.is_some_and(|at| !at.is_multiple_of(4)) {
+pub(crate) fn runs_direct(
+    mode: u8,
+    kind: u32,
+    hash: Option<&str>,
+    offset: u64,
+    count_offset: Option<u64>,
+) -> bool {
+    if mode == 0
+        || !offset.is_multiple_of(4)
+        || count_offset.is_some_and(|at| !at.is_multiple_of(4))
+    {
         return false;
     }
     match kind {
@@ -135,7 +144,11 @@ mod tests {
     #[test]
     fn the_over_list_is_sorted_hashes() {
         assert!(OVER.windows(2).all(|w| w[0] < w[1]));
-        assert!(OVER.iter().all(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())));
+        assert!(OVER.iter().all(|h| {
+            h.len() == 16
+                && h.bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        }));
     }
 
     #[test]

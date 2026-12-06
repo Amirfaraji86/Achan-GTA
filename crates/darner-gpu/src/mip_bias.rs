@@ -83,7 +83,9 @@ fn unpack(word: u64) -> Mode {
 
 fn cell() -> &'static AtomicU64 {
     static CELL: OnceLock<AtomicU64> = OnceLock::new();
-    CELL.get_or_init(|| AtomicU64::new(pack(std::env::var(SWITCH).map_or(Mode::Off, |v| parse(&v)))))
+    CELL.get_or_init(|| {
+        AtomicU64::new(pack(std::env::var(SWITCH).map_or(Mode::Off, |v| parse(&v))))
+    })
 }
 
 /// The mode now: a `DARNER_HOT_AB` file's value, else the one set at start or
@@ -99,7 +101,10 @@ fn mode() -> Mode {
 pub(crate) fn set(value: &str) {
     let new = parse(value);
     if unpack(cell().swap(pack(new), Relaxed)) != new {
-        tracing::info!("DARNER_MIP_BIAS: {} (samplers made from now on; full effect at the next start)", describe(new));
+        tracing::info!(
+            "DARNER_MIP_BIAS: {} (samplers made from now on; full effect at the next start)",
+            describe(new)
+        );
     }
 }
 
@@ -155,7 +160,11 @@ fn apply(mut desc: D3D12_SAMPLER_DESC, offset: f32) -> (D3D12_SAMPLER_DESC, Verd
     } else if filter & 0x40 == 0 && filter & 0x14 == 0 {
         Verdict::Point
     } else {
-        let bias = if desc.MipLODBias.is_nan() { 0.0 } else { desc.MipLODBias };
+        let bias = if desc.MipLODBias.is_nan() {
+            0.0
+        } else {
+            desc.MipLODBias
+        };
         let new = (bias + offset).clamp(D3D12_MIP_LOD_BIAS_MIN, D3D12_MIP_LOD_BIAS_MAX);
         if new == desc.MipLODBias {
             Verdict::Same
@@ -207,7 +216,13 @@ impl Stats {
             .join(", ");
         format!(
             "DARNER_MIP_BIAS: {} samplers; the title's own biases {hist}; changed {}, unchanged by the sum {}, kept: comparison {}, min/max {}, flat LOD range {}, point {}",
-            self.total, self.changed, self.same, self.kept[0], self.kept[1], self.kept[2], self.kept[3]
+            self.total,
+            self.changed,
+            self.same,
+            self.kept[0],
+            self.kept[1],
+            self.kept[2],
+            self.kept[3]
         )
     }
 }
@@ -286,7 +301,13 @@ mod tests {
         assert!(close(offset(Mode::AutoSoft, r(720.0, 1440.0)), -1.0));
         assert!(close(offset(Mode::AutoSoft, r(720.0, 2160.0)), -1.585));
         // Without DLSS, or an unusable ratio: nothing.
-        for ratio in [None, Some(0.0), Some(-1.0), Some(f32::NAN), Some(f32::INFINITY)] {
+        for ratio in [
+            None,
+            Some(0.0),
+            Some(-1.0),
+            Some(f32::NAN),
+            Some(f32::INFINITY),
+        ] {
             assert_eq!(offset(Mode::Auto, ratio), 0.0, "{ratio:?}");
             assert_eq!(offset(Mode::AutoSoft, ratio), 0.0, "{ratio:?}");
         }
@@ -327,11 +348,20 @@ mod tests {
         kept(desc(|w| (w[11], w[5]) = (bias, 1)), Verdict::Reduction);
         kept(desc(|w| (w[11], w[5]) = (bias, 2)), Verdict::Reduction);
         kept(desc(|w| (w[11], w[3]) = (bias, 0)), Verdict::FlatLod);
-        kept(desc(|w| (w[11], w[9], w[10]) = (bias, 3.0f32.to_bits(), 3.0f32.to_bits())), Verdict::FlatLod);
+        kept(
+            desc(|w| (w[11], w[9], w[10]) = (bias, 3.0f32.to_bits(), 3.0f32.to_bits())),
+            Verdict::FlatLod,
+        );
         kept(desc(|w| (w[11], w[1], w[2]) = (bias, 0, 0)), Verdict::Point);
         // Point magnification alone, or anisotropic, are biased.
-        assert_eq!(apply(desc(|w| (w[11], w[1], w[2]) = (bias, 0, 1)), -2.0).1, Verdict::Changed);
-        assert_eq!(apply(desc(|w| (w[11], w[1], w[2], w[13]) = (bias, 3, 3, 8)), -2.0).1, Verdict::Changed);
+        assert_eq!(
+            apply(desc(|w| (w[11], w[1], w[2]) = (bias, 0, 1)), -2.0).1,
+            Verdict::Changed
+        );
+        assert_eq!(
+            apply(desc(|w| (w[11], w[1], w[2], w[13]) = (bias, 3, 3, 8)), -2.0).1,
+            Verdict::Changed
+        );
     }
 
     /// Off (the default) hands the description back as it came.
@@ -353,11 +383,22 @@ mod tests {
     #[test]
     fn the_histogram_buckets_the_titles_biases() {
         let mut s = Stats::default();
-        for (own, v) in [(-2.0, Verdict::Changed), (-1.0, Verdict::Changed), (0.0, Verdict::Same), (0.0, Verdict::Point), (0.4, Verdict::Comparison), (7.0, Verdict::Reduction), (f32::NAN, Verdict::FlatLod)] {
+        for (own, v) in [
+            (-2.0, Verdict::Changed),
+            (-1.0, Verdict::Changed),
+            (0.0, Verdict::Same),
+            (0.0, Verdict::Point),
+            (0.4, Verdict::Comparison),
+            (7.0, Verdict::Reduction),
+            (f32::NAN, Verdict::FlatLod),
+        ] {
             s.add(own, v);
         }
         assert_eq!(s.buckets, [1, 1, 0, 3, 1, 0, 1]);
-        assert_eq!((s.total, s.changed, s.same, s.kept), (7, 2, 1, [1, 1, 1, 1]));
+        assert_eq!(
+            (s.total, s.changed, s.same, s.kept),
+            (7, 2, 1, [1, 1, 1, 1])
+        );
         assert!(s.summary().contains("7 samplers"));
     }
 }

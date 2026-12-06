@@ -118,7 +118,11 @@ impl Reads {
     pub(crate) fn new(len: u64) -> Reads {
         let words = len.div_ceil(WORD_BYTES) as usize;
         let pages = len.div_ceil(PAGE) as usize;
-        let zeros = || (0..words).map(|_| AtomicU64::new(0)).collect::<Box<[AtomicU64]>>();
+        let zeros = || {
+            (0..words)
+                .map(|_| AtomicU64::new(0))
+                .collect::<Box<[AtomicU64]>>()
+        };
         Reads {
             marks: [zeros(), zeros()],
             span: [AtomicU32::new(u32::MAX), AtomicU32::new(0)],
@@ -140,7 +144,11 @@ impl Reads {
         for w in w0..=w1.min(set.len().saturating_sub(1)) {
             let lo = if w == w0 { g0 % 64 } else { 0 };
             let hi = if w == w1 { g1 % 64 } else { 63 };
-            let mask = if hi - lo == 63 { u64::MAX } else { ((1u64 << (hi - lo + 1)) - 1) << lo };
+            let mask = if hi - lo == 63 {
+                u64::MAX
+            } else {
+                ((1u64 << (hi - lo + 1)) - 1) << lo
+            };
             // (Read first: the words are shared by every recording thread, and mostly set already.)
             if set[w].load(Ordering::Relaxed) & mask != mask {
                 set[w].fetch_or(mask, Ordering::Relaxed);
@@ -168,7 +176,10 @@ impl Reads {
                 continue;
             }
             let page = (w / WORDS_A_PAGE) as u32;
-            let (e, a) = (exact.count_ones() * GRAIN as u32, all.count_ones() * GRAIN as u32);
+            let (e, a) = (
+                exact.count_ones() * GRAIN as u32,
+                all.count_ones() * GRAIN as u32,
+            );
             match out.last_mut() {
                 Some(last) if last.0 == page => {
                     last.1 += e;
@@ -181,7 +192,9 @@ impl Reads {
 
     /// `crate::hotpages`: the bytes read of page `page` since the last call (taken).
     pub(crate) fn take_since(&self, page: u32) -> u32 {
-        self.since.get(page as usize).map_or(0, |s| s.swap(0, Ordering::Relaxed))
+        self.since
+            .get(page as usize)
+            .map_or(0, |s| s.swap(0, Ordering::Relaxed))
     }
 }
 
@@ -220,7 +233,10 @@ pub(crate) fn read(shadow: &Arc<Shadow>, address: u64, len: u64, kind: Kind) {
         return;
     }
     if reads.mark(from, to, kind, frame) {
-        TOUCHED.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::downgrade(shadow));
+        TOUCHED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(Arc::downgrade(shadow));
     }
 }
 
@@ -255,7 +271,9 @@ pub(crate) fn frame_end(frame: u64) {
                 p.fetch_add(a, Ordering::Relaxed);
             }
             if let Some(s) = reads.since.get(page as usize) {
-                let _ = s.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |s| Some(s.saturating_add(a as u32)));
+                let _ = s.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |s| {
+                    Some(s.saturating_add(a as u32))
+                });
             }
             match place.of(page as usize) {
                 0 => {
@@ -282,7 +300,10 @@ pub(crate) fn frame_end(frame: u64) {
         }
     }
     if !known.is_empty() {
-        KNOWN.lock().unwrap_or_else(|e| e.into_inner()).extend(known);
+        KNOWN
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend(known);
     }
     sums[7] = 1;
     for (total, add) in PERIOD.iter().zip(sums) {
@@ -362,7 +383,8 @@ fn report(frame: u64) {
                 pc_pages.push(b);
             }
         }
-        let [exact, all, asked, frames_read, asked_wide] = reads.sums.each_ref().map(|s| s.swap(0, Ordering::Relaxed));
+        let [exact, all, asked, frames_read, asked_wide] =
+            reads.sums.each_ref().map(|s| s.swap(0, Ordering::Relaxed));
         p[5] += asked;
         p[6] += asked_wide;
         let (start, len) = shadow.span();
@@ -376,7 +398,16 @@ fn report(frame: u64) {
                 tiles.iter().filter(|&&t| t == 1).count()
             ),
         };
-        rows.push(Row { start, len, place, all, exact, asked: asked + asked_wide, frames: frames_read, pages: read_pages });
+        rows.push(Row {
+            start,
+            len,
+            place,
+            all,
+            exact,
+            asked: asked + asked_wide,
+            frames: frames_read,
+            pages: read_pages,
+        });
     }
     let read_pc_pages = pc_pages.len() as u64;
     let covers = cover(&mut pc_pages, &[0.5, 0.8, 0.95]);
@@ -432,7 +463,10 @@ mod tests {
     #[test]
     fn a_frames_reads_are_counted_once_and_by_page() {
         let reads = Reads::new(4 * PAGE);
-        assert!(reads.mark(100, 300, Kind::Exact, 7), "the first mark of the frame");
+        assert!(
+            reads.mark(100, 300, Kind::Exact, 7),
+            "the first mark of the frame"
+        );
         assert!(!reads.mark(100, 300, Kind::Exact, 7), "not the first");
         // The same bytes through a wide range, and a range across pages 1 and 2.
         reads.mark(0, 512, Kind::Wide, 7);
@@ -454,7 +488,10 @@ mod tests {
     fn the_cover_counts_the_most_read_pages_first() {
         let mut pages = vec![10, 70, 20];
         // 50 %: the page of 70; 80 %: and the one of 20 (90 of 100); 95 %: all three.
-        assert_eq!(cover(&mut pages, &[0.5, 0.8, 0.95, 1.0]), vec![PAGE, 2 * PAGE, 3 * PAGE, 3 * PAGE]);
+        assert_eq!(
+            cover(&mut pages, &[0.5, 0.8, 0.95, 1.0]),
+            vec![PAGE, 2 * PAGE, 3 * PAGE, 3 * PAGE]
+        );
         assert_eq!(cover(&mut [], &[0.5]), vec![0]);
     }
 }

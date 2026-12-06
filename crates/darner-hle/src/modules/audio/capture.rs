@@ -12,21 +12,22 @@ use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use windows::Win32::Foundation::WAIT_OBJECT_0;
 use windows::Win32::Media::Audio::{
     AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED,
     AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
-    AUDCLNT_STREAMFLAGS_LOOPBACK,
-    AUDIOCLIENT_ACTIVATION_PARAMS, AUDIOCLIENT_ACTIVATION_PARAMS_0,
+    AUDCLNT_STREAMFLAGS_LOOPBACK, AUDIOCLIENT_ACTIVATION_PARAMS, AUDIOCLIENT_ACTIVATION_PARAMS_0,
     AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK, AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS,
     ActivateAudioInterfaceAsync, IActivateAudioInterfaceAsyncOperation,
     IActivateAudioInterfaceCompletionHandler, IActivateAudioInterfaceCompletionHandler_Impl,
-    IAudioCaptureClient, IAudioClient, IAudioRenderClient, PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
-    VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, WAVE_FORMAT_PCM,
-    WAVEFORMATEX,
+    IAudioCaptureClient, IAudioClient, IAudioRenderClient,
+    PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
+    WAVE_FORMAT_PCM, WAVEFORMATEX,
 };
 use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender};
-use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, COINIT_MULTITHREADED, CoInitializeEx};
-use windows::Win32::Foundation::WAIT_OBJECT_0;
+use windows::Win32::System::Com::{
+    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+};
 use windows::Win32::System::Threading::{
     CreateEventW, GetCurrentThread, OpenProcess, PROCESS_SYNCHRONIZE, SetThreadPriority, Sleep,
     THREAD_PRIORITY_HIGHEST, WaitForSingleObject,
@@ -122,7 +123,8 @@ fn play_tone() -> Result<(), Box<dyn std::error::Error>> {
         // The tone must not be the party that goes quiet: it is the reference
         // the recording is judged against.
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
-        let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
         let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole)?;
         let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
         let format = WAVEFORMATEX {
@@ -274,7 +276,8 @@ fn record(pid: u32, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
         // `missed` is a packet that never arrived (this side was too slow),
         // `silent` is a packet that arrived marked silent (the source had
         // nothing to play). A fix on this side cannot move the second.
-        let (mut missed, mut missed_ms, mut silent, mut silent_ms, mut reported) = (0u32, 0u64, 0u32, 0u64, (0u32, 0u32));
+        let (mut missed, mut missed_ms, mut silent, mut silent_ms, mut reported) =
+            (0u32, 0u64, 0u32, 0u64, (0u32, 0u32));
         loop {
             // The event, with a timeout so the title is still checked and the
             // header still patched.
@@ -314,7 +317,13 @@ fn record(pid: u32, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
                 patched = Instant::now();
                 if (missed, silent) != reported {
                     reported = (missed, silent);
-                    tracing::info!(missed, missed_ms, silent, silent_ms, "audio capture: stretches with no audio");
+                    tracing::info!(
+                        missed,
+                        missed_ms,
+                        silent,
+                        silent_ms,
+                        "audio capture: stretches with no audio"
+                    );
                 }
             }
             if ended {

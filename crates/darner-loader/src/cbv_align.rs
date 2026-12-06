@@ -75,8 +75,14 @@ fn there(read: &dyn Fn(usize, usize) -> Option<Vec<u8>>, rva: usize, expect: &[u
 /// and each detour's bytes are long enough for a jump.
 fn heap_there(read: &dyn Fn(usize, usize) -> Option<Vec<u8>>, plan: &Plan) -> bool {
     !plan.heap_shifts.is_empty()
-        && plan.heap_shifts.iter().all(|s| s.expect.len() == s.write.len() && there(read, s.rva, s.expect))
-        && plan.heap_rounds.iter().all(|d| d.expect.len() >= 5 && there(read, d.rva, d.expect))
+        && plan
+            .heap_shifts
+            .iter()
+            .all(|s| s.expect.len() == s.write.len() && there(read, s.rva, s.expect))
+        && plan
+            .heap_rounds
+            .iter()
+            .all(|d| d.expect.len() >= 5 && there(read, d.rva, d.expect))
 }
 
 /// The code of ours for a detour: `body`, then a jump from where it ends at
@@ -105,7 +111,13 @@ unsafe fn put(at: usize, bytes: &[u8]) -> bool {
     let mut old = 0;
     // SAFETY: by the caller.
     unsafe {
-        if VirtualProtect(at as *const _, bytes.len(), PAGE_EXECUTE_READWRITE, &mut old) == 0 {
+        if VirtualProtect(
+            at as *const _,
+            bytes.len(),
+            PAGE_EXECUTE_READWRITE,
+            &mut old,
+        ) == 0
+        {
             return false;
         }
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), at as *mut u8, bytes.len());
@@ -122,7 +134,11 @@ unsafe fn put(at: usize, bytes: &[u8]) -> bool {
 ///
 /// # Safety
 /// As [`install`].
-unsafe fn install_heap(base: usize, read: &dyn Fn(usize, usize) -> Option<Vec<u8>>, plan: &Plan) -> bool {
+unsafe fn install_heap(
+    base: usize,
+    read: &dyn Fn(usize, usize) -> Option<Vec<u8>>,
+    plan: &Plan,
+) -> bool {
     if !heap_there(read, plan) {
         return false;
     }
@@ -136,7 +152,10 @@ unsafe fn install_heap(base: usize, read: &dyn Fn(usize, usize) -> Option<Vec<u8
     for (k, d) in plan.heap_rounds.iter().enumerate() {
         let at = base + d.rva;
         let stub = stubs + k * 64;
-        let (Some(code), Some(entry)) = (stub_code(d.body, stub, at + d.expect.len()), entry_code(at, stub, d.expect.len())) else {
+        let (Some(code), Some(entry)) = (
+            stub_code(d.body, stub, at + d.expect.len()),
+            entry_code(at, stub, d.expect.len()),
+        ) else {
             return false;
         };
         if code.len() > 64 {
@@ -148,7 +167,11 @@ unsafe fn install_heap(base: usize, read: &dyn Fn(usize, usize) -> Option<Vec<u8
     }
     // SAFETY: the checked places, before any title code runs.
     unsafe {
-        FlushInstructionCache(GetCurrentProcess(), stubs as *const _, 64 * plan.heap_rounds.len());
+        FlushInstructionCache(
+            GetCurrentProcess(),
+            stubs as *const _,
+            64 * plan.heap_rounds.len(),
+        );
         for s in &plan.heap_shifts {
             put(base + s.rva, s.write);
         }
@@ -173,21 +196,33 @@ pub unsafe fn install(base: usize, size: usize, level: u32, plan: &Plan) -> Inst
         return done;
     }
     // SAFETY: inside the mapped image (checked by `fits`), by the caller.
-    let read = |rva: usize, len: usize| fits(size, rva, len).then(|| unsafe { std::slice::from_raw_parts((base + rva) as *const u8, len) }.to_vec());
+    let read = |rva: usize, len: usize| {
+        fits(size, rva, len)
+            .then(|| unsafe { std::slice::from_raw_parts((base + rva) as *const u8, len) }.to_vec())
+    };
     if level >= 2 {
         // SAFETY: by the caller.
         done.heap = unsafe { install_heap(base, &read, plan) };
         if !done.heap {
-            tracing::warn!("constant buffer alignment: the material constant heap's code differs or no room for ours, left as it is");
+            tracing::warn!(
+                "constant buffer alignment: the material constant heap's code differs or no room for ours, left as it is"
+            );
         }
-        if let Some(v) = plan.view_block.filter(|v| v.expect.len() == v.write.len() && there(&read, v.rva, v.expect)) {
+        if let Some(v) = plan
+            .view_block
+            .filter(|v| v.expect.len() == v.write.len() && there(&read, v.rva, v.expect))
+        {
             // SAFETY: the checked place, before any title code runs.
             done.view_block = unsafe { put(base + v.rva, v.write) };
         }
     }
     for s in &plan.pool {
         if s.expect.len() != s.write.len() || !there(&read, s.rva, s.expect) {
-            tracing::warn!(place = s.name, rva = format_args!("{:#x}", s.rva), "constant buffer alignment: bytes differ, left as they are");
+            tracing::warn!(
+                place = s.name,
+                rva = format_args!("{:#x}", s.rva),
+                "constant buffer alignment: bytes differ, left as they are"
+            );
             continue;
         }
         // SAFETY: the checked place, before any title code runs.
@@ -195,7 +230,13 @@ pub unsafe fn install(base: usize, size: usize, level: u32, plan: &Plan) -> Inst
             done.pool += 1;
         }
     }
-    tracing::info!(level, pool = done.pool, view_block = done.view_block, heap = done.heap, "the title's constant buffers at 256 bytes (DARNER_CBV_ALIGN)");
+    tracing::info!(
+        level,
+        pool = done.pool,
+        view_block = done.view_block,
+        heap = done.heap,
+        "the title's constant buffers at 256 bytes (DARNER_CBV_ALIGN)"
+    );
     done
 }
 
@@ -234,10 +275,23 @@ mod tests {
     #[test]
     fn the_heap_is_all_or_none() {
         let shift = (0x40, &[0x48u8, 0xc1, 0xea, 0x04][..]);
-        let round = (0x80, &[0x48u8, 0x83, 0xc2, 0x0f, 0x48, 0xc1, 0xea, 0x04][..]);
+        let round = (
+            0x80,
+            &[0x48u8, 0x83, 0xc2, 0x0f, 0x48, 0xc1, 0xea, 0x04][..],
+        );
         let plan = Plan {
-            heap_shifts: vec![Swap { name: "s", rva: shift.0, expect: shift.1, write: &[0x48, 0xc1, 0xea, 0x08] }],
-            heap_rounds: vec![Detour { name: "r", rva: round.0, expect: round.1, body: &[0x48, 0x81, 0xc2, 0xff, 0, 0, 0, 0x48, 0xc1, 0xea, 0x08] }],
+            heap_shifts: vec![Swap {
+                name: "s",
+                rva: shift.0,
+                expect: shift.1,
+                write: &[0x48, 0xc1, 0xea, 0x08],
+            }],
+            heap_rounds: vec![Detour {
+                name: "r",
+                rva: round.0,
+                expect: round.1,
+                body: &[0x48, 0x81, 0xc2, 0xff, 0, 0, 0, 0x48, 0xc1, 0xea, 0x08],
+            }],
             ..Plan::default()
         };
         let both = image(0x100, &[shift, round]);
@@ -258,7 +312,10 @@ mod tests {
         // A `jmp rel32` from the end of the body back to the 9th byte.
         assert_eq!(code[body.len()], 0xe9);
         let rel = i32::from_le_bytes(code[body.len() + 1..].try_into().unwrap());
-        assert_eq!((stub + body.len() + 5) as i64 + i64::from(rel), (at + 8) as i64);
+        assert_eq!(
+            (stub + body.len() + 5) as i64 + i64::from(rel),
+            (at + 8) as i64
+        );
         let entry = entry_code(at, stub, 8).unwrap();
         assert_eq!(entry.len(), 8);
         assert_eq!(entry[0], 0xe9);
@@ -273,15 +330,37 @@ mod tests {
     #[test]
     fn the_pool_places_change_one_by_one() {
         // In code of a test's own, writable: two places as expected, one not.
-        let mut im = image(0x100, &[(0x10, MOV16), (0x30, MOV16), (0x50, &[0x41, 0xb8, 0x20, 0, 0, 0])]);
+        let mut im = image(
+            0x100,
+            &[
+                (0x10, MOV16),
+                (0x30, MOV16),
+                (0x50, &[0x41, 0xb8, 0x20, 0, 0, 0]),
+            ],
+        );
         let plan = Plan {
-            pool: [0x10, 0x30, 0x50].iter().map(|&rva| Swap { name: "p", rva, expect: MOV16, write: MOV256 }).collect(),
+            pool: [0x10, 0x30, 0x50]
+                .iter()
+                .map(|&rva| Swap {
+                    name: "p",
+                    rva,
+                    expect: MOV16,
+                    write: MOV256,
+                })
+                .collect(),
             ..Plan::default()
         };
         let base = im.as_mut_ptr() as usize;
         // SAFETY: our own buffer, which nothing runs.
         let done = unsafe { install(base, im.len(), 1, &plan) };
-        assert_eq!(done, Installed { pool: 2, view_block: false, heap: false });
+        assert_eq!(
+            done,
+            Installed {
+                pool: 2,
+                view_block: false,
+                heap: false
+            }
+        );
         assert_eq!(&im[0x10..0x16], MOV256);
         assert_eq!(&im[0x30..0x36], MOV256);
         assert_eq!(&im[0x50..0x56], &[0x41, 0xb8, 0x20, 0, 0, 0]);
@@ -289,7 +368,10 @@ mod tests {
         let mut im = image(0x100, &[(0x10, MOV16)]);
         let base = im.as_mut_ptr() as usize;
         // SAFETY: as above.
-        assert_eq!(unsafe { install(base, im.len(), 0, &plan) }, Installed::default());
+        assert_eq!(
+            unsafe { install(base, im.len(), 0, &plan) },
+            Installed::default()
+        );
         assert_eq!(&im[0x10..0x16], MOV16);
     }
 }

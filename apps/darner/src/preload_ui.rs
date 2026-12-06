@@ -143,7 +143,12 @@ fn count_of(line: &str) -> Option<(u64, u64)> {
 /// The number right before `word` in `line`.
 fn number_before(line: &str, word: &str) -> Option<u64> {
     let before = &line[..line.find(word)?];
-    let digits: String = before.trim_end().chars().rev().take_while(char::is_ascii_digit).collect();
+    let digits: String = before
+        .trim_end()
+        .chars()
+        .rev()
+        .take_while(char::is_ascii_digit)
+        .collect();
     digits.chars().rev().collect::<String>().parse().ok()
 }
 
@@ -155,7 +160,11 @@ fn note(line: &str, p: &mut Progress) {
             p.since = None;
             p.step_since = Some(now);
             p.changed = Some(now);
-            p.activity = if step >= 2 { Activity::Building } else { Activity::None };
+            p.activity = if step >= 2 {
+                Activity::Building
+            } else {
+                Activity::None
+            };
         }
         if p.since.is_none() && done > 0 {
             p.since = Some(now);
@@ -180,17 +189,26 @@ fn note(line: &str, p: &mut Progress) {
         p.activity = Activity::Opening;
     } else if line.starts_with("saving the pipeline library") {
         p.activity = Activity::Saving;
-    } else if let Some(rest) = line.split_once(" shaders in the cache, file ").map(|(_, r)| r) {
+    } else if let Some(rest) = line
+        .split_once(" shaders in the cache, file ")
+        .map(|(_, r)| r)
+    {
         if let Some((file, files)) = count_of(rest) {
             at(1, file, files, p);
         }
     } else if line.contains(" pipelines known, ") {
         at(2, 0, number_before(line, " to make").unwrap_or(0), p);
-    } else if line.starts_with("host pipeline library: making ") || line.starts_with("into the pipeline library: ") {
+    } else if line.starts_with("host pipeline library: making ")
+        || line.starts_with("into the pipeline library: ")
+    {
         at(3, 0, number_before(line, " pipelines").unwrap_or(0), p);
     } else if let Some((done, total)) = count_of(line) {
-        let library = line.contains(" in the library") || line.contains(" in the pipeline library in ");
-        if line.split_once(" of ").is_some_and(|(n, _)| n.bytes().all(|b| b.is_ascii_digit())) {
+        let library =
+            line.contains(" in the library") || line.contains(" in the pipeline library in ");
+        if line
+            .split_once(" of ")
+            .is_some_and(|(n, _)| n.bytes().all(|b| b.is_ascii_digit()))
+        {
             at(if library { 3 } else { 2 }, done, total, p);
         }
     }
@@ -199,7 +217,9 @@ fn note(line: &str, p: &mut Progress) {
 /// The line `warm::into_library` prints once the library is saved: `<made> of <all> in the pipeline library in <s> s`.
 fn saved_line(line: &str) -> bool {
     line.split_once(" of ").is_some_and(|(n, rest)| {
-        n.bytes().all(|b| b.is_ascii_digit()) && !n.is_empty() && rest.contains(" in the pipeline library in ")
+        n.bytes().all(|b| b.is_ascii_digit())
+            && !n.is_empty()
+            && rest.contains(" in the pipeline library in ")
     })
 }
 
@@ -218,7 +238,11 @@ pub(crate) fn partial() -> crate::preload_resume::Partial {
 pub(crate) fn set_resume(left: Option<crate::preload_resume::Left>) {
     let text = match left {
         Some(l) => tr_format(
-            if l.files { "preload.resume_files" } else { "preload.resume_pipelines" },
+            if l.files {
+                "preload.resume_files"
+            } else {
+                "preload.resume_pipelines"
+            },
             &[&grouped(l.count)],
         ),
         None => tr("preload.resume").to_owned(),
@@ -249,14 +273,21 @@ fn time_left(p: &Progress, now: Instant) -> Option<String> {
     Some(if left < 90.0 {
         tr("preload.progress.minute_left").to_owned()
     } else {
-        tr_format("preload.progress.minutes_left", &[&format!("{:.0}", left / 60.0)])
+        tr_format(
+            "preload.progress.minutes_left",
+            &[&format!("{:.0}", left / 60.0)],
+        )
     })
 }
 
 /// "7:05" or "1:02:09".
 fn clock(secs: u64) -> String {
     let (h, m, s) = (secs / 3600, secs / 60 % 60, secs % 60);
-    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
 }
 
 /// The line naming what the preload is doing, for the window; `None` when it has nothing
@@ -282,7 +313,11 @@ fn activity_line(p: &Progress, now: Instant) -> Option<String> {
 /// The window's hint under the description: step 3's pipelines are written to the
 /// library only when it finishes, unless `DARNER_PRELOAD_SAVE_EVERY` saves them on the way.
 fn play_hint(p: &Progress, saves_on_the_way: bool) -> &'static str {
-    if p.step == 3 && !saves_on_the_way { "preload.play_now_description_store" } else { "preload.play_now_description" }
+    if p.step == 3 && !saves_on_the_way {
+        "preload.play_now_description_store"
+    } else {
+        "preload.play_now_description"
+    }
 }
 
 /// The lines of the window for `p`: the step with the time in it, the count under the bar,
@@ -290,19 +325,38 @@ fn play_hint(p: &Progress, saves_on_the_way: bool) -> &'static str {
 fn lines(p: &Progress, now: Instant) -> (String, String, String) {
     let activity = activity_line(p, now).unwrap_or_default();
     if p.step == 0 {
-        return (tr("preload.progress.starting").to_owned(), tr("preload.progress.reading_cache").to_owned(), activity);
+        return (
+            tr("preload.progress.starting").to_owned(),
+            tr("preload.progress.reading_cache").to_owned(),
+            activity,
+        );
     }
-    let mut step = tr_format("preload.progress.step", &[&p.step, &STEPS.len(), &tr(STEPS[p.step - 1])]);
+    let mut step = tr_format(
+        "preload.progress.step",
+        &[&p.step, &STEPS.len(), &tr(STEPS[p.step - 1])],
+    );
     if let Some(began) = p.step_since {
-        step = tr_format("preload.progress.step_time", &[&step, &clock(now.duration_since(began).as_secs())]);
+        step = tr_format(
+            "preload.progress.step_time",
+            &[&step, &clock(now.duration_since(began).as_secs())],
+        );
     }
     if p.total == 0 {
         return (step, tr("preload.progress.counting").to_owned(), activity);
     }
-    let what = if p.step == 1 { "preload.progress.files" } else { "preload.progress.pipelines" };
+    let what = if p.step == 1 {
+        "preload.progress.files"
+    } else {
+        "preload.progress.pipelines"
+    };
     let mut count = tr_format(
         "preload.progress.count",
-        &[&grouped(p.done), &grouped(p.total), &tr(what), &(p.done * 100 / p.total)],
+        &[
+            &grouped(p.done),
+            &grouped(p.total),
+            &tr(what),
+            &(p.done * 100 / p.total),
+        ],
     );
     if let Some(left) = time_left(p, now) {
         count.push_str("  ");
@@ -330,8 +384,14 @@ fn log_path() -> Option<std::path::PathBuf> {
     for (_, gone) in old.iter().rev().skip(4) {
         let _ = std::fs::remove_file(gone);
     }
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    Some(logs.join(format!("{PREFIX}{}-{}.log", crate::play::stamp(now), std::process::id())))
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    Some(logs.join(format!(
+        "{PREFIX}{}-{}.log",
+        crate::play::stamp(now),
+        std::process::id()
+    )))
 }
 
 /// True for a stderr line the child's logger wrote (a timestamp first, maybe after colour
@@ -360,7 +420,11 @@ fn is_logged_by_child(line: &str) -> bool {
 
 /// Reads the child's stderr line by line: each line goes to `echo` (the console and the
 /// progress), and the plain ones, once, to the log file.
-fn read_stderr(err: impl std::io::Read, mut file: Option<std::fs::File>, mut echo: impl FnMut(&str)) {
+fn read_stderr(
+    err: impl std::io::Read,
+    mut file: Option<std::fs::File>,
+    mut echo: impl FnMut(&str),
+) {
     use std::io::Write;
     for line in BufReader::new(err).lines().map_while(Result::ok) {
         echo(&line);
@@ -384,10 +448,17 @@ pub(crate) fn run(program: &Path, folder: &Path) -> Outcome {
     PAUSED.store(false, Ordering::Relaxed);
     // Its own log, for a player to attach; the start's log is the title's.
     let log = log_path();
-    *LOG_PATH.lock().unwrap_or_else(|e| e.into_inner()) = log.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
+    *LOG_PATH.lock().unwrap_or_else(|e| e.into_inner()) = log
+        .as_ref()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
     let mut command = Command::new(program);
     // `--all`, or `--used` with DARNER_PRELOAD_EARLY_FIRST=1 (`preload_scope`).
-    command.arg("preload").arg(folder).arg(crate::preload_scope::current_argument()).env_remove("DARNER_LOG_FILE");
+    command
+        .arg("preload")
+        .arg(folder)
+        .arg(crate::preload_scope::current_argument())
+        .env_remove("DARNER_LOG_FILE");
     if let Some(log) = &log {
         command.env("DARNER_LOG_FILE", log);
     }
@@ -396,14 +467,23 @@ pub(crate) fn run(program: &Path, folder: &Path) -> Outcome {
         command.stdin(Stdio::piped());
     }
     // stderr too: the log lines (`compile memory`, a save skipped) come there.
-    let child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
+    let child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn();
     let mut child = match child {
         Ok(child) => child,
         Err(e) => return Outcome::Finished(Err(e)),
     };
     *CONTROL.lock().unwrap_or_else(|e| e.into_inner()) = child.stdin.take();
     // The lines printed (not logged by the child) are added to the same file.
-    let mut file = log.as_ref().and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok());
+    let mut file = log.as_ref().and_then(|p| {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(p)
+            .ok()
+    });
     let reader = child.stdout.take().map(|out| {
         std::thread::spawn(move || {
             for line in BufReader::new(out).lines().map_while(Result::ok) {
@@ -415,18 +495,30 @@ pub(crate) fn run(program: &Path, folder: &Path) -> Outcome {
                 if saved_line(&line) {
                     SAVED.store(true, Ordering::Relaxed);
                 }
-                note(&line, &mut PROGRESS.lock().unwrap_or_else(|e| e.into_inner()));
+                note(
+                    &line,
+                    &mut PROGRESS.lock().unwrap_or_else(|e| e.into_inner()),
+                );
             }
             ENDED.store(true, Ordering::Relaxed);
         })
     });
     // The stdout thread owns `file`; the stderr thread appends through its own handle.
-    let err_file = log.as_ref().and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok());
+    let err_file = log.as_ref().and_then(|p| {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(p)
+            .ok()
+    });
     let err_reader = child.stderr.take().map(|err| {
         std::thread::spawn(move || {
             read_stderr(err, err_file, |line| {
                 eprintln!("{line}");
-                note(line, &mut PROGRESS.lock().unwrap_or_else(|e| e.into_inner()));
+                note(
+                    line,
+                    &mut PROGRESS.lock().unwrap_or_else(|e| e.into_inner()),
+                );
             })
         })
     });
@@ -458,23 +550,26 @@ pub(crate) fn run(program: &Path, folder: &Path) -> Outcome {
 }
 
 mod window {
-    use super::{CHOICE, ENDED, HOVER, LOAD, Ordering, PAUSED, control, lines, preload_gate, progress};
+    use super::{
+        CHOICE, ENDED, HOVER, LOAD, Ordering, PAUSED, control, lines, preload_gate, progress,
+    };
     use crate::preload_gate::Control;
     use std::time::Instant;
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::{
-        BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreateSolidBrush, DeleteDC, DeleteObject,
-        DrawTextW, EndPaint, FillRect, FrameRect, HDC, InvalidateRect, PAINTSTRUCT, SRCCOPY, SelectObject, SetBkMode,
-        SetTextColor,
+        BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW,
+        CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, FrameRect, HDC,
+        InvalidateRect, PAINTSTRUCT, SRCCOPY, SelectObject, SetBkMode, SetTextColor,
     };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        AdjustWindowRect, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-        GetClientRect, GetMessageW, GetSystemMetrics, IDC_ARROW, KillTimer, LoadCursorW, LoadIconW, MSG, PostQuitMessage, RegisterClassExW,
-        SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, SetForegroundWindow, SetTimer, ShowWindow, TranslateMessage, WM_CLOSE, WM_DESTROY,
-        WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_MINIMIZEBOX,
-        WS_SYSMENU,
+        AdjustWindowRect, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow,
+        DispatchMessageW, GetClientRect, GetMessageW, GetSystemMetrics, IDC_ARROW, KillTimer,
+        LoadCursorW, LoadIconW, MSG, PostQuitMessage, RegisterClassExW, SM_CXSCREEN, SM_CYSCREEN,
+        SW_SHOW, SetForegroundWindow, SetTimer, ShowWindow, TranslateMessage, WM_CLOSE, WM_DESTROY,
+        WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_TIMER, WNDCLASSEXW,
+        WS_CAPTION, WS_MINIMIZEBOX, WS_SYSMENU,
     };
 
     /// The client area at 96 dots an inch.
@@ -482,7 +577,12 @@ mod window {
     const MARGIN: i32 = 26;
     /// Play now and Quit, at 96 dots an inch: left, top, right, bottom.
     const PLAY: [i32; 4] = [SIZE.0 - MARGIN - 160, 226, SIZE.0 - MARGIN, 262];
-    const QUIT: [i32; 4] = [SIZE.0 - MARGIN - 160 - 12 - 96, 226, SIZE.0 - MARGIN - 160 - 12, 262];
+    const QUIT: [i32; 4] = [
+        SIZE.0 - MARGIN - 160 - 12 - 96,
+        226,
+        SIZE.0 - MARGIN - 160 - 12,
+        262,
+    ];
     /// With the controls (`DARNER_PRELOAD_CONTROLS=1`) the window is this much taller: a line
     /// with the load and a row of buttons above Play now and Quit.
     const CONTROLS_HEIGHT: i32 = 52;
@@ -497,7 +597,11 @@ mod window {
     }
     /// What is added to the window's height and to the two buttons' place.
     fn extra() -> i32 {
-        if preload_gate::enabled() { CONTROLS_HEIGHT } else { 0 }
+        if preload_gate::enabled() {
+            CONTROLS_HEIGHT
+        } else {
+            0
+        }
     }
     fn lowered(at: [i32; 4]) -> [i32; 4] {
         [at[0], at[1] + extra(), at[2], at[3] + extra()]
@@ -538,7 +642,12 @@ mod window {
     }
 
     fn rect(at: [i32; 4]) -> RECT {
-        RECT { left: scaled(at[0]), top: scaled(at[1]), right: scaled(at[2]), bottom: scaled(at[3]) }
+        RECT {
+            left: scaled(at[0]),
+            top: scaled(at[1]),
+            right: scaled(at[2]),
+            bottom: scaled(at[3]),
+        }
     }
 
     /// The button at a point of the client area (pixels): 1 play now, 2 quit, 3 to 6 the load
@@ -579,7 +688,15 @@ mod window {
                 FrameRect(dc, &r, edge);
                 DeleteObject(edge);
             }
-            text(dc, label, at, 14, if on { 600 } else { 400 }, if on { INK } else { SOFT }, DT_CENTER | DT_VCENTER);
+            text(
+                dc,
+                label,
+                at,
+                14,
+                if on { 600 } else { 400 },
+                if on { INK } else { SOFT },
+                DT_CENTER | DT_VCENTER,
+            );
         }
     }
 
@@ -604,15 +721,48 @@ mod window {
 
     /// # Safety
     /// `dc` is a device context to draw into.
-    unsafe fn text(dc: HDC, what: &str, at: [i32; 4], size: i32, weight: i32, colour: u32, format: u32) {
+    unsafe fn text(
+        dc: HDC,
+        what: &str,
+        at: [i32; 4],
+        size: i32,
+        weight: i32,
+        colour: u32,
+        format: u32,
+    ) {
         unsafe {
-            let face = wide(if darner_core::i18n::chinese() { "Microsoft YaHei UI" } else { "Segoe UI" });
-            let font = CreateFontW(-scaled(size), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr());
+            let face = wide(if darner_core::i18n::chinese() {
+                "Microsoft YaHei UI"
+            } else {
+                "Segoe UI"
+            });
+            let font = CreateFontW(
+                -scaled(size),
+                0,
+                0,
+                0,
+                weight,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                5,
+                0,
+                face.as_ptr(),
+            );
             let old = SelectObject(dc, font);
             SetTextColor(dc, colour);
             let mut r = rect(at);
             let w = wide(what);
-            DrawTextW(dc, w.as_ptr(), -1, &mut r, format | DT_SINGLELINE | DT_NOPREFIX);
+            DrawTextW(
+                dc,
+                w.as_ptr(),
+                -1,
+                &mut r,
+                format | DT_SINGLELINE | DT_NOPREFIX,
+            );
             SelectObject(dc, old);
             DeleteObject(font);
         }
@@ -623,9 +773,21 @@ mod window {
     unsafe fn paint(dc: HDC, client: &RECT) {
         let p = progress();
         let (mut step, count, activity) = lines(&p, Instant::now());
-        let hint = super::play_hint(&p, crate::warm::save_every_from(std::env::var("DARNER_PRELOAD_SAVE_EVERY").ok().as_deref()).is_some());
-        let log = super::LOG_PATH.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let resume = super::RESUME.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let hint = super::play_hint(
+            &p,
+            crate::warm::save_every_from(
+                std::env::var("DARNER_PRELOAD_SAVE_EVERY").ok().as_deref(),
+            )
+            .is_some(),
+        );
+        let log = super::LOG_PATH
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let resume = super::RESUME
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         if !resume.is_empty() {
             step = format!("{step}  -  {resume}");
         }
@@ -633,26 +795,99 @@ mod window {
         unsafe {
             fill(dc, client, BACK);
             // A green line along the top, the project's colour.
-            fill(dc, &RECT { left: 0, top: 0, right: client.right, bottom: scaled(3) }, GREEN);
+            fill(
+                dc,
+                &RECT {
+                    left: 0,
+                    top: 0,
+                    right: client.right,
+                    bottom: scaled(3),
+                },
+                GREEN,
+            );
             SetBkMode(dc, 1);
             let right = SIZE.0 - MARGIN;
-            text(dc, super::tr("preload.title"), [MARGIN, 20, right, 52], 24, 600, WHITE, DT_LEFT);
+            text(
+                dc,
+                super::tr("preload.title"),
+                [MARGIN, 20, right, 52],
+                24,
+                600,
+                WHITE,
+                DT_LEFT,
+            );
             // Rendering build info on preload
-            text(dc, darner_hle::start_notice::BUILD, [MARGIN, 30, right, 50], 13, 400, DIM, DT_RIGHT);
+            text(
+                dc,
+                darner_hle::start_notice::BUILD,
+                [MARGIN, 30, right, 50],
+                13,
+                400,
+                DIM,
+                DT_RIGHT,
+            );
             text(dc, &step, [MARGIN, 58, right, 80], 15, 400, SOFT, DT_LEFT);
             let bar = rect([MARGIN, 92, right, 104]);
             fill(dc, &bar, TRACK);
             if p.total > 0 {
-                let width = i64::from(bar.right - bar.left) * p.done.min(p.total) as i64 / p.total as i64;
-                fill(dc, &RECT { right: bar.left + width as i32, ..bar }, GREEN);
+                let width =
+                    i64::from(bar.right - bar.left) * p.done.min(p.total) as i64 / p.total as i64;
+                fill(
+                    dc,
+                    &RECT {
+                        right: bar.left + width as i32,
+                        ..bar
+                    },
+                    GREEN,
+                );
             }
-            text(dc, &count, [MARGIN, 114, right, 136], 15, 400, WHITE, DT_LEFT);
-            text(dc, &activity, [MARGIN, 138, right, 158], 13, 400, SOFT, DT_LEFT);
-            text(dc, super::tr("preload.description"), [MARGIN, 172, right, 192], 13, 400, DIM, DT_LEFT);
-            text(dc, super::tr(hint), [MARGIN, 192, right, 212], 13, 400, DIM, DT_LEFT);
+            text(
+                dc,
+                &count,
+                [MARGIN, 114, right, 136],
+                15,
+                400,
+                WHITE,
+                DT_LEFT,
+            );
+            text(
+                dc,
+                &activity,
+                [MARGIN, 138, right, 158],
+                13,
+                400,
+                SOFT,
+                DT_LEFT,
+            );
+            text(
+                dc,
+                super::tr("preload.description"),
+                [MARGIN, 172, right, 192],
+                13,
+                400,
+                DIM,
+                DT_LEFT,
+            );
+            text(
+                dc,
+                super::tr(hint),
+                [MARGIN, 192, right, 212],
+                13,
+                400,
+                DIM,
+                DT_LEFT,
+            );
             if !log.is_empty() {
                 let shown = super::tr_format("preload.log", &[&log]);
-                text(dc, &shown, [MARGIN, 276 + extra(), right, 296 + extra()], 11, 400, DIM, DT_LEFT | DT_PATH_ELLIPSIS);
+                text(
+                    dc,
+                    &shown,
+                    [MARGIN, 276 + extra(), right, 296 + extra()],
+                    11,
+                    400,
+                    DIM,
+                    DT_LEFT | DT_PATH_ELLIPSIS,
+                );
             }
             if extra() > 0 {
                 let (load, paused) = (LOAD.load(Ordering::Relaxed), PAUSED.load(Ordering::Relaxed));
@@ -665,16 +900,32 @@ mod window {
                 };
                 text(dc, &now, [MARGIN, 218, right, 240], 13, 400, SOFT, DT_LEFT);
                 for (i, p) in PRESETS.iter().enumerate() {
-                    let label = if *p >= 100 { super::tr("preload.load_max_button").to_string() } else { format!("{p} %") };
+                    let label = if *p >= 100 {
+                        super::tr("preload.load_max_button").to_string()
+                    } else {
+                        format!("{p} %")
+                    };
                     small(dc, preset(i), &label, load == *p, hover as usize == 3 + i);
                 }
-                let label = super::tr(if paused { "preload.resume_button" } else { "preload.pause" });
+                let label = super::tr(if paused {
+                    "preload.resume_button"
+                } else {
+                    "preload.pause"
+                });
                 small(dc, PAUSE, label, paused, hover == 7);
             }
             let (play_at, quit_at) = (lowered(PLAY), lowered(QUIT));
             let play = rect(play_at);
             fill(dc, &play, if hover == 1 { GREEN_HOT } else { GREEN });
-            text(dc, super::tr("preload.play_now"), play_at, 15, 600, INK, DT_CENTER | DT_VCENTER);
+            text(
+                dc,
+                super::tr("preload.play_now"),
+                play_at,
+                15,
+                600,
+                INK,
+                DT_CENTER | DT_VCENTER,
+            );
             let quit = rect(quit_at);
             if hover == 2 {
                 fill(dc, &quit, TRACK);
@@ -682,12 +933,30 @@ mod window {
             let edge = CreateSolidBrush(EDGE);
             FrameRect(dc, &quit, edge);
             DeleteObject(edge);
-            text(dc, super::tr("preload.quit"), quit_at, 15, 400, SOFT, DT_CENTER | DT_VCENTER);
+            text(
+                dc,
+                super::tr("preload.quit"),
+                quit_at,
+                15,
+                400,
+                SOFT,
+                DT_CENTER | DT_VCENTER,
+            );
         }
     }
 
-    unsafe extern "system" fn proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-        let point = || ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16 & 0xFFFF) as i16 as i32);
+    unsafe extern "system" fn proc(
+        hwnd: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        let point = || {
+            (
+                (lparam & 0xFFFF) as i16 as i32,
+                (lparam >> 16 & 0xFFFF) as i16 as i32,
+            )
+        };
         unsafe {
             match message {
                 WM_ERASEBKGND => return 1,
@@ -778,10 +1047,18 @@ mod window {
             };
             RegisterClassExW(&wc);
             let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-            let mut r = RECT { left: 0, top: 0, right: scaled(SIZE.0), bottom: scaled(SIZE.1 + extra()) };
+            let mut r = RECT {
+                left: 0,
+                top: 0,
+                right: scaled(SIZE.0),
+                bottom: scaled(SIZE.1 + extra()),
+            };
             AdjustWindowRect(&mut r, style, 0);
             let (w, h) = (r.right - r.left, r.bottom - r.top);
-            let (x, y) = ((GetSystemMetrics(SM_CXSCREEN) - w) / 2, (GetSystemMetrics(SM_CYSCREEN) - h) / 2);
+            let (x, y) = (
+                (GetSystemMetrics(SM_CXSCREEN) - w) / 2,
+                (GetSystemMetrics(SM_CYSCREEN) - h) / 2,
+            );
             let title = wide(&format!("Darner {}", darner_hle::start_notice::BUILD));
             let hwnd = CreateWindowExW(
                 0,
@@ -798,7 +1075,10 @@ mod window {
                 std::ptr::null(),
             );
             if hwnd.is_null() {
-                println!("(The preload's window could not be made: {}. It goes on here.)", std::io::Error::last_os_error());
+                println!(
+                    "(The preload's window could not be made: {}. It goes on here.)",
+                    std::io::Error::last_os_error()
+                );
             }
             if !hwnd.is_null() {
                 SetTimer(hwnd, 1, 250, None);
@@ -834,10 +1114,14 @@ mod tests {
 
     #[test]
     fn the_childs_plain_error_lines_reach_the_log_once_and_its_logged_lines_do_not_repeat() {
-        let path = std::env::temp_dir().join(format!("darner-preload-ui-test-{}.log", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("darner-preload-ui-test-{}.log", std::process::id()));
         let _ = std::fs::remove_file(&path);
         std::fs::write(&path, "2026-12-04T10:00:00.000000Z  INFO darner: hello\n").unwrap();
-        let file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        let file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
         let err = "2026-12-04T10:00:00.000000Z  INFO darner: hello\n\
                    \x1b[2m2026-12-04T10:00:01Z\x1b[0m  WARN x: y\n\
                    Error: creating C:/cache/shaders\n\
@@ -861,7 +1145,9 @@ mod tests {
         assert!(saved_line("5595 of 5595 in the pipeline library in 212 s"));
         assert!(!saved_line("1000 of 5595 in the library, 12 s"));
         assert!(!saved_line("3000 of 62500, 95 s"));
-        assert!(!saved_line("into the pipeline library: 5595 pipelines (loading and slow ones), 8 threads"));
+        assert!(!saved_line(
+            "into the pipeline library: 5595 pipelines (loading and slow ones), 8 threads"
+        ));
     }
 
     #[test]
@@ -873,17 +1159,27 @@ mod tests {
 
     #[test]
     fn the_preloads_lines_are_read_as_steps_and_counts() {
-        let p = after(&["25000 shaders in the cache, file 812 of 2410 (33 %, 41 % of bytes), 173 s"]);
+        let p =
+            after(&["25000 shaders in the cache, file 812 of 2410 (33 %, 41 % of bytes), 173 s"]);
         assert_eq!((p.step, p.done, p.total), (1, 812, 2410));
         let known = "83559 pipelines known, 83559 to warm, named in 2.1 s (12 have no host pipeline here); 21000 made before by what is in them (marks, on RTX), 40 the same as another, 3 bad; 62500 to make, 10 processes";
         let p = after(&[known]);
         assert_eq!((p.step, p.done, p.total), (2, 0, 62500));
         let p = after(&[known, "3000 of 62500, 95 s"]);
         assert_eq!((p.step, p.done, p.total), (2, 3000, 62500));
-        let p = after(&[known, "3000 of 62500, 95 s", "into the pipeline library: 5595 pipelines (loading and slow ones), 8 threads", "1000 of 5595 in the library, 12 s"]);
+        let p = after(&[
+            known,
+            "3000 of 62500, 95 s",
+            "into the pipeline library: 5595 pipelines (loading and slow ones), 8 threads",
+            "1000 of 5595 in the library, 12 s",
+        ]);
         assert_eq!((p.step, p.done, p.total), (3, 1000, 5595));
         // other lines change nothing
-        let p = after(&[known, "pipeline 12 abc: the driver refused it", "every pipeline to make answered after 1 rounds"]);
+        let p = after(&[
+            known,
+            "pipeline 12 abc: the driver refused it",
+            "every pipeline to make answered after 1 rounds",
+        ]);
         assert_eq!((p.step, p.done, p.total), (2, 0, 62500));
     }
 
@@ -896,12 +1192,27 @@ mod tests {
         let p = Progress::NEW;
         assert_eq!(lines(&p, now).0, "Getting started");
         let since = now.checked_sub(std::time::Duration::from_secs(600));
-        let p = Progress { step: 2, done: 21000, total: 84000, since, ..Progress::NEW };
+        let p = Progress {
+            step: 2,
+            done: 21000,
+            total: 84000,
+            since,
+            ..Progress::NEW
+        };
         let (step, count, _) = lines(&p, now);
         assert_eq!(step, "Step 2 of 3: Building pipelines");
-        assert_eq!(count, "21,000 of 84,000 pipelines  (25 %)  about 30 min left");
+        assert_eq!(
+            count,
+            "21,000 of 84,000 pipelines  (25 %)  about 30 min left"
+        );
         // too early to say
-        let p = Progress { step: 2, done: 100, total: 84000, since: now.checked_sub(Duration::from_secs(2)), ..Progress::NEW };
+        let p = Progress {
+            step: 2,
+            done: 100,
+            total: 84000,
+            since: now.checked_sub(Duration::from_secs(2)),
+            ..Progress::NEW
+        };
         assert_eq!(lines(&p, now).1, "100 of 84,000 pipelines  (0 %)");
     }
 
@@ -912,9 +1223,19 @@ mod tests {
         assert_eq!(clock(3729), "1:02:09");
         let now = Instant::now();
         let ago = |s: u64| now.checked_sub(Duration::from_secs(s));
-        let p = Progress { step: 3, total: 822, step_since: ago(125), changed: ago(125), activity: Activity::Building, ..Progress::NEW };
+        let p = Progress {
+            step: 3,
+            total: 822,
+            step_since: ago(125),
+            changed: ago(125),
+            activity: Activity::Building,
+            ..Progress::NEW
+        };
         let (step, count, activity) = lines(&p, now);
-        assert_eq!(step, "Step 3 of 3: Storing them for loading  (2:05 in this step)");
+        assert_eq!(
+            step,
+            "Step 3 of 3: Storing them for loading  (2:05 in this step)"
+        );
         assert_eq!(count, "0 of 822 pipelines  (0 %)");
         assert_eq!(activity, "Making pipelines. A slow one can take seconds.");
     }
@@ -927,9 +1248,17 @@ mod tests {
         let p = after(&[known, "opening the pipeline library"]);
         assert_eq!(p.activity, Activity::Opening);
         // the first count means it is making them
-        let p = after(&[known, "opening the pipeline library", "5 of 822 in the library, 3 s"]);
+        let p = after(&[
+            known,
+            "opening the pipeline library",
+            "5 of 822 in the library, 3 s",
+        ]);
         assert_eq!((p.done, p.activity), (5, Activity::Building));
-        let p = after(&[known, "822 of 822 in the library, 90 s", "saving the pipeline library"]);
+        let p = after(&[
+            known,
+            "822 of 822 in the library, 90 s",
+            "saving the pipeline library",
+        ]);
         assert_eq!(p.activity, Activity::Saving);
         // the library's own warning, from stderr
         let warn = "2026-12-04T10:00:00Z  WARN darner_gpu::pipeline::library: host pipeline library not saved this time: could not acquire the writer lock";
@@ -947,23 +1276,54 @@ mod tests {
     fn a_count_standing_still_is_said_to_be_work_only_while_compiles_go_on() {
         let now = Instant::now();
         let ago = |s: u64| now.checked_sub(Duration::from_secs(s));
-        let mut p = Progress { step: 3, done: 3, total: 822, changed: ago(90), activity: Activity::Building, ..Progress::NEW };
-        assert_eq!(activity_line(&p, now).unwrap(), "Making pipelines. A slow one can take seconds.");
-        note("2026-12-04T10:00:00Z  INFO darner_gpu::compilemem: compile memory: process 900 MB private", &mut p);
+        let mut p = Progress {
+            step: 3,
+            done: 3,
+            total: 822,
+            changed: ago(90),
+            activity: Activity::Building,
+            ..Progress::NEW
+        };
+        assert_eq!(
+            activity_line(&p, now).unwrap(),
+            "Making pipelines. A slow one can take seconds."
+        );
+        note(
+            "2026-12-04T10:00:00Z  INFO darner_gpu::compilemem: compile memory: process 900 MB private",
+            &mut p,
+        );
         assert!(p.compiling);
-        assert_eq!(activity_line(&p, now).unwrap(), "Still working: no new count for 90 s. Large pipelines take a while.");
+        assert_eq!(
+            activity_line(&p, now).unwrap(),
+            "Still working: no new count for 90 s. Large pipelines take a while."
+        );
         // under a minute: the plain line
         p.changed = ago(59);
-        assert_eq!(activity_line(&p, now).unwrap(), "Making pipelines. A slow one can take seconds.");
+        assert_eq!(
+            activity_line(&p, now).unwrap(),
+            "Making pipelines. A slow one can take seconds."
+        );
         assert_eq!(activity_line(&Progress::NEW, now), None);
     }
 
     #[test]
     fn the_play_now_hint_is_true_for_step_three() {
-        let p = Progress { step: 3, ..Progress::NEW };
+        let p = Progress {
+            step: 3,
+            ..Progress::NEW
+        };
         assert_eq!(play_hint(&p, false), "preload.play_now_description_store");
         assert_eq!(play_hint(&p, true), "preload.play_now_description");
-        assert_eq!(play_hint(&Progress { step: 2, ..Progress::NEW }, false), "preload.play_now_description");
+        assert_eq!(
+            play_hint(
+                &Progress {
+                    step: 2,
+                    ..Progress::NEW
+                },
+                false
+            ),
+            "preload.play_now_description"
+        );
     }
 }
 
@@ -975,7 +1335,12 @@ mod demo {
     #[test]
     #[ignore = "opens a window; run with DARNER_PRELOAD_DEMO"]
     fn the_window_for_a_look() {
-        let Some(secs) = std::env::var("DARNER_PRELOAD_DEMO").ok().and_then(|v| v.parse::<u64>().ok()) else { return };
+        let Some(secs) = std::env::var("DARNER_PRELOAD_DEMO")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+        else {
+            return;
+        };
         ENDED.store(false, Ordering::Relaxed);
         *PROGRESS.lock().unwrap() = Progress {
             step: 2,

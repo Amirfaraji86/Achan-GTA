@@ -179,12 +179,18 @@ static BY_CLASS: [[AtomicU64; 4]; CLASSES] = [const { [const { AtomicU64::new(0)
 /// `crate::hotpages`).
 pub(crate) fn mode() -> u8 {
     static MODE: OnceLock<u8> = OnceLock::new();
-    *MODE.get_or_init(|| match std::env::var("DARNER_PAGE_BUFFERS").ok().as_deref().map(str::trim) {
-        Some("2") => 2,
-        Some("3") => 3,
-        Some("4") => 4,
-        _ if crate::asked_for!("DARNER_PAGE_BUFFERS") => 1,
-        _ => 0,
+    *MODE.get_or_init(|| {
+        match std::env::var("DARNER_PAGE_BUFFERS")
+            .ok()
+            .as_deref()
+            .map(str::trim)
+        {
+            Some("2") => 2,
+            Some("3") => 3,
+            Some("4") => 4,
+            _ if crate::asked_for!("DARNER_PAGE_BUFFERS") => 1,
+            _ => 0,
+        }
     })
 }
 
@@ -240,8 +246,18 @@ pub(crate) fn four() -> bool {
 pub(crate) fn tier(device: &ID3D12Device) -> i32 {
     let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS::default();
     // SAFETY: a plain query into a struct of its own size.
-    let asked = unsafe { device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, (&raw mut options).cast(), size_of_val(&options) as u32) };
-    if asked.is_ok() { options.TiledResourcesTier.0 } else { 0 }
+    let asked = unsafe {
+        device.CheckFeatureSupport(
+            D3D12_FEATURE_D3D12_OPTIONS,
+            (&raw mut options).cast(),
+            size_of_val(&options) as u32,
+        )
+    };
+    if asked.is_ok() {
+        options.TiledResourcesTier.0
+    } else {
+        0
+    }
 }
 
 /// The bytes from which a copy is made this way (`DARNER_PAGE_BUFFERS_MIN_KB`;
@@ -249,7 +265,10 @@ pub(crate) fn tier(device: &ID3D12Device) -> i32 {
 pub(crate) fn floor() -> u64 {
     static BYTES: OnceLock<u64> = OnceLock::new();
     *BYTES.get_or_init(|| {
-        std::env::var("DARNER_PAGE_BUFFERS_MIN_KB").ok().and_then(|v| v.trim().parse::<u64>().ok()).map_or(1 << 20, |kb| kb.max(64).saturating_mul(1024))
+        std::env::var("DARNER_PAGE_BUFFERS_MIN_KB")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .map_or(1 << 20, |kb| kb.max(64).saturating_mul(1024))
     })
 }
 
@@ -260,10 +279,15 @@ pub(crate) fn floor() -> u64 {
 /// heaps in the PC's memory.
 fn card_most() -> u64 {
     static MOST: OnceLock<u64> = OnceLock::new();
-    *MOST.get_or_init(|| match std::env::var("DARNER_PAGE_BUFFERS_MB").ok().and_then(|v| v.trim().parse::<u64>().ok()) {
-        Some(mb) => mb << 20,
-        None if mode() == 2 => crate::shadow::paged_card_most(),
-        None => 2048 << 20,
+    *MOST.get_or_init(|| {
+        match std::env::var("DARNER_PAGE_BUFFERS_MB")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+        {
+            Some(mb) => mb << 20,
+            None if mode() == 2 => crate::shadow::paged_card_most(),
+            None => 2048 << 20,
+        }
     })
 }
 
@@ -297,7 +321,9 @@ fn pc_tiles() -> bool {
 /// `DARNER_PAGE_BUFFERS_MEASURE=1` alone.
 pub(crate) fn measured() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| mode() != 0 || crate::asked_for!("DARNER_PAGE_BUFFERS_MEASURE") || crate::pagemap::on())
+    *ON.get_or_init(|| {
+        mode() != 0 || crate::asked_for!("DARNER_PAGE_BUFFERS_MEASURE") || crate::pagemap::on()
+    })
 }
 
 /// Measurement only: of a copy with two sides, which 64 KiB tiles of its
@@ -319,7 +345,12 @@ impl Seen {
         }
         let tiles = size.div_ceil(TILE) as u32;
         let words = (tiles as usize).div_ceil(64);
-        Some(Seen { size, tiles, holds: (0..words).map(|_| AtomicU64::new(0)).collect(), declared: (0..words).map(|_| AtomicU64::new(0)).collect() })
+        Some(Seen {
+            size,
+            tiles,
+            holds: (0..words).map(|_| AtomicU64::new(0)).collect(),
+            declared: (0..words).map(|_| AtomicU64::new(0)).collect(),
+        })
     }
 
     /// A send carries the offsets `ranges` from the CPU's side `data`: the
@@ -340,7 +371,10 @@ impl Seen {
                     continue;
                 }
                 last = tile;
-                let (a, b) = ((u64::from(tile) * TILE) as usize, ((u64::from(tile) + 1) * TILE).min(self.size) as usize);
+                let (a, b) = (
+                    (u64::from(tile) * TILE) as usize,
+                    ((u64::from(tile) + 1) * TILE).min(self.size) as usize,
+                );
                 // SAFETY: inside the copy's bytes, which the caller says are readable.
                 if !zeros(unsafe { std::slice::from_raw_parts(data.add(a), b - a) }) {
                     word.fetch_or(mask, Ordering::Relaxed);
@@ -422,14 +456,20 @@ struct Run {
 /// [`HEAP_BYTES`]), and its mapping: the CPU's way into the heap's tiles.
 /// Shaders never see this buffer; they read the tiles through reserved
 /// buffers mapped onto the same heap.
-pub(crate) fn placed_over(device: &ID3D12Device, heap: &ID3D12Heap) -> Option<(ID3D12Resource, *mut u8)> {
+pub(crate) fn placed_over(
+    device: &ID3D12Device,
+    heap: &ID3D12Heap,
+) -> Option<(ID3D12Resource, *mut u8)> {
     let desc = D3D12_RESOURCE_DESC {
         Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
         Width: HEAP_BYTES,
         Height: 1,
         DepthOrArraySize: 1,
         MipLevels: 1,
-        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
         Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
         ..Default::default()
     };
@@ -438,10 +478,19 @@ pub(crate) fn placed_over(device: &ID3D12Device, heap: &ID3D12Heap) -> Option<(I
     // SAFETY: plain creation over a live heap of the right size, then the mapping of a buffer in
     // a heap the CPU can see (custom, write-back pages).
     let made = unsafe {
-        device.CreatePlacedResource(heap, 0, &raw const desc, D3D12_RESOURCE_STATE_COMMON, None, &mut placed).and_then(|()| {
-            let b = placed.as_ref().ok_or_else(windows::core::Error::empty)?;
-            b.Map(0, Some(&D3D12_RANGE { Begin: 0, End: 0 }), Some(&mut data))
-        })
+        device
+            .CreatePlacedResource(
+                heap,
+                0,
+                &raw const desc,
+                D3D12_RESOURCE_STATE_COMMON,
+                None,
+                &mut placed,
+            )
+            .and_then(|()| {
+                let b = placed.as_ref().ok_or_else(windows::core::Error::empty)?;
+                b.Map(0, Some(&D3D12_RANGE { Begin: 0, End: 0 }), Some(&mut data))
+            })
     };
     match made {
         Ok(()) if !data.is_null() => Some((placed?, data.cast())),
@@ -458,7 +507,10 @@ pub(crate) fn placed_over(device: &ID3D12Device, heap: &ID3D12Heap) -> Option<(I
 
 fn make_heap(device: &ID3D12Device, card: bool) -> Option<ID3D12Heap> {
     let properties = if card {
-        D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() }
+        D3D12_HEAP_PROPERTIES {
+            Type: D3D12_HEAP_TYPE_DEFAULT,
+            ..Default::default()
+        }
     } else {
         // As `Host::shared_buffer`: the PC's memory, which the card reads
         // and writes over the bus.
@@ -469,7 +521,12 @@ fn make_heap(device: &ID3D12Device, card: bool) -> Option<ID3D12Heap> {
             ..Default::default()
         }
     };
-    let desc = D3D12_HEAP_DESC { SizeInBytes: HEAP_BYTES, Properties: properties, Alignment: 0, Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS };
+    let desc = D3D12_HEAP_DESC {
+        SizeInBytes: HEAP_BYTES,
+        Properties: properties,
+        Alignment: 0,
+        Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
+    };
     let mut made: Option<ID3D12Heap> = None;
     // SAFETY: plain creation; the out pointer is ours.
     if let Err(e) = unsafe { device.CreateHeap::<ID3D12Heap>(&raw const desc, &raw mut made) } {
@@ -484,7 +541,8 @@ fn make_heap(device: &ID3D12Device, card: bool) -> Option<ID3D12Heap> {
 
 /// The tests: while set, no tile is taken from the card (as a card that is full).
 #[cfg(test)]
-pub(crate) static NO_CARD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(crate) static NO_CARD: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// Whether the card has room for one more heap of the pool: under
 /// [`card_most`], and with it the card's use stays under the line up to
@@ -507,13 +565,26 @@ fn card_room() -> bool {
 /// heaps there, and a heap's more while there is room for one ([`card_room`]).
 /// For moving tiles from the PC's memory ([`Paged::want_card`]).
 pub(crate) fn card_tiles_free() -> u32 {
-    let free = POOL.lock().unwrap_or_else(|e| e.into_inner()).iter().flatten().filter(|h| h.card).map(Heap::free_tiles).sum::<u32>();
+    let free = POOL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .flatten()
+        .filter(|h| h.card)
+        .map(Heap::free_tiles)
+        .sum::<u32>();
     free + if card_room() { HEAP_TILES } else { 0 }
 }
 
 /// The free tiles of the pool's heaps on the card now (`crate::hotpages`' room).
 pub(crate) fn card_tiles_spare() -> u32 {
-    POOL.lock().unwrap_or_else(|e| e.into_inner()).iter().flatten().filter(|h| h.card).map(Heap::free_tiles).sum::<u32>()
+    POOL.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .flatten()
+        .filter(|h| h.card)
+        .map(Heap::free_tiles)
+        .sum::<u32>()
 }
 
 /// The bytes of the pool's heaps on the card (`crate::shadow` `card_room_kept`).
@@ -541,13 +612,24 @@ enum Where {
 /// tiles in the PC's memory. `None` if they cannot all be had (nothing is
 /// kept then) unless `must`: then a heap on the card is made past the
 /// limits.
-fn take(device: &ID3D12Device, count: u32, room: &dyn Fn() -> bool, must: bool) -> Option<Vec<Run>> {
+fn take(
+    device: &ID3D12Device,
+    count: u32,
+    room: &dyn Fn() -> bool,
+    must: bool,
+) -> Option<Vec<Run>> {
     take_from(device, count, room, must, Where::Any)
 }
 
 /// [`take`], from where `place` says. With [`Where::CardOnly`] fewer than
 /// `count` tiles may come back (`None` only for none).
-fn take_from(device: &ID3D12Device, count: u32, room: &dyn Fn() -> bool, must: bool, place: Where) -> Option<Vec<Run>> {
+fn take_from(
+    device: &ID3D12Device,
+    count: u32,
+    room: &dyn Fn() -> bool,
+    must: bool,
+    place: Where,
+) -> Option<Vec<Run>> {
     let mut pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
     let mut runs: Vec<Run> = Vec::new();
     let mut left = count;
@@ -557,7 +639,14 @@ fn take_from(device: &ID3D12Device, count: u32, room: &dyn Fn() -> bool, must: b
                 break;
             };
             let part = tiles.min(*left);
-            runs.push(Run { place, heap: h.heap.clone(), first: start, tiles: part, card: h.card, cpu: h.cpu });
+            runs.push(Run {
+                place,
+                heap: h.heap.clone(),
+                first: start,
+                tiles: part,
+                card: h.card,
+                cpu: h.cpu,
+            });
             if part == tiles {
                 h.free.remove(0);
             } else {
@@ -570,11 +659,20 @@ fn take_from(device: &ID3D12Device, count: u32, room: &dyn Fn() -> bool, must: b
         let heap = make_heap(device, card)?;
         // Mode 3: a heap in the PC's memory is seen by the CPU too (the windows written straight
         // into their tiles take theirs only from such heaps).
-        let (placed, cpu) = match (!card && (three() || place == Where::Direct)).then(|| placed_over(device, &heap)).flatten() {
+        let (placed, cpu) = match (!card && (three() || place == Where::Direct))
+            .then(|| placed_over(device, &heap))
+            .flatten()
+        {
             Some((placed, cpu)) => (Some(placed), cpu as usize),
             None => (None, 0),
         };
-        let heap = Heap { heap, free: vec![(0, HEAP_TILES)], card, cpu, _placed: placed };
+        let heap = Heap {
+            heap,
+            free: vec![(0, HEAP_TILES)],
+            card,
+            cpu,
+            _placed: placed,
+        };
         Some(match pool.iter().position(Option::is_none) {
             Some(place) => {
                 pool[place] = Some(heap);
@@ -610,7 +708,9 @@ fn take_from(device: &ID3D12Device, count: u32, room: &dyn Fn() -> bool, must: b
                 let card = stage == 0;
                 let fits: Vec<(usize, u32)> = (0..pool.len())
                     .filter_map(|at| {
-                        let h = pool[at].as_ref().filter(|h| h.card == card && (place != Where::Direct || h.cpu != 0))?;
+                        let h = pool[at]
+                            .as_ref()
+                            .filter(|h| h.card == card && (place != Where::Direct || h.cpu != 0))?;
                         Some((at, h.free_tiles()))
                     })
                     .collect();
@@ -653,7 +753,8 @@ fn take_from(device: &ID3D12Device, count: u32, room: &dyn Fn() -> bool, must: b
         return (!runs.is_empty()).then_some(runs);
     }
     if left > 0 {
-        let back: Vec<(usize, u32, u32)> = runs.iter().map(|r| (r.place, r.first, r.tiles)).collect();
+        let back: Vec<(usize, u32, u32)> =
+            runs.iter().map(|r| (r.place, r.first, r.tiles)).collect();
         drop(runs);
         give_back_locked(&mut pool, &back);
         return None;
@@ -711,7 +812,9 @@ fn give_back_locked(pool: &mut [Option<Heap>], runs: &[(usize, u32, u32)]) {
         }
         h.free = joined;
         let card = h.card;
-        if h.free_tiles() == HEAP_TILES && pool.iter().flatten().filter(|o| o.card == card).count() > 1 {
+        if h.free_tiles() == HEAP_TILES
+            && pool.iter().flatten().filter(|o| o.card == card).count() > 1
+        {
             pool[place] = None;
             STATS[if card { 4 } else { 5 }].fetch_sub(HEAP_BYTES, Ordering::Relaxed);
         }
@@ -734,18 +837,29 @@ fn unpack(at: u32) -> (usize, u32) {
 
 /// A tile's memory counted where it lies, by class (`sign`: given or taken).
 fn count_tile(class: usize, card: bool, add: bool) {
-    let (stat, by) = (&STATS[if card { 2 } else { 3 }], &BY_CLASS[class][if card { 2 } else { 3 }]);
+    let (stat, by) = (
+        &STATS[if card { 2 } else { 3 }],
+        &BY_CLASS[class][if card { 2 } else { 3 }],
+    );
     if add {
         stat.fetch_add(TILE, Ordering::Relaxed);
         by.fetch_add(TILE, Ordering::Relaxed);
         if card {
-            crate::cardledger::place(crate::cardledger::Kind::PagedSpare, crate::cardledger::Kind::PagedTiles, TILE);
+            crate::cardledger::place(
+                crate::cardledger::Kind::PagedSpare,
+                crate::cardledger::Kind::PagedTiles,
+                TILE,
+            );
         }
     } else {
         stat.fetch_sub(TILE, Ordering::Relaxed);
         by.fetch_sub(TILE, Ordering::Relaxed);
         if card {
-            crate::cardledger::unplace(crate::cardledger::Kind::PagedSpare, crate::cardledger::Kind::PagedTiles, TILE);
+            crate::cardledger::unplace(
+                crate::cardledger::Kind::PagedSpare,
+                crate::cardledger::Kind::PagedTiles,
+                TILE,
+            );
         }
     }
 }
@@ -761,7 +875,11 @@ struct Leaving {
 
 impl Drop for Leaving {
     fn drop(&mut self) {
-        let back: Vec<(usize, u32, u32)> = self.tiles.iter().map(|&(place, tile, _)| (place, tile, 1)).collect();
+        let back: Vec<(usize, u32, u32)> = self
+            .tiles
+            .iter()
+            .map(|&(place, tile, _)| (place, tile, 1))
+            .collect();
         for &(_, _, card) in &self.tiles {
             count_tile(self.class, card, false);
         }
@@ -968,18 +1086,26 @@ impl Paged {
             hot_count: AtomicU32::new(0),
             hot_work: std::sync::atomic::AtomicBool::new(false),
             wrote: (0..n).map(|_| AtomicU32::new(0)).collect(),
-            heat: (0..n).map(|_| [AtomicU32::new(0), AtomicU32::new(0)]).collect(),
+            heat: (0..n)
+                .map(|_| [AtomicU32::new(0), AtomicU32::new(0)])
+                .collect(),
         }
     }
 
     /// The buffer's offsets `[from, to)` of tile `tile`.
     fn span(&self, tile: u32) -> (usize, usize) {
-        ((u64::from(tile) * TILE) as usize, ((u64::from(tile) + 1) * TILE).min(self.size) as usize)
+        (
+            (u64::from(tile) * TILE) as usize,
+            ((u64::from(tile) + 1) * TILE).min(self.size) as usize,
+        )
     }
 
     /// The bytes of the tiles with memory, and the buffer's bytes.
     pub(crate) fn bytes(&self) -> (u64, u64) {
-        (u64::from(self.given.load(Ordering::Relaxed)) * TILE, self.size)
+        (
+            u64::from(self.given.load(Ordering::Relaxed)) * TILE,
+            self.size,
+        )
     }
 
     /// Its tiles' memory now: on the card, in the PC's memory (tiles).
@@ -1000,7 +1126,11 @@ impl Paged {
     /// Whether tile `tile` was ever declared written by the card.
     #[cfg(test)]
     pub(crate) fn tile_written(&self, tile: u32) -> bool {
-        tile < self.tiles && bit(&self.state.lock().unwrap_or_else(|e| e.into_inner()).written, tile)
+        tile < self.tiles
+            && bit(
+                &self.state.lock().unwrap_or_else(|e| e.into_inner()).written,
+                tile,
+            )
     }
 
     /// The card is declared to write offsets `[from, to)`, in a list that is
@@ -1019,7 +1149,11 @@ impl Paged {
         if from >= to {
             return Vec::new();
         }
-        let (first, last) = if whole { (0, self.tiles - 1) } else { ((from as u64 / TILE) as u32, ((to as u64 - 1) / TILE) as u32) };
+        let (first, last) = if whole {
+            (0, self.tiles - 1)
+        } else {
+            ((from as u64 / TILE) as u32, ((to as u64 - 1) / TILE) as u32)
+        };
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let mut out: Vec<(usize, usize)> = Vec::new();
         for tile in first..=last {
@@ -1059,7 +1193,11 @@ impl Paged {
     ///
     /// # Safety
     /// `data` must be readable for the buffer's size.
-    pub(crate) unsafe fn admit(&self, ranges: &[(usize, usize)], data: *const u8) -> (Vec<(usize, usize)>, Plan) {
+    pub(crate) unsafe fn admit(
+        &self,
+        ranges: &[(usize, usize)],
+        data: *const u8,
+    ) -> (Vec<(usize, usize)>, Plan) {
         // SAFETY: the caller's.
         unsafe { self.admit_by(ranges, data, two()) }
     }
@@ -1068,7 +1206,12 @@ impl Paged {
     ///
     /// # Safety
     /// As [`Paged::admit`].
-    unsafe fn admit_by(&self, ranges: &[(usize, usize)], data: *const u8, two: bool) -> (Vec<(usize, usize)>, Plan) {
+    unsafe fn admit_by(
+        &self,
+        ranges: &[(usize, usize)],
+        data: *const u8,
+        two: bool,
+    ) -> (Vec<(usize, usize)>, Plan) {
         let mut out: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
         let mut plan = Plan::default();
         let mut push = |a: usize, b: usize| match out.last_mut() {
@@ -1109,7 +1252,12 @@ impl Paged {
                             Verdict::Skip
                         }
                     }
-                    _ if !two || bit(&state.written, tile) || state.at[tile as usize] == NOWHERE => Verdict::Part,
+                    _ if !two
+                        || bit(&state.written, tile)
+                        || state.at[tile as usize] == NOWHERE =>
+                    {
+                        Verdict::Part
+                    }
                     _ if bit(&state.migrate, tile) => {
                         clear_bit(&mut state.migrate, tile);
                         if bit(&state.card, tile) {
@@ -1141,7 +1289,8 @@ impl Paged {
                 decided = Some((tile, verdict));
             }
         }
-        self.given.fetch_add(plan.fresh.len() as u32, Ordering::Relaxed);
+        self.given
+            .fetch_add(plan.fresh.len() as u32, Ordering::Relaxed);
         self.given.fetch_sub(unmapped, Ordering::Relaxed);
         (out, plan)
     }
@@ -1156,14 +1305,21 @@ impl Paged {
         let to = to.min(self.size as usize);
         // The tiles wholly inside (the last, short tile counts when `to` is the end).
         let first = (from as u64).div_ceil(TILE) as u32;
-        let end = if to == self.size as usize { self.tiles } else { (to as u64 / TILE) as u32 };
+        let end = if to == self.size as usize {
+            self.tiles
+        } else {
+            (to as u64 / TILE) as u32
+        };
         let mut out: Vec<(usize, usize)> = Vec::new();
         if first >= end {
             return out;
         }
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         for tile in first..end {
-            if !bit(&state.mapped, tile) || bit(&state.written, tile) || state.at[tile as usize] == NOWHERE {
+            if !bit(&state.mapped, tile)
+                || bit(&state.written, tile)
+                || state.at[tile as usize] == NOWHERE
+            {
                 continue;
             }
             set_bit(&mut state.freed, tile);
@@ -1188,7 +1344,11 @@ impl Paged {
             if asked >= most {
                 break;
             }
-            if state.at[tile as usize] == NOWHERE || bit(&state.card, tile) || bit(&state.written, tile) || bit(&state.migrate, tile) {
+            if state.at[tile as usize] == NOWHERE
+                || bit(&state.card, tile)
+                || bit(&state.written, tile)
+                || bit(&state.migrate, tile)
+            {
                 continue;
             }
             set_bit(&mut state.migrate, tile);
@@ -1208,16 +1368,33 @@ impl Paged {
     /// submissions in the air have finished. `false` if no memory could be
     /// had for fresh tiles (then those are not mapped: they read zeros and
     /// drop writes).
-    pub(crate) fn map(&self, queue: &ID3D12CommandQueue, device: &ID3D12Device, buffer: &ID3D12Resource, plan: &Plan) -> bool {
+    pub(crate) fn map(
+        &self,
+        queue: &ID3D12CommandQueue,
+        device: &ID3D12Device,
+        buffer: &ID3D12Resource,
+        plan: &Plan,
+    ) -> bool {
         if !plan.direct.is_empty() {
             self.map_direct(queue, buffer, &plan.direct);
         }
         // Mode 4: after the tiles above (a tile given memory and made hot in one take ends on
         // the card), and ahead of the send's list, which fills the tiles moved to the card.
         if !plan.hot_out.is_empty() {
-            let back: Vec<(u32, u32)> = plan.hot_out.iter().map(|&(tile, _, pc)| (tile, pc)).collect();
+            let back: Vec<(u32, u32)> = plan
+                .hot_out
+                .iter()
+                .map(|&(tile, _, pc)| (tile, pc))
+                .collect();
             Self::map_pairs(queue, buffer, &back);
-            retire(Leaving { tiles: plan.hot_out.iter().map(|&(_, card, _)| (unpack(card).0, unpack(card).1, true)).collect(), class: self.class });
+            retire(Leaving {
+                tiles: plan
+                    .hot_out
+                    .iter()
+                    .map(|&(_, card, _)| (unpack(card).0, unpack(card).1, true))
+                    .collect(),
+                class: self.class,
+            });
         }
         if !plan.hot_in.is_empty() {
             Self::map_pairs(queue, buffer, &plan.hot_in);
@@ -1262,17 +1439,34 @@ impl Paged {
     }
 
     /// [`Paged::map`]'s unmapping.
-    fn unmap(&self, queue: &ID3D12CommandQueue, buffer: &ID3D12Resource, unmap: &[(u32, u32, bool)]) {
+    fn unmap(
+        &self,
+        queue: &ID3D12CommandQueue,
+        buffer: &ID3D12Resource,
+        unmap: &[(u32, u32, bool)],
+    ) {
         let mut tiles: Vec<u32> = unmap.iter().map(|u| u.0).collect();
         tiles.sort_unstable();
         Self::null_mappings(queue, buffer, &tiles);
-        retire(Leaving { tiles: unmap.iter().map(|&(_, at, card)| (unpack(at).0, unpack(at).1, card)).collect(), class: self.class });
+        retire(Leaving {
+            tiles: unmap
+                .iter()
+                .map(|&(_, at, card)| (unpack(at).0, unpack(at).1, card))
+                .collect(),
+            class: self.class,
+        });
     }
 
     /// Maps the buffer's `tiles` (sorted) onto `runs` in order: a call for
     /// each heap, with the regions of the buffer that fall on it. Notes each
     /// tile's place.
-    fn map_onto(&self, queue: &ID3D12CommandQueue, buffer: &ID3D12Resource, tiles: &[u32], runs: &[Run]) {
+    fn map_onto(
+        &self,
+        queue: &ID3D12CommandQueue,
+        buffer: &ID3D12Resource,
+        tiles: &[u32],
+        runs: &[Run],
+    ) {
         let mut at = 0usize;
         let mut i = 0;
         while i < runs.len() {
@@ -1332,14 +1526,23 @@ impl Paged {
     }
 
     /// [`Paged::map`]'s fresh tiles.
-    fn map_fresh(&self, queue: &ID3D12CommandQueue, device: &ID3D12Device, buffer: &ID3D12Resource, tiles: &[u32]) -> bool {
+    fn map_fresh(
+        &self,
+        queue: &ID3D12CommandQueue,
+        device: &ID3D12Device,
+        buffer: &ID3D12Resource,
+        tiles: &[u32],
+    ) -> bool {
         if tiles.is_empty() {
             return true;
         }
         let Some(runs) = take(device, tiles.len() as u32, &card_room, true) else {
             static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
             if !SAID.swap(true, Ordering::Relaxed) {
-                tracing::error!(tiles = tiles.len(), "page buffers: no memory for tiles of a title buffer's copy; shaders read zeros there");
+                tracing::error!(
+                    tiles = tiles.len(),
+                    "page buffers: no memory for tiles of a title buffer's copy; shaders read zeros there"
+                );
             }
             return false;
         };
@@ -1352,13 +1555,24 @@ impl Paged {
     /// [`Paged::map`]'s moves: of `tiles`, those still in the PC's memory and
     /// never declared written get tiles on the card, as many as there are;
     /// the send behind carries them whole.
-    fn move_to_card(&self, queue: &ID3D12CommandQueue, device: &ID3D12Device, buffer: &ID3D12Resource, tiles: &[u32]) {
+    fn move_to_card(
+        &self,
+        queue: &ID3D12CommandQueue,
+        device: &ID3D12Device,
+        buffer: &ID3D12Resource,
+        tiles: &[u32],
+    ) {
         let mut tiles: Vec<u32> = {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             tiles
                 .iter()
                 .copied()
-                .filter(|&t| bit(&state.mapped, t) && state.at[t as usize] != NOWHERE && !bit(&state.card, t) && !bit(&state.written, t))
+                .filter(|&t| {
+                    bit(&state.mapped, t)
+                        && state.at[t as usize] != NOWHERE
+                        && !bit(&state.card, t)
+                        && !bit(&state.written, t)
+                })
                 .collect()
         };
         tiles.sort_unstable();
@@ -1366,7 +1580,13 @@ impl Paged {
         if tiles.is_empty() {
             return;
         }
-        let Some(runs) = take_from(device, tiles.len() as u32, &card_room, false, Where::CardOnly) else {
+        let Some(runs) = take_from(
+            device,
+            tiles.len() as u32,
+            &card_room,
+            false,
+            Where::CardOnly,
+        ) else {
             STATS[17].fetch_add(tiles.len() as u64, Ordering::Relaxed);
             return;
         };
@@ -1375,11 +1595,23 @@ impl Paged {
         tiles.truncate(got as usize);
         let old: Vec<(usize, u32, bool)> = {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            tiles.iter().map(|&t| (unpack(state.at[t as usize]).0, unpack(state.at[t as usize]).1, false)).collect()
+            tiles
+                .iter()
+                .map(|&t| {
+                    (
+                        unpack(state.at[t as usize]).0,
+                        unpack(state.at[t as usize]).1,
+                        false,
+                    )
+                })
+                .collect()
         };
         self.map_onto(queue, buffer, &tiles, &runs);
         STATS[16].fetch_add(tiles.len() as u64, Ordering::Relaxed);
-        retire(Leaving { tiles: old, class: self.class });
+        retire(Leaving {
+            tiles: old,
+            class: self.class,
+        });
     }
 
     /// Mode 3: whether the CPU writes this buffer's tiles straight in (one side).
@@ -1396,7 +1628,13 @@ impl Paged {
     /// submission's sends ([`Paged::take_pending`]): a list that reads the buffer is submitted
     /// after them. `None` if the buffer is not written this way (any more): the caller does what
     /// it did before. Else the tiles given memory.
-    pub(crate) fn write_direct(&self, device: &ID3D12Device, from: usize, to: usize, title: usize) -> Option<u32> {
+    pub(crate) fn write_direct(
+        &self,
+        device: &ID3D12Device,
+        from: usize,
+        to: usize,
+        title: usize,
+    ) -> Option<u32> {
         thread_local! {
             /// Title bytes of a tile without memory, as read.
             static SCRATCH: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -1436,7 +1674,12 @@ impl Paged {
                         let (pa, pb) = (from.max(a), to.min(b));
                         scratch.resize(pb - pa, 0);
                         // (Pages that are not there read as zeros.)
-                        crate::host::copy_mapped(scratch.as_mut_ptr(), (title + pa) as *const u8, pb - pa, false);
+                        crate::host::copy_mapped(
+                            scratch.as_mut_ptr(),
+                            (title + pa) as *const u8,
+                            pb - pa,
+                            false,
+                        );
                         !zeros(scratch)
                     })
                     .collect()
@@ -1479,9 +1722,13 @@ impl Paged {
                             }
                         }
                         None => {
-                            static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                            static SAID: std::sync::atomic::AtomicBool =
+                                std::sync::atomic::AtomicBool::new(false);
                             if !SAID.swap(true, Ordering::Relaxed) {
-                                tracing::error!(tiles = need.len(), "page buffers: no memory for tiles of a window written straight in; shaders read zeros there");
+                                tracing::error!(
+                                    tiles = need.len(),
+                                    "page buffers: no memory for tiles of a window written straight in; shaders read zeros there"
+                                );
                             }
                         }
                     }
@@ -1500,7 +1747,11 @@ impl Paged {
             for tile in first..=last {
                 let (a, b) = self.span(tile);
                 let n = (to.min(b) - from.max(a)) as u32;
-                let _ = self.wrote[tile as usize].fetch_update(Ordering::Relaxed, Ordering::Relaxed, |w| Some(w.saturating_add(n)));
+                let _ = self.wrote[tile as usize].fetch_update(
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                    |w| Some(w.saturating_add(n)),
+                );
             }
             if self.hot_count.load(Ordering::Acquire) > 0 {
                 let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -1573,7 +1824,10 @@ impl Paged {
     /// Bytes `ranges` went up by a send: counted for the windows' line.
     pub(crate) fn sent(&self, ranges: &[(usize, usize)]) {
         if self.class == Class::Windows as usize {
-            STATS[25].fetch_add(ranges.iter().map(|&(a, b)| (b - a) as u64).sum::<u64>(), Ordering::Relaxed);
+            STATS[25].fetch_add(
+                ranges.iter().map(|&(a, b)| (b - a) as u64).sum::<u64>(),
+                Ordering::Relaxed,
+            );
         }
     }
 
@@ -1582,7 +1836,10 @@ impl Paged {
     fn map_direct(&self, queue: &ID3D12CommandQueue, buffer: &ID3D12Resource, tiles: &[u32]) {
         let pairs: Vec<(u32, u32)> = {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            tiles.iter().map(|&tile| (tile, state.at[tile as usize])).collect()
+            tiles
+                .iter()
+                .map(|&tile| (tile, state.at[tile as usize]))
+                .collect()
         };
         let mapped = Self::map_pairs(queue, buffer, &pairs);
         STATS[22].fetch_add(mapped, Ordering::Relaxed);
@@ -1601,7 +1858,11 @@ impl Paged {
             }
             let (place, in_heap) = unpack(at);
             match runs.last_mut() {
-                Some(last) if last.0 == place && last.1 + last.3 == tile && last.2 + last.3 == in_heap => last.3 += 1,
+                Some(last)
+                    if last.0 == place && last.1 + last.3 == tile && last.2 + last.3 == in_heap =>
+                {
+                    last.3 += 1
+                }
                 _ => runs.push((place, tile, in_heap, 1)),
             }
         }
@@ -1614,13 +1875,34 @@ impl Paged {
             let pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
             let mut places: Vec<usize> = runs.iter().map(|r| r.0).collect();
             places.dedup();
-            places.into_iter().filter_map(|p| pool.get(p).and_then(Option::as_ref).map(|h| (p, h.heap.clone()))).collect()
+            places
+                .into_iter()
+                .filter_map(|p| {
+                    pool.get(p)
+                        .and_then(Option::as_ref)
+                        .map(|h| (p, h.heap.clone()))
+                })
+                .collect()
         };
         for (place, heap) in &heaps {
-            let mine: Vec<&(usize, u32, u32, u32)> = runs.iter().filter(|r| r.0 == *place).collect();
-            let coordinates: Vec<D3D12_TILED_RESOURCE_COORDINATE> =
-                mine.iter().map(|r| D3D12_TILED_RESOURCE_COORDINATE { X: r.1, Y: 0, Z: 0, Subresource: 0 }).collect();
-            let sizes: Vec<D3D12_TILE_REGION_SIZE> = mine.iter().map(|r| D3D12_TILE_REGION_SIZE { NumTiles: r.3, ..Default::default() }).collect();
+            let mine: Vec<&(usize, u32, u32, u32)> =
+                runs.iter().filter(|r| r.0 == *place).collect();
+            let coordinates: Vec<D3D12_TILED_RESOURCE_COORDINATE> = mine
+                .iter()
+                .map(|r| D3D12_TILED_RESOURCE_COORDINATE {
+                    X: r.1,
+                    Y: 0,
+                    Z: 0,
+                    Subresource: 0,
+                })
+                .collect();
+            let sizes: Vec<D3D12_TILE_REGION_SIZE> = mine
+                .iter()
+                .map(|r| D3D12_TILE_REGION_SIZE {
+                    NumTiles: r.3,
+                    ..Default::default()
+                })
+                .collect();
             let starts: Vec<u32> = mine.iter().map(|r| r.2).collect();
             let counts: Vec<u32> = mine.iter().map(|r| r.3).collect();
             let flags = vec![D3D12_TILE_RANGE_FLAG_NONE; mine.len()];
@@ -1657,7 +1939,11 @@ impl Paged {
         if tiles.is_empty() {
             return;
         }
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).want_in.extend_from_slice(tiles);
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .want_in
+            .extend_from_slice(tiles);
         self.hot_work.store(true, Ordering::Release);
     }
 
@@ -1666,7 +1952,11 @@ impl Paged {
         if tiles.is_empty() {
             return;
         }
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).want_out.extend_from_slice(tiles);
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .want_out
+            .extend_from_slice(tiles);
         self.hot_work.store(true, Ordering::Release);
     }
 
@@ -1687,7 +1977,9 @@ impl Paged {
         (0..self.tiles)
             .map(|t| {
                 let i = t as usize;
-                if state.hot.get(i).is_some_and(|&h| h != NOWHERE) || (state.at[i] != NOWHERE && bit(&state.card, t)) {
+                if state.hot.get(i).is_some_and(|&h| h != NOWHERE)
+                    || (state.at[i] != NOWHERE && bit(&state.card, t))
+                {
                     2
                 } else if state.at[i] != NOWHERE {
                     1
@@ -1708,12 +2000,18 @@ impl Paged {
         if state.hot.is_empty() {
             return None;
         }
-        Some((0..self.tiles as usize).map(|t| (state.cpu[t] != 0, state.hot[t] != NOWHERE)).collect())
+        Some(
+            (0..self.tiles as usize)
+                .map(|t| (state.cpu[t] != 0, state.hot[t] != NOWHERE))
+                .collect(),
+        )
     }
 
     /// Mode 4: the bytes the CPU wrote into tile `tile` since the last call (taken).
     pub(crate) fn take_wrote(&self, tile: u32) -> u32 {
-        self.wrote.get(tile as usize).map_or(0, |w| w.swap(0, Ordering::Relaxed))
+        self.wrote
+            .get(tile as usize)
+            .map_or(0, |w| w.swap(0, Ordering::Relaxed))
     }
 
     /// Mode 4: what `crate::hotpages` keeps of tile `tile` (bytes read and written a frame).
@@ -1724,7 +2022,13 @@ impl Paged {
     /// Mode 4, the tests: where the CPU writes tile `tile` (0: no memory).
     #[cfg(test)]
     pub(crate) fn cpu_of(&self, tile: u32) -> usize {
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).cpu.get(tile as usize).copied().unwrap_or(0)
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .cpu
+            .get(tile as usize)
+            .copied()
+            .unwrap_or(0)
     }
 
     /// Mode 4, at a take (`crate::shadow` `card_dirty`, in the order of the queue): the moves
@@ -1751,7 +2055,9 @@ impl Paged {
         }
         let placed = |at: u32| -> Option<ID3D12Resource> {
             let pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
-            pool.get(unpack(at).0).and_then(Option::as_ref).and_then(|h| h._placed.clone())
+            pool.get(unpack(at).0)
+                .and_then(Option::as_ref)
+                .and_then(|h| h._placed.clone())
         };
         // Back to the PC's memory.
         want_out.sort_unstable();
@@ -1771,7 +2077,10 @@ impl Paged {
             .into_iter()
             .filter(|&t| {
                 let t = t as usize;
-                t < state.hot.len() && state.hot[t] == NOWHERE && state.cpu[t] != 0 && state.at[t] != NOWHERE
+                t < state.hot.len()
+                    && state.hot[t] == NOWHERE
+                    && state.cpu[t] != 0
+                    && state.at[t] != NOWHERE
             })
             .collect();
         want.sort_unstable();
@@ -1779,7 +2088,14 @@ impl Paged {
         want.retain(|t| !plan.hot_out.iter().any(|o| o.0 == *t));
         let mut fresh: Vec<u32> = Vec::new();
         if !want.is_empty() {
-            let runs = take_from(device, want.len() as u32, &crate::hotpages::heap_room, false, Where::CardOnly).unwrap_or_default();
+            let runs = take_from(
+                device,
+                want.len() as u32,
+                &crate::hotpages::heap_room,
+                false,
+                Where::CardOnly,
+            )
+            .unwrap_or_default();
             let mut next = want.iter();
             for run in &runs {
                 for k in 0..run.tiles {
@@ -1800,7 +2116,12 @@ impl Paged {
                     HOT[1].fetch_add(1, Ordering::Relaxed);
                     plan.hot_in.push((tile, card));
                     let (a, b) = self.span(tile);
-                    plan.hot_copies.push(HotCopy { dst: a as u64, src, src_offset: u64::from(unpack(state.at[t]).1) * TILE, len: (b - a) as u64 });
+                    plan.hot_copies.push(HotCopy {
+                        dst: a as u64,
+                        src,
+                        src_offset: u64::from(unpack(state.at[t]).1) * TILE,
+                        len: (b - a) as u64,
+                    });
                     HOT[4].fetch_add((b - a) as u64, Ordering::Relaxed);
                     fresh.push(tile);
                 }
@@ -1816,7 +2137,9 @@ impl Paged {
                 continue;
             }
             for tile in (from as u64 / TILE) as u32..=((to as u64 - 1) / TILE) as u32 {
-                if state.hot.get(tile as usize).is_none_or(|&h| h == NOWHERE) || fresh.contains(&tile) {
+                if state.hot.get(tile as usize).is_none_or(|&h| h == NOWHERE)
+                    || fresh.contains(&tile)
+                {
                     continue;
                 }
                 let (a, b) = self.span(tile);
@@ -1849,15 +2172,28 @@ impl Paged {
 }
 
 /// The buffer's tiles `tiles` (sorted) as regions of tiles in a row.
-fn regions(tiles: &[u32]) -> (Vec<D3D12_TILED_RESOURCE_COORDINATE>, Vec<D3D12_TILE_REGION_SIZE>) {
+fn regions(
+    tiles: &[u32],
+) -> (
+    Vec<D3D12_TILED_RESOURCE_COORDINATE>,
+    Vec<D3D12_TILE_REGION_SIZE>,
+) {
     let mut coordinates: Vec<D3D12_TILED_RESOURCE_COORDINATE> = Vec::new();
     let mut sizes: Vec<D3D12_TILE_REGION_SIZE> = Vec::new();
     for &tile in tiles {
         match (coordinates.last(), sizes.last_mut()) {
             (Some(c), Some(s)) if c.X + s.NumTiles == tile => s.NumTiles += 1,
             _ => {
-                coordinates.push(D3D12_TILED_RESOURCE_COORDINATE { X: tile, Y: 0, Z: 0, Subresource: 0 });
-                sizes.push(D3D12_TILE_REGION_SIZE { NumTiles: 1, ..Default::default() });
+                coordinates.push(D3D12_TILED_RESOURCE_COORDINATE {
+                    X: tile,
+                    Y: 0,
+                    Z: 0,
+                    Subresource: 0,
+                });
+                sizes.push(D3D12_TILE_REGION_SIZE {
+                    NumTiles: 1,
+                    ..Default::default()
+                });
             }
         }
     }
@@ -1916,9 +2252,17 @@ mod held {
     struct Methods([*const (); 3]);
     // SAFETY: function addresses only.
     unsafe impl Sync for Methods {}
-    static NOTICE: Methods = Methods([query as *const (), add_ref as *const (), release as *const ()]);
+    static NOTICE: Methods = Methods([
+        query as *const (),
+        add_ref as *const (),
+        release as *const (),
+    ]);
 
-    unsafe extern "system" fn query(this: *mut c_void, iid: *const GUID, out: *mut *mut c_void) -> HRESULT {
+    unsafe extern "system" fn query(
+        this: *mut c_void,
+        iid: *const GUID,
+        out: *mut *mut c_void,
+    ) -> HRESULT {
         // SAFETY: COM's arguments.
         unsafe {
             if out.is_null() {
@@ -1936,13 +2280,21 @@ mod held {
 
     unsafe extern "system" fn add_ref(this: *mut c_void) -> u32 {
         // SAFETY: one of ours, alive while a reference to it is.
-        unsafe { (*this.cast::<Notice>()).references.fetch_add(1, Ordering::Relaxed) + 1 }
+        unsafe {
+            (*this.cast::<Notice>())
+                .references
+                .fetch_add(1, Ordering::Relaxed)
+                + 1
+        }
     }
 
     unsafe extern "system" fn release(this: *mut c_void) -> u32 {
         // SAFETY: as above; the last reference frees the box it was made as.
         unsafe {
-            let left = (*this.cast::<Notice>()).references.fetch_sub(1, Ordering::AcqRel) - 1;
+            let left = (*this.cast::<Notice>())
+                .references
+                .fetch_sub(1, Ordering::AcqRel)
+                - 1;
             if left == 0 {
                 drop(Box::from_raw(this.cast::<Notice>()));
             }
@@ -1952,7 +2304,11 @@ mod held {
 
     /// `buffer` holds `paged` until it goes.
     pub(super) fn hang(buffer: &ID3D12Resource, paged: Arc<Paged>) {
-        let notice = Box::into_raw(Box::new(Notice { methods: &NOTICE.0, references: AtomicU32::new(1), _paged: paged }));
+        let notice = Box::into_raw(Box::new(Notice {
+            methods: &NOTICE.0,
+            references: AtomicU32::new(1),
+            _paged: paged,
+        }));
         // SAFETY: a COM object of ours with one reference, which this drops
         // at the end; the buffer takes its own.
         unsafe {
@@ -1970,21 +2326,35 @@ pub(crate) fn make_on(device: &ID3D12Device, size: u64) -> Option<(ID3D12Resourc
 }
 
 /// [`make_on`] for a buffer of class `class`.
-pub(crate) fn make_as(device: &ID3D12Device, size: u64, class: Class) -> Option<(ID3D12Resource, Arc<Paged>)> {
+pub(crate) fn make_as(
+    device: &ID3D12Device,
+    size: u64,
+    class: Class,
+) -> Option<(ID3D12Resource, Arc<Paged>)> {
     let desc = D3D12_RESOURCE_DESC {
         Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
         Width: size.max(1),
         Height: 1,
         DepthOrArraySize: 1,
         MipLevels: 1,
-        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
         Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
         Flags: D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
         ..Default::default()
     };
     let mut buffer: Option<ID3D12Resource> = None;
     // SAFETY: plain creation; the out pointer is ours.
-    if let Err(e) = unsafe { device.CreateReservedResource(&raw const desc, D3D12_RESOURCE_STATE_COMMON, None, &mut buffer) } {
+    if let Err(e) = unsafe {
+        device.CreateReservedResource(
+            &raw const desc,
+            D3D12_RESOURCE_STATE_COMMON,
+            None,
+            &mut buffer,
+        )
+    } {
         tracing::warn!(error = %e, size, "page buffers: no reserved buffer");
         return None;
     }
@@ -2014,12 +2384,19 @@ pub(crate) fn make(size: u64, class: Class) -> Option<ID3D12Resource> {
         STATS[9].fetch_add(1, Ordering::Relaxed);
         return None;
     };
-    give_back(&probe.iter().map(|r| (r.place, r.first, r.tiles)).collect::<Vec<_>>());
+    give_back(
+        &probe
+            .iter()
+            .map(|r| (r.place, r.first, r.tiles))
+            .collect::<Vec<_>>(),
+    );
     let Some((buffer, paged)) = make_as(&host.device, size, class) else {
         STATS[9].fetch_add(1, Ordering::Relaxed);
         return None;
     };
-    MADE.lock().unwrap_or_else(|e| e.into_inner()).push((buffer.as_raw() as usize, paged));
+    MADE.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push((buffer.as_raw() as usize, paged));
     Some(buffer)
 }
 
@@ -2033,18 +2410,28 @@ pub(crate) fn make_direct(size: u64) -> Option<ID3D12Resource> {
     }
     let host = crate::host::host()?;
     let (buffer, paged) = make_direct_on(&host.device, size)?;
-    MADE.lock().unwrap_or_else(|e| e.into_inner()).push((buffer.as_raw() as usize, paged));
+    MADE.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push((buffer.as_raw() as usize, paged));
     Some(buffer)
 }
 
 /// [`make_direct`] on `device`, whatever the switch (the tests).
-pub(crate) fn make_direct_on(device: &ID3D12Device, size: u64) -> Option<(ID3D12Resource, Arc<Paged>)> {
+pub(crate) fn make_direct_on(
+    device: &ID3D12Device,
+    size: u64,
+) -> Option<(ID3D12Resource, Arc<Paged>)> {
     // One tile, taken and given back: is there memory the CPU sees at all.
     let Some(probe) = take_from(device, 1, &|| false, false, Where::Direct) else {
         STATS[9].fetch_add(1, Ordering::Relaxed);
         return None;
     };
-    give_back(&probe.iter().map(|r| (r.place, r.first, r.tiles)).collect::<Vec<_>>());
+    give_back(
+        &probe
+            .iter()
+            .map(|r| (r.place, r.first, r.tiles))
+            .collect::<Vec<_>>(),
+    );
     let Some((buffer, paged)) = make_as(device, size, Class::Windows) else {
         STATS[9].fetch_add(1, Ordering::Relaxed);
         return None;
@@ -2066,7 +2453,9 @@ pub(crate) fn claim(buffer: &ID3D12Resource) -> Option<Arc<Paged>> {
         return None;
     }
     let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
-    let at = made.iter().position(|(raw, _)| *raw == buffer.as_raw() as usize)?;
+    let at = made
+        .iter()
+        .position(|(raw, _)| *raw == buffer.as_raw() as usize)?;
     Some(made.swap_remove(at).1)
 }
 
@@ -2151,8 +2540,12 @@ pub(crate) fn frame_line(frame: u64) -> String {
         (frames, d)
     };
     let mb = |b: u64| b as f64 / f64::from(1u32 << 20);
-    let [windows, windows_whole, windows_card, windows_pc] = BY_CLASS[Class::Windows as usize].each_ref().map(|s| s.load(Ordering::Relaxed));
-    let [_, refused_whole, refused_card, refused_pc] = BY_CLASS[Class::Refused as usize].each_ref().map(|s| s.load(Ordering::Relaxed));
+    let [windows, windows_whole, windows_card, windows_pc] = BY_CLASS[Class::Windows as usize]
+        .each_ref()
+        .map(|s| s.load(Ordering::Relaxed));
+    let [_, refused_whole, refused_card, refused_pc] = BY_CLASS[Class::Refused as usize]
+        .each_ref()
+        .map(|s| s.load(Ordering::Relaxed));
     let whole_pc = windows_whole + refused_whole;
     let saved = whole_pc as i64 - s[5] as i64;
     format!(
@@ -2168,7 +2561,11 @@ pub(crate) fn frame_line(frame: u64) -> String {
         d[7] as f64 / frames / 1000.0,
         windows_whole >> 20,
         windows_pc >> 20,
-        if windows_whole == 0 { 0.0 } else { 100.0 * windows_pc as f64 / windows_whole as f64 },
+        if windows_whole == 0 {
+            0.0
+        } else {
+            100.0 * windows_pc as f64 / windows_whole as f64
+        },
         windows_card >> 20,
         refused_whole >> 20,
         refused_pc >> 20,
@@ -2183,8 +2580,15 @@ pub(crate) fn frame_line(frame: u64) -> String {
 pub(crate) fn class_line() -> String {
     let mut parts: Vec<String> = Vec::new();
     for (class, name) in CLASS_NAMES.iter().enumerate() {
-        let [n, whole, card, pc] = BY_CLASS[class].each_ref().map(|s| s.load(Ordering::Relaxed));
-        parts.push(format!("{name} {n} buffers, whole {} MB, mapped {} MB on the card + {} MB in the PC's memory", whole >> 20, card >> 20, pc >> 20));
+        let [n, whole, card, pc] = BY_CLASS[class]
+            .each_ref()
+            .map(|s| s.load(Ordering::Relaxed));
+        parts.push(format!(
+            "{name} {n} buffers, whole {} MB, mapped {} MB on the card + {} MB in the PC's memory",
+            whole >> 20,
+            card >> 20,
+            pc >> 20
+        ));
     }
     format!("page buffers by class: {}", parts.join("; "))
 }
@@ -2198,13 +2602,20 @@ pub(crate) fn test_card() -> Option<&'static crate::host::Host> {
         return None;
     };
     if adapter.contains("5070") || std::env::var_os("DARNER_ADAPTER").is_none() {
-        eprintln!("not run: DARNER_ADAPTER must name a card other than the RTX 5070 (it is {adapter})");
+        eprintln!(
+            "not run: DARNER_ADAPTER must name a card other than the RTX 5070 (it is {adapter})"
+        );
         return None;
     }
     let host = crate::host::host()?;
-    let (name, software) = host.adapter_name().unwrap_or_else(|| ("unknown".into(), true));
+    let (name, software) = host
+        .adapter_name()
+        .unwrap_or_else(|| ("unknown".into(), true));
     eprintln!("adapter of the host: {name}");
-    assert!(!software && !name.contains("5070"), "the host is on {name}, not the card DARNER_ADAPTER names");
+    assert!(
+        !software && !name.contains("5070"),
+        "the host is on {name}, not the card DARNER_ADAPTER names"
+    );
     Some(host)
 }
 
@@ -2231,7 +2642,12 @@ mod tests {
     fn seen_counts_tiles_that_held_something_and_tiles_declared() {
         let t = TILE as usize;
         let size = 3 * t + 100;
-        let seen = Seen { size: size as u64, tiles: 4, holds: (0..1).map(|_| AtomicU64::new(0)).collect(), declared: (0..1).map(|_| AtomicU64::new(0)).collect() };
+        let seen = Seen {
+            size: size as u64,
+            tiles: 4,
+            holds: (0..1).map(|_| AtomicU64::new(0)).collect(),
+            declared: (0..1).map(|_| AtomicU64::new(0)).collect(),
+        };
         let mut data = vec![0u8; size];
         // SAFETY: `data` is the copy's size.
         unsafe { seen.sent(&[(0, size)], data.as_ptr()) };
@@ -2258,19 +2674,31 @@ mod tests {
         let admit = |paged: &Paged, data: &[u8], ranges: &[(usize, usize)]| {
             // SAFETY: `data` is the buffer's size.
             let (out, plan) = unsafe { paged.admit_by(ranges, data.as_ptr(), false) };
-            assert!(plan.unmap.is_empty() && plan.moves.is_empty(), "mode 1 never unmaps or moves");
+            assert!(
+                plan.unmap.is_empty() && plan.moves.is_empty(),
+                "mode 1 never unmaps or moves"
+            );
             (out, plan.fresh)
         };
         // All zeros: nothing goes up, nothing gets memory.
         assert_eq!(admit(&paged, &data, &[(0, size)]), (vec![], vec![]));
         // A byte in tile 1: the whole tile goes up, though the range is a few bytes.
         data[t + 5] = 9;
-        assert_eq!(admit(&paged, &data, &[(t + 4, t + 8)]), (vec![(t, 2 * t)], vec![1]));
+        assert_eq!(
+            admit(&paged, &data, &[(t + 4, t + 8)]),
+            (vec![(t, 2 * t)], vec![1])
+        );
         // Again: it has memory, the range goes up as it is.
-        assert_eq!(admit(&paged, &data, &[(t + 4, t + 8)]), (vec![(t + 4, t + 8)], vec![]));
+        assert_eq!(
+            admit(&paged, &data, &[(t + 4, t + 8)]),
+            (vec![(t + 4, t + 8)], vec![])
+        );
         // Back to zeros: it keeps its memory, so the zeros must go up.
         data[t + 5] = 0;
-        assert_eq!(admit(&paged, &data, &[(t + 4, t + 8)]), (vec![(t + 4, t + 8)], vec![]));
+        assert_eq!(
+            admit(&paged, &data, &[(t + 4, t + 8)]),
+            (vec![(t + 4, t + 8)], vec![])
+        );
         // A range over tiles 0 to 2 with tile 2 holding something: tile 0 is
         // left, tile 1 goes as asked, tile 2 whole; two ranges in one tile
         // of zeros are both left.
@@ -2286,7 +2714,10 @@ mod tests {
         assert!(paged.written());
         // (Declared again before the take: already noted.)
         assert_eq!(paged.declare(4 * t + 10, 4 * t + 20), vec![]);
-        assert_eq!(admit(&paged, &data, &[(4 * t, size)]), (vec![(4 * t, size)], vec![4]));
+        assert_eq!(
+            admit(&paged, &data, &[(4 * t, size)]),
+            (vec![(4 * t, size)], vec![4])
+        );
         assert_eq!(paged.declare(4 * t, size), vec![]);
         // A declared range over a tile with memory and one without.
         assert_eq!(paged.declare(2 * t + 5, 3 * t + 5), vec![(3 * t, 4 * t)]);
@@ -2297,7 +2728,10 @@ mod tests {
         data[5] = 1;
         assert_eq!(admit(&other, &data, &[(0, 8)]), (vec![(0, t)], vec![0]));
         assert_eq!(other.declare_by(2 * t, 2 * t + 4, true), vec![(t, size)]);
-        assert_eq!(admit(&other, &data, &[(t, size)]), (vec![(t, size)], vec![1, 2, 3, 4]));
+        assert_eq!(
+            admit(&other, &data, &[(t, size)]),
+            (vec![(t, size)], vec![1, 2, 3, 4])
+        );
         // (Never given memory through `map`: nothing to give back.)
     }
 
@@ -2309,7 +2743,10 @@ mod tests {
         const NO_HEAP: usize = (1 << 22) - 1;
         let mut state = paged.state.lock().unwrap();
         for &(tile, at, was_card) in &plan.unmap {
-            assert_eq!(state.at[tile as usize], NOWHERE, "admit took the tile's place");
+            assert_eq!(
+                state.at[tile as usize], NOWHERE,
+                "admit took the tile's place"
+            );
             assert_ne!(at, NOWHERE);
             count_tile(paged.class, was_card, false);
         }
@@ -2366,7 +2803,10 @@ mod tests {
         assert_eq!(paged.bytes().0, 3 * TILE);
         // A part that is zeros in a tile that still holds something elsewhere: kept.
         let (out, plan) = admit(&data, &[(4 * t + 100, 4 * t + 200)]);
-        assert_eq!((out, plan.is_empty()), (vec![(4 * t + 100, 4 * t + 200)], true));
+        assert_eq!(
+            (out, plan.is_empty()),
+            (vec![(4 * t + 100, 4 * t + 200)], true)
+        );
         // Tile 1 holds something again: it gets memory again, whole.
         data[t + 9] = 3;
         let (out, plan) = admit(&data, &[(t + 9, t + 10)]);
@@ -2379,7 +2819,10 @@ mod tests {
         data[..2 * t].fill(0);
         let (out, plan) = admit(&data, &[(0, 2 * t)]);
         assert_eq!(out, vec![]);
-        assert_eq!(plan.unmap.iter().map(|u| u.0).collect::<Vec<_>>(), vec![0, 1]);
+        assert_eq!(
+            plan.unmap.iter().map(|u| u.0).collect::<Vec<_>>(),
+            vec![0, 1]
+        );
         pretend_map(&paged, &plan, false);
         assert_eq!(paged.placed(), (0, 2));
         // Asked to move to the card: tile 4 (tile 2 was written by the card).
@@ -2470,11 +2913,16 @@ uint4 main(float4 position : SV_Position, nointerpolation uint4 word : WORD) : S
         let code = compile(source, s!("main"), s!("cs_5_1")).expect("the test's shader compiles");
         // SAFETY: the code lives through the calls; the root signature is inside it.
         unsafe {
-            let root: ID3D12RootSignature = device.CreateRootSignature(0, &code).expect("root signature");
+            let root: ID3D12RootSignature = device
+                .CreateRootSignature(0, &code)
+                .expect("root signature");
             let pso: ID3D12PipelineState = device
                 .CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
                     pRootSignature: std::mem::transmute_copy(&root),
-                    CS: D3D12_SHADER_BYTECODE { pShaderBytecode: code.as_ptr().cast(), BytecodeLength: code.len() },
+                    CS: D3D12_SHADER_BYTECODE {
+                        pShaderBytecode: code.as_ptr().cast(),
+                        BytecodeLength: code.len(),
+                    },
                     ..Default::default()
                 })
                 .expect("pipeline");
@@ -2494,7 +2942,11 @@ uint4 main(float4 position : SV_Position, nointerpolation uint4 word : WORD) : S
         unsafe { list.list.Close().expect("close") };
         host.execute_sync_internal(list);
         // SAFETY: a plain query.
-        unsafe { host.device.GetDeviceRemovedReason().unwrap_or_else(|e| panic!("{step}: the device is gone ({e})")) };
+        unsafe {
+            host.device
+                .GetDeviceRemovedReason()
+                .unwrap_or_else(|e| panic!("{step}: the device is gone ({e})"))
+        };
         assert_eq!(host.log_messages(), None, "{step}");
         list.reset();
     }
@@ -2504,7 +2956,16 @@ uint4 main(float4 position : SV_Position, nointerpolation uint4 word : WORD) : S
         // SAFETY: a read-back buffer of at least that size whose list has run.
         unsafe {
             let mut mapped = std::ptr::null_mut();
-            buffer.Map(0, Some(&D3D12_RANGE { Begin: 0, End: words * 4 }), Some(&mut mapped)).expect("map");
+            buffer
+                .Map(
+                    0,
+                    Some(&D3D12_RANGE {
+                        Begin: 0,
+                        End: words * 4,
+                    }),
+                    Some(&mut mapped),
+                )
+                .expect("map");
             let out = std::slice::from_raw_parts(mapped.cast::<u32>(), words).to_vec();
             buffer.Unmap(0, Some(&D3D12_RANGE { Begin: 0, End: 0 }));
             out
@@ -2525,10 +2986,25 @@ uint4 main(float4 position : SV_Position, nointerpolation uint4 word : WORD) : S
         };
         let device = &host.device;
         let tier = tier(device);
-        let (adapter, software) = host.adapter_name().unwrap_or_else(|| ("unknown".into(), false));
-        assert!(!software, "the host is on a software adapter; this test is for the card");
-        eprintln!("adapter {adapter}: tiled resources tier {tier}; tiles in {}", if pc { "the PC's memory" } else { "the card's memory" });
-        assert!(tier >= 2, "the adapter has tiled resources tier {tier}; tier 2 is needed (zeros from tiles without memory)");
+        let (adapter, software) = host
+            .adapter_name()
+            .unwrap_or_else(|| ("unknown".into(), false));
+        assert!(
+            !software,
+            "the host is on a software adapter; this test is for the card"
+        );
+        eprintln!(
+            "adapter {adapter}: tiled resources tier {tier}; tiles in {}",
+            if pc {
+                "the PC's memory"
+            } else {
+                "the card's memory"
+            }
+        );
+        assert!(
+            tier >= 2,
+            "the adapter has tiled resources tier {tier}; tier 2 is needed (zeros from tiles without memory)"
+        );
         let t = TILE as usize;
         const TILES: usize = 8;
         let size = TILES * t;
@@ -2537,11 +3013,26 @@ uint4 main(float4 position : SV_Position, nointerpolation uint4 word : WORD) : S
         // (As `Paged::map`, with the test's choice of where the tiles lie.)
         let give = |tiles: &[u32]| {
             for &tile in tiles {
-                let runs = take_from(device, 1, room, false, if pc { Where::PcOnly } else { Where::Any }).expect("a tile of the pool");
+                let runs = take_from(
+                    device,
+                    1,
+                    room,
+                    false,
+                    if pc { Where::PcOnly } else { Where::Any },
+                )
+                .expect("a tile of the pool");
                 assert_eq!(runs.len(), 1);
                 assert_eq!(runs[0].card, !pc, "where the tile lies");
-                let at = D3D12_TILED_RESOURCE_COORDINATE { X: tile, Y: 0, Z: 0, Subresource: 0 };
-                let region = D3D12_TILE_REGION_SIZE { NumTiles: 1, ..Default::default() };
+                let at = D3D12_TILED_RESOURCE_COORDINATE {
+                    X: tile,
+                    Y: 0,
+                    Z: 0,
+                    Subresource: 0,
+                };
+                let region = D3D12_TILE_REGION_SIZE {
+                    NumTiles: 1,
+                    ..Default::default()
+                };
                 // SAFETY: as in `Paged::map`.
                 unsafe {
                     let _cq = crate::host::compute_queue::to_queue(&host.queue());
@@ -2576,8 +3067,12 @@ uint4 main(float4 position : SV_Position, nointerpolation uint4 word : WORD) : S
                 data.add(at).cast::<u32>().write(word(at));
             }
         }
-        let found = host.uav_buffer(1 << 16).expect("a buffer for what the shader read");
-        let back = host.read_back_buffer((size as u64).max(1 << 16)).expect("read-back memory");
+        let found = host
+            .uav_buffer(1 << 16)
+            .expect("a buffer for what the shader read");
+        let back = host
+            .read_back_buffer((size as u64).max(1 << 16))
+            .expect("read-back memory");
         let (read_root, read_pso) = pass(device, READ);
         let (write_root, write_pso) = pass(device, WRITE);
         let list = host.new_list().expect("a list");
@@ -2585,39 +3080,82 @@ uint4 main(float4 position : SV_Position, nointerpolation uint4 word : WORD) : S
         assert_ne!(gpu, 0, "a reserved buffer has an address on the card");
         // Sends tiles `tiles` whole from the CPU's side.
         let send = |tiles: &[usize]| unsafe {
-            list.list.ResourceBarrier(&[transition(&buffer, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST)]);
+            list.list.ResourceBarrier(&[transition(
+                &buffer,
+                D3D12_RESOURCE_STATE_COMMON,
+                D3D12_RESOURCE_STATE_COPY_DEST,
+            )]);
             for &tile in tiles {
-                list.list.CopyBufferRegion(&buffer, (tile * t) as u64, &upload, (tile * t) as u64, TILE);
+                list.list.CopyBufferRegion(
+                    &buffer,
+                    (tile * t) as u64,
+                    &upload,
+                    (tile * t) as u64,
+                    TILE,
+                );
             }
-            list.list.ResourceBarrier(&[transition(&buffer, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON)]);
+            list.list.ResourceBarrier(&[transition(
+                &buffer,
+                D3D12_RESOURCE_STATE_COPY_DEST,
+                D3D12_RESOURCE_STATE_COMMON,
+            )]);
         };
         // What a shader reads of each tile (a word 256 bytes into it): raw,
         // structured; then a constant buffer view at tile `constants`.
         let look = |constants: usize, step: &str| -> (Vec<u32>, Vec<u32>, [u32; 2]) {
             unsafe {
                 list.list.ResourceBarrier(&[
-                    transition(&buffer, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER),
-                    transition(&found, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
+                    transition(
+                        &buffer,
+                        D3D12_RESOURCE_STATE_COMMON,
+                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
+                            | D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER,
+                    ),
+                    transition(
+                        &found,
+                        D3D12_RESOURCE_STATE_COMMON,
+                        D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                    ),
                 ]);
                 list.list.SetComputeRootSignature(&read_root);
                 list.list.SetPipelineState(&read_pso);
                 let constants_of = [TILES as u32, TILE as u32];
-                list.list.SetComputeRoot32BitConstants(0, 2, constants_of.as_ptr().cast(), 0);
+                list.list
+                    .SetComputeRoot32BitConstants(0, 2, constants_of.as_ptr().cast(), 0);
                 list.list.SetComputeRootShaderResourceView(1, gpu + 256);
                 list.list.SetComputeRootShaderResourceView(2, gpu + 256);
-                list.list.SetComputeRootUnorderedAccessView(3, found.GetGPUVirtualAddress());
-                list.list.SetComputeRootConstantBufferView(4, gpu + (constants * t) as u64 + 512);
+                list.list
+                    .SetComputeRootUnorderedAccessView(3, found.GetGPUVirtualAddress());
+                list.list
+                    .SetComputeRootConstantBufferView(4, gpu + (constants * t) as u64 + 512);
                 list.list.Dispatch(1, 1, 1);
                 list.list.ResourceBarrier(&[
-                    transition(&buffer, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, D3D12_RESOURCE_STATE_COMMON),
-                    transition(&found, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE),
+                    transition(
+                        &buffer,
+                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
+                            | D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER,
+                        D3D12_RESOURCE_STATE_COMMON,
+                    ),
+                    transition(
+                        &found,
+                        D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    ),
                 ]);
                 list.list.CopyBufferRegion(&back, 0, &found, 0, 4096);
-                list.list.ResourceBarrier(&[transition(&found, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COMMON)]);
+                list.list.ResourceBarrier(&[transition(
+                    &found,
+                    D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    D3D12_RESOURCE_STATE_COMMON,
+                )]);
             }
             run(host, &list, step);
             let words = read_back(&back, 2 * TILES + 2);
-            ((0..TILES).map(|i| words[2 * i]).collect(), (0..TILES).map(|i| words[2 * i + 1]).collect(), [words[2 * TILES], words[2 * TILES + 1]])
+            (
+                (0..TILES).map(|i| words[2 * i]).collect(),
+                (0..TILES).map(|i| words[2 * i + 1]).collect(),
+                [words[2 * TILES], words[2 * TILES + 1]],
+            )
         };
         // What a shader is to read of tile `i` when it has memory: raw the
         // word at 256, structured the third word of the item there.
@@ -2627,18 +3165,39 @@ uint4 main(float4 position : SV_Position, nointerpolation uint4 word : WORD) : S
         let expect = |mapped: &[usize], constants: usize, step: &str| {
             let (got_raw, got_items, got_constants) = look(constants, step);
             let has = |i: usize| mapped.contains(&i);
-            let want_raw: Vec<u32> = (0..TILES).map(|i| if has(i) { raw(i) } else { 0 }).collect();
-            let want_items: Vec<u32> = (0..TILES).map(|i| if has(i) { item(i) } else { 0 }).collect();
+            let want_raw: Vec<u32> = (0..TILES)
+                .map(|i| if has(i) { raw(i) } else { 0 })
+                .collect();
+            let want_items: Vec<u32> = (0..TILES)
+                .map(|i| if has(i) { item(i) } else { 0 })
+                .collect();
             assert_eq!(got_raw, want_raw, "{step}: raw view");
             assert_eq!(got_items, want_items, "{step}: structured view");
-            assert_eq!(got_constants, if has(constants) { constant(constants) } else { [0, 0] }, "{step}: constant buffer view at tile {constants}");
+            assert_eq!(
+                got_constants,
+                if has(constants) {
+                    constant(constants)
+                } else {
+                    [0, 0]
+                },
+                "{step}: constant buffer view at tile {constants}"
+            );
         };
         // The whole buffer as a copy reads it.
         let whole = |step: &str| -> Vec<u32> {
             unsafe {
-                list.list.ResourceBarrier(&[transition(&buffer, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
-                list.list.CopyBufferRegion(&back, 0, &buffer, 0, size as u64);
-                list.list.ResourceBarrier(&[transition(&buffer, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COMMON)]);
+                list.list.ResourceBarrier(&[transition(
+                    &buffer,
+                    D3D12_RESOURCE_STATE_COMMON,
+                    D3D12_RESOURCE_STATE_COPY_SOURCE,
+                )]);
+                list.list
+                    .CopyBufferRegion(&back, 0, &buffer, 0, size as u64);
+                list.list.ResourceBarrier(&[transition(
+                    &buffer,
+                    D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    D3D12_RESOURCE_STATE_COMMON,
+                )]);
             }
             run(host, &list, step);
             read_back(&back, size / 4)
@@ -2646,8 +3205,17 @@ uint4 main(float4 position : SV_Position, nointerpolation uint4 word : WORD) : S
         let expect_whole = |mapped: &[usize], step: &str, other: &dyn Fn(usize) -> Option<u32>| {
             let got = whole(step);
             for at in (0..size).step_by(4) {
-                let want = other(at).unwrap_or(if mapped.contains(&(at / t)) { word(at) } else { 0 });
-                assert_eq!(got[at / 4], want, "{step}: the copy out, offset {at:#x} (tile {})", at / t);
+                let want = other(at).unwrap_or(if mapped.contains(&(at / t)) {
+                    word(at)
+                } else {
+                    0
+                });
+                assert_eq!(
+                    got[at / 4],
+                    want,
+                    "{step}: the copy out, offset {at:#x} (tile {})",
+                    at / t
+                );
             }
         };
 
@@ -2660,7 +3228,11 @@ uint4 main(float4 position : SV_Position, nointerpolation uint4 word : WORD) : S
         give(&[1, 5]);
         send(&[1, 3, 5]);
         expect(&[1, 5], 1, "tiles 1 and 5 have memory");
-        expect(&[1, 5], 3, "tiles 1 and 5 have memory, constants at a tile without");
+        expect(
+            &[1, 5],
+            3,
+            "tiles 1 and 5 have memory, constants at a tile without",
+        );
         expect_whole(&[1, 5], "tiles 1 and 5 have memory", &|_| None);
 
         // 3. Tiles 3 and 6 get memory later, in a submission of their own:
@@ -2675,25 +3247,42 @@ uint4 main(float4 position : SV_Position, nointerpolation uint4 word : WORD) : S
         // that the others are untouched by the mapping alone.
         give(&[0]);
         let (got_raw, ..) = look(1, "tile 0 given, not written");
-        assert_eq!(&got_raw[1..], &(1..TILES).map(|i| if [1, 3, 5, 6].contains(&i) { raw(i) } else { 0 }).collect::<Vec<_>>()[..], "the others after tile 0 was given");
+        assert_eq!(
+            &got_raw[1..],
+            &(1..TILES)
+                .map(|i| if [1, 3, 5, 6].contains(&i) { raw(i) } else { 0 })
+                .collect::<Vec<_>>()[..],
+            "the others after tile 0 was given"
+        );
         send(&[0]);
         expect(&[0, 1, 3, 5, 6], 0, "tile 0 written");
 
         // 5. A shader stores a word 16 bytes into every tile: it lands in
         // the tiles with memory and is dropped in the others.
         unsafe {
-            list.list.ResourceBarrier(&[transition(&buffer, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS)]);
+            list.list.ResourceBarrier(&[transition(
+                &buffer,
+                D3D12_RESOURCE_STATE_COMMON,
+                D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+            )]);
             list.list.SetComputeRootSignature(&write_root);
             list.list.SetPipelineState(&write_pso);
             let constants = [TILES as u32, TILE as u32, 0xabc0_0000u32];
-            list.list.SetComputeRoot32BitConstants(0, 3, constants.as_ptr().cast(), 0);
+            list.list
+                .SetComputeRoot32BitConstants(0, 3, constants.as_ptr().cast(), 0);
             list.list.SetComputeRootUnorderedAccessView(1, gpu);
             list.list.Dispatch(1, 1, 1);
-            list.list.ResourceBarrier(&[transition(&buffer, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON)]);
+            list.list.ResourceBarrier(&[transition(
+                &buffer,
+                D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                D3D12_RESOURCE_STATE_COMMON,
+            )]);
         }
         run(host, &list, "a shader's stores");
         let mapped = [0, 1, 3, 5, 6];
-        expect_whole(&mapped, "after a shader's stores", &|at| (at % t == 16 && mapped.contains(&(at / t))).then(|| 0xabc0_0000 + (at / t) as u32));
+        expect_whole(&mapped, "after a shader's stores", &|at| {
+            (at % t == 16 && mapped.contains(&(at / t))).then(|| 0xabc0_0000 + (at / t) as u32)
+        });
 
         // 6. As vertices and indices: points whose vertex data and indices
         // come from the buffer, from a tile with memory and from one without.
@@ -2710,7 +3299,13 @@ uint4 main(float4 position : SV_Position, nointerpolation uint4 word : WORD) : S
     /// indices and four words of vertex data each; the vertex data of the
     /// first draw comes from tile 1 and of the second from tile 2, the
     /// indices of the third from tile 2.
-    fn vertices_and_indices(host: &crate::host::Host, buffer: &ID3D12Resource, upload: &ID3D12Resource, back: &ID3D12Resource, list: &crate::host::HostList) {
+    fn vertices_and_indices(
+        host: &crate::host::Host,
+        buffer: &ID3D12Resource,
+        upload: &ID3D12Resource,
+        back: &ID3D12Resource,
+        list: &crate::host::HostList,
+    ) {
         use windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_POINTLIST;
         use windows::Win32::Graphics::Dxgi::Common::*;
         let device = &host.device;
@@ -2728,16 +3323,29 @@ uint4 main(float4 position : SV_Position, nointerpolation uint4 word : WORD) : S
         }];
         // SAFETY: plain creation; everything named lives through the calls.
         let (root, pso, target, heap) = unsafe {
-            let root: ID3D12RootSignature = device.CreateRootSignature(0, &vs).expect("root signature");
+            let root: ID3D12RootSignature =
+                device.CreateRootSignature(0, &vs).expect("root signature");
             let mut desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
                 pRootSignature: std::mem::transmute_copy(&root),
-                VS: D3D12_SHADER_BYTECODE { pShaderBytecode: vs.as_ptr().cast(), BytecodeLength: vs.len() },
-                PS: D3D12_SHADER_BYTECODE { pShaderBytecode: ps.as_ptr().cast(), BytecodeLength: ps.len() },
+                VS: D3D12_SHADER_BYTECODE {
+                    pShaderBytecode: vs.as_ptr().cast(),
+                    BytecodeLength: vs.len(),
+                },
+                PS: D3D12_SHADER_BYTECODE {
+                    pShaderBytecode: ps.as_ptr().cast(),
+                    BytecodeLength: ps.len(),
+                },
                 SampleMask: u32::MAX,
-                InputLayout: D3D12_INPUT_LAYOUT_DESC { pInputElementDescs: layout.as_ptr(), NumElements: 1 },
+                InputLayout: D3D12_INPUT_LAYOUT_DESC {
+                    pInputElementDescs: layout.as_ptr(),
+                    NumElements: 1,
+                },
                 PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT,
                 NumRenderTargets: 1,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 ..Default::default()
             };
             desc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
@@ -2745,7 +3353,8 @@ uint4 main(float4 position : SV_Position, nointerpolation uint4 word : WORD) : S
             desc.RasterizerState.DepthClipEnable = true.into();
             desc.BlendState.RenderTarget[0].RenderTargetWriteMask = 15;
             desc.RTVFormats[0] = DXGI_FORMAT_R32G32B32A32_UINT;
-            let pso: ID3D12PipelineState = device.CreateGraphicsPipelineState(&desc).expect("pipeline");
+            let pso: ID3D12PipelineState =
+                device.CreateGraphicsPipelineState(&desc).expect("pipeline");
             let target_desc = D3D12_RESOURCE_DESC {
                 Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
                 Width: 4,
@@ -2753,14 +3362,20 @@ uint4 main(float4 position : SV_Position, nointerpolation uint4 word : WORD) : S
                 DepthOrArraySize: 1,
                 MipLevels: 1,
                 Format: DXGI_FORMAT_R32G32B32A32_UINT,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 Flags: D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
                 ..Default::default()
             };
             let mut target: Option<ID3D12Resource> = None;
             device
                 .CreateCommittedResource(
-                    &D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
+                    &D3D12_HEAP_PROPERTIES {
+                        Type: D3D12_HEAP_TYPE_DEFAULT,
+                        ..Default::default()
+                    },
                     D3D12_HEAP_FLAG_NONE,
                     &target_desc,
                     D3D12_RESOURCE_STATE_RENDER_TARGET,
@@ -2769,7 +3384,11 @@ uint4 main(float4 position : SV_Position, nointerpolation uint4 word : WORD) : S
                 )
                 .expect("a target");
             let heap: ID3D12DescriptorHeap = device
-                .CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC { Type: D3D12_DESCRIPTOR_HEAP_TYPE_RTV, NumDescriptors: 1, ..Default::default() })
+                .CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
+                    Type: D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+                    NumDescriptors: 1,
+                    ..Default::default()
+                })
                 .expect("a view heap");
             (root, pso, target.unwrap(), heap)
         };
@@ -2781,41 +3400,91 @@ uint4 main(float4 position : SV_Position, nointerpolation uint4 word : WORD) : S
         let gpu = unsafe { buffer.GetGPUVirtualAddress() };
         let footprint = D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
             Offset: 0,
-            Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Format: DXGI_FORMAT_R32G32B32A32_UINT, Width: 4, Height: 1, Depth: 1, RowPitch: 256 },
+            Footprint: D3D12_SUBRESOURCE_FOOTPRINT {
+                Format: DXGI_FORMAT_R32G32B32A32_UINT,
+                Width: 4,
+                Height: 1,
+                Depth: 1,
+                RowPitch: 256,
+            },
         };
         // (vertex data tile, index tile, what the four pixels hold)
-        let with = |tile: usize| -> Vec<u32> { (0..16).map(|i| word(tile * t + 8192 + i * 4)).collect() };
+        let with =
+            |tile: usize| -> Vec<u32> { (0..16).map(|i| word(tile * t + 8192 + i * 4)).collect() };
         let cases: [(usize, usize, Vec<u32>, &str); 3] = [
-            (1, 1, with(1), "vertices and indices from a tile with memory"),
+            (
+                1,
+                1,
+                with(1),
+                "vertices and indices from a tile with memory",
+            ),
             (2, 1, vec![0; 16], "vertices from a tile without memory"),
             // Every index reads 0: all four points are vertex 0, in pixel 0.
-            (1, 2, { let mut w = vec![0; 16]; w[..4].copy_from_slice(&with(1)[..4]); w }, "indices from a tile without memory"),
+            (
+                1,
+                2,
+                {
+                    let mut w = vec![0; 16];
+                    w[..4].copy_from_slice(&with(1)[..4]);
+                    w
+                },
+                "indices from a tile without memory",
+            ),
         ];
         for (vertex_tile, index_tile, want, step) in cases {
             // SAFETY: an open list; live objects; the views lie in the buffer.
             unsafe {
                 let view = heap.GetCPUDescriptorHandleForHeapStart();
                 device.CreateRenderTargetView(&target, None, view);
-                list.list.ResourceBarrier(&[transition(buffer, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST)]);
-                list.list.CopyBufferRegion(buffer, (t + 4096) as u64, &indices, 0, 16);
+                list.list.ResourceBarrier(&[transition(
+                    buffer,
+                    D3D12_RESOURCE_STATE_COMMON,
+                    D3D12_RESOURCE_STATE_COPY_DEST,
+                )]);
+                list.list
+                    .CopyBufferRegion(buffer, (t + 4096) as u64, &indices, 0, 16);
                 // (Into the tile without memory too: dropped.)
-                list.list.CopyBufferRegion(buffer, (2 * t + 4096) as u64, &indices, 0, 16);
-                list.list.CopyBufferRegion(buffer, (2 * t + 8192) as u64, upload, (t + 8192) as u64, 64);
+                list.list
+                    .CopyBufferRegion(buffer, (2 * t + 4096) as u64, &indices, 0, 16);
+                list.list.CopyBufferRegion(
+                    buffer,
+                    (2 * t + 8192) as u64,
+                    upload,
+                    (t + 8192) as u64,
+                    64,
+                );
                 list.list.ResourceBarrier(&[transition(
                     buffer,
                     D3D12_RESOURCE_STATE_COPY_DEST,
-                    D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER | D3D12_RESOURCE_STATE_INDEX_BUFFER,
+                    D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER
+                        | D3D12_RESOURCE_STATE_INDEX_BUFFER,
                 )]);
                 list.list.SetGraphicsRootSignature(&root);
                 list.list.SetPipelineState(&pso);
                 list.list.OMSetRenderTargets(1, Some(&view), false, None);
                 list.list.ClearRenderTargetView(view, &[0.0; 4], None);
-                list.list.RSSetViewports(&[D3D12_VIEWPORT { Width: 4.0, Height: 1.0, MaxDepth: 1.0, ..Default::default() }]);
-                list.list.RSSetScissorRects(&[windows::Win32::Foundation::RECT { left: 0, top: 0, right: 4, bottom: 1 }]);
-                list.list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_POINTLIST);
+                list.list.RSSetViewports(&[D3D12_VIEWPORT {
+                    Width: 4.0,
+                    Height: 1.0,
+                    MaxDepth: 1.0,
+                    ..Default::default()
+                }]);
+                list.list
+                    .RSSetScissorRects(&[windows::Win32::Foundation::RECT {
+                        left: 0,
+                        top: 0,
+                        right: 4,
+                        bottom: 1,
+                    }]);
+                list.list
+                    .IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_POINTLIST);
                 list.list.IASetVertexBuffers(
                     0,
-                    Some(&[D3D12_VERTEX_BUFFER_VIEW { BufferLocation: gpu + (vertex_tile * t + 8192) as u64, SizeInBytes: 64, StrideInBytes: 16 }]),
+                    Some(&[D3D12_VERTEX_BUFFER_VIEW {
+                        BufferLocation: gpu + (vertex_tile * t + 8192) as u64,
+                        SizeInBytes: 64,
+                        StrideInBytes: 16,
+                    }]),
                 );
                 list.list.IASetIndexBuffer(Some(&D3D12_INDEX_BUFFER_VIEW {
                     BufferLocation: gpu + (index_tile * t + 4096) as u64,
@@ -2824,14 +3493,25 @@ uint4 main(float4 position : SV_Position, nointerpolation uint4 word : WORD) : S
                 }));
                 list.list.DrawIndexedInstanced(4, 1, 0, 0, 0);
                 list.list.ResourceBarrier(&[
-                    transition(buffer, D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER | D3D12_RESOURCE_STATE_INDEX_BUFFER, D3D12_RESOURCE_STATE_COMMON),
-                    transition(&target, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE),
+                    transition(
+                        buffer,
+                        D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER
+                            | D3D12_RESOURCE_STATE_INDEX_BUFFER,
+                        D3D12_RESOURCE_STATE_COMMON,
+                    ),
+                    transition(
+                        &target,
+                        D3D12_RESOURCE_STATE_RENDER_TARGET,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    ),
                 ]);
                 list.list.CopyTextureRegion(
                     &D3D12_TEXTURE_COPY_LOCATION {
                         pResource: std::mem::transmute_copy(back),
                         Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
-                        Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { PlacedFootprint: footprint },
+                        Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                            PlacedFootprint: footprint,
+                        },
                     },
                     0,
                     0,
@@ -2839,11 +3519,17 @@ uint4 main(float4 position : SV_Position, nointerpolation uint4 word : WORD) : S
                     &D3D12_TEXTURE_COPY_LOCATION {
                         pResource: std::mem::transmute_copy(&target),
                         Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
-                        Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+                        Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                            SubresourceIndex: 0,
+                        },
                     },
                     None,
                 );
-                list.list.ResourceBarrier(&[transition(&target, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET)]);
+                list.list.ResourceBarrier(&[transition(
+                    &target,
+                    D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    D3D12_RESOURCE_STATE_RENDER_TARGET,
+                )]);
             }
             run(host, list, step);
             assert_eq!(read_back(back, 16), want, "{step}");
@@ -2882,11 +3568,21 @@ uint4 main(float4 position : SV_Position, nointerpolation uint4 word : WORD) : S
         let neighbours: Vec<_> = (0..3)
             .map(|_| {
                 let (other, other_paged) = make_on(&host.device, 16 * TILE).expect("a neighbour");
-                assert!(other_paged.map(host.queue(), &host.device, &other, &Plan { fresh: vec![0, 2, 4], ..Default::default() }));
+                assert!(other_paged.map(
+                    host.queue(),
+                    &host.device,
+                    &other,
+                    &Plan {
+                        fresh: vec![0, 2, 4],
+                        ..Default::default()
+                    }
+                ));
                 (other, other_paged)
             })
             .collect();
-        let (upload, data) = host.upload_buffer((TILES * t) as u64).expect("upload memory");
+        let (upload, data) = host
+            .upload_buffer((TILES * t) as u64)
+            .expect("upload memory");
         // SAFETY: the mapping.
         let cpu = unsafe { std::slice::from_raw_parts_mut(data, size) };
         cpu.fill(0);
@@ -2900,32 +3596,65 @@ uint4 main(float4 position : SV_Position, nointerpolation uint4 word : WORD) : S
         let (ranges, plan) = unsafe { paged.admit_by(&[(0, size)], cpu.as_ptr(), false) };
         let fresh = plan.fresh.clone();
         assert_eq!(fresh, holding.iter().map(|&t| t as u32).collect::<Vec<_>>());
-        assert_eq!(ranges, vec![(0, 3 * t), (7 * t, 9 * t), (20 * t, 24 * t), (39 * t, size)]);
+        assert_eq!(
+            ranges,
+            vec![(0, 3 * t), (7 * t, 9 * t), (20 * t, 24 * t), (39 * t, size)]
+        );
         let mut neighbours = neighbours;
         let kept = neighbours.remove(1);
         drop(neighbours);
         assert!(paged.map(host.queue(), &host.device, &buffer, &plan));
         let (on_card, in_pc) = paged.placed();
-        eprintln!("the buffer's {} tiles: {on_card} on the card, {in_pc} in the PC's memory", fresh.len());
-        let back = host.read_back_buffer((TILES * t) as u64).expect("read-back memory");
+        eprintln!(
+            "the buffer's {} tiles: {on_card} on the card, {in_pc} in the PC's memory",
+            fresh.len()
+        );
+        let back = host
+            .read_back_buffer((TILES * t) as u64)
+            .expect("read-back memory");
         let list = host.new_list().expect("a list");
         // SAFETY: an open list; live buffers; the ranges lie in them.
         unsafe {
-            list.list.ResourceBarrier(&[transition(&buffer, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST)]);
+            list.list.ResourceBarrier(&[transition(
+                &buffer,
+                D3D12_RESOURCE_STATE_COMMON,
+                D3D12_RESOURCE_STATE_COPY_DEST,
+            )]);
             for &(a, b) in &ranges {
-                list.list.CopyBufferRegion(&buffer, a as u64, &upload, a as u64, (b - a) as u64);
+                list.list
+                    .CopyBufferRegion(&buffer, a as u64, &upload, a as u64, (b - a) as u64);
             }
-            list.list.ResourceBarrier(&[transition(&buffer, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
-            list.list.CopyBufferRegion(&back, 0, &buffer, 0, size as u64);
-            list.list.ResourceBarrier(&[transition(&buffer, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COMMON)]);
+            list.list.ResourceBarrier(&[transition(
+                &buffer,
+                D3D12_RESOURCE_STATE_COPY_DEST,
+                D3D12_RESOURCE_STATE_COPY_SOURCE,
+            )]);
+            list.list
+                .CopyBufferRegion(&back, 0, &buffer, 0, size as u64);
+            list.list.ResourceBarrier(&[transition(
+                &buffer,
+                D3D12_RESOURCE_STATE_COPY_SOURCE,
+                D3D12_RESOURCE_STATE_COMMON,
+            )]);
         }
         run(host, &list, "many tiles in one go");
         // SAFETY: the read-back buffer's mapping of at least `size` bytes.
         unsafe {
             let mut mapped = std::ptr::null_mut();
-            back.Map(0, Some(&D3D12_RANGE { Begin: 0, End: size }), Some(&mut mapped)).expect("map");
+            back.Map(
+                0,
+                Some(&D3D12_RANGE {
+                    Begin: 0,
+                    End: size,
+                }),
+                Some(&mut mapped),
+            )
+            .expect("map");
             let got = std::slice::from_raw_parts(mapped.cast::<u8>(), size);
-            assert!(got == &cpu[..], "the card's side is the CPU's side, byte for byte");
+            assert!(
+                got == &cpu[..],
+                "the card's side is the CPU's side, byte for byte"
+            );
             back.Unmap(0, Some(&D3D12_RANGE { Begin: 0, End: 0 }));
         }
         assert_eq!(paged.bytes(), (holding.len() as u64 * TILE, size as u64));
@@ -3019,14 +3748,28 @@ void main(uint3 id : SV_DispatchThreadID) {
         // A neighbour written straight in first: it takes the heap's first tiles.
         let (other, other_paged) = make_direct_on(device, (3 * t) as u64).expect("a neighbour");
         let other_title = vec![0xeeu8; 3 * t];
-        assert_eq!(other_paged.write_direct(device, 0, 3 * t, other_title.as_ptr() as usize), Some(3));
-        assert!(other_paged.map(host.queue(), device, &other, &Plan { direct: other_paged.take_pending(), ..Default::default() }));
-        let (buffer, paged) = make_direct_on(device, size as u64).expect("a reserved buffer written straight in");
+        assert_eq!(
+            other_paged.write_direct(device, 0, 3 * t, other_title.as_ptr() as usize),
+            Some(3)
+        );
+        assert!(other_paged.map(
+            host.queue(),
+            device,
+            &other,
+            &Plan {
+                direct: other_paged.take_pending(),
+                ..Default::default()
+            }
+        ));
+        let (buffer, paged) =
+            make_direct_on(device, size as u64).expect("a reserved buffer written straight in");
         // Title memory: zeros but for what the rounds write.
         let mut title = vec![0u8; size];
         let base = title.as_ptr() as usize;
         let out = host.uav_buffer(size as u64).expect("what the shader read");
-        let back = host.read_back_buffer(size as u64).expect("read-back memory");
+        let back = host
+            .read_back_buffer(size as u64)
+            .expect("read-back memory");
         let (root, pso) = pass(device, COPY_CS);
         let list = host.new_list().expect("a list");
         // SAFETY: a live buffer.
@@ -3036,23 +3779,45 @@ void main(uint3 id : SV_DispatchThreadID) {
         let look = |step: &str| -> Vec<u8> {
             // SAFETY: an open list; live buffers; states put back.
             unsafe {
-                list.list.ResourceBarrier(&[transition(&out, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS)]);
+                list.list.ResourceBarrier(&[transition(
+                    &out,
+                    D3D12_RESOURCE_STATE_COMMON,
+                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                )]);
                 list.list.SetComputeRootSignature(&root);
                 list.list.SetPipelineState(&pso);
                 let quads = (size / 16) as u32;
-                list.list.SetComputeRoot32BitConstants(0, 1, (&raw const quads).cast(), 0);
+                list.list
+                    .SetComputeRoot32BitConstants(0, 1, (&raw const quads).cast(), 0);
                 list.list.SetComputeRootShaderResourceView(1, gpu);
-                list.list.SetComputeRootUnorderedAccessView(2, out.GetGPUVirtualAddress());
+                list.list
+                    .SetComputeRootUnorderedAccessView(2, out.GetGPUVirtualAddress());
                 list.list.Dispatch(quads.div_ceil(64), 1, 1);
-                list.list.ResourceBarrier(&[transition(&out, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
+                list.list.ResourceBarrier(&[transition(
+                    &out,
+                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                    D3D12_RESOURCE_STATE_COPY_SOURCE,
+                )]);
                 list.list.CopyBufferRegion(&back, 0, &out, 0, size as u64);
-                list.list.ResourceBarrier(&[transition(&out, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COMMON)]);
+                list.list.ResourceBarrier(&[transition(
+                    &out,
+                    D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    D3D12_RESOURCE_STATE_COMMON,
+                )]);
             }
             run(host, &list, step);
             // SAFETY: the read-back buffer's mapping of `size` bytes; its list has run.
             unsafe {
                 let mut mapped = std::ptr::null_mut();
-                back.Map(0, Some(&D3D12_RANGE { Begin: 0, End: size }), Some(&mut mapped)).expect("map");
+                back.Map(
+                    0,
+                    Some(&D3D12_RANGE {
+                        Begin: 0,
+                        End: size,
+                    }),
+                    Some(&mut mapped),
+                )
+                .expect("map");
                 let got = std::slice::from_raw_parts(mapped.cast::<u8>(), size).to_vec();
                 back.Unmap(0, Some(&D3D12_RANGE { Begin: 0, End: 0 }));
                 got
@@ -3061,17 +3826,32 @@ void main(uint3 id : SV_DispatchThreadID) {
         // Writes `[from, to)` straight in and maps what was given, as a send does.
         let write = |title: &[u8], from: usize, to: usize| -> u32 {
             assert_eq!(title.as_ptr() as usize, base);
-            let given = paged.write_direct(device, from, to, base).expect("written straight in");
+            let given = paged
+                .write_direct(device, from, to, base)
+                .expect("written straight in");
             let pending = paged.take_pending();
             assert_eq!(pending.len() as u32, given);
             if !pending.is_empty() {
-                assert!(paged.map(host.queue(), device, &buffer, &Plan { direct: pending, ..Default::default() }));
+                assert!(paged.map(
+                    host.queue(),
+                    device,
+                    &buffer,
+                    &Plan {
+                        direct: pending,
+                        ..Default::default()
+                    }
+                ));
             }
             given
         };
         let same = |got: &[u8], title: &[u8], step: &str| {
             if let Some(at) = got.iter().zip(title).position(|(a, b)| a != b) {
-                panic!("{step}: offset {at:#x} (tile {}): the shader read {:#04x}, title memory holds {:#04x}", at / t, got[at], title[at]);
+                panic!(
+                    "{step}: offset {at:#x} (tile {}): the shader read {:#04x}, title memory holds {:#04x}",
+                    at / t,
+                    got[at],
+                    title[at]
+                );
             }
         };
 
@@ -3094,7 +3874,12 @@ void main(uint3 id : SV_DispatchThreadID) {
             let (_, in_heap) = unpack(state_at[tile]);
             eprintln!("buffer tile {tile} lies at heap tile {in_heap}");
         }
-        assert!([1usize, 4, 7].iter().any(|&tile| unpack(state_at[tile]).1 as usize != tile), "the mapping is not the identity");
+        assert!(
+            [1usize, 4, 7]
+                .iter()
+                .any(|&tile| unpack(state_at[tile]).1 as usize != tile),
+            "the mapping is not the identity"
+        );
         assert_eq!(paged.bytes().0, 3 * TILE);
 
         // 3. Round after round, the CPU changes bytes of tiles that have memory (and, every fifth
@@ -3110,7 +3895,13 @@ void main(uint3 id : SV_DispatchThreadID) {
         for round in 0..40 {
             let mut tiles = vec![1usize, 4, 7];
             if round % 5 == 4 {
-                let free: Vec<usize> = (0..TILES).filter(|i| state_at[*i] == NOWHERE && !tiles.contains(i) && paged.state.lock().unwrap().cpu[*i] == 0).collect();
+                let free: Vec<usize> = (0..TILES)
+                    .filter(|i| {
+                        state_at[*i] == NOWHERE
+                            && !tiles.contains(i)
+                            && paged.state.lock().unwrap().cpu[*i] == 0
+                    })
+                    .collect();
                 if let Some(&tile) = free.first() {
                     tiles.push(tile);
                 }
@@ -3131,9 +3922,17 @@ void main(uint3 id : SV_DispatchThreadID) {
                 given += write(&title, a, b);
             }
             given_total += given;
-            same(&look(&format!("round {round}")), &title, &format!("round {round}"));
+            same(
+                &look(&format!("round {round}")),
+                &title,
+                &format!("round {round}"),
+            );
             if given == 0 {
-                assert_eq!(mapped_tiles(), calls, "round {round}: nothing mapped when no tile was given");
+                assert_eq!(
+                    mapped_tiles(),
+                    calls,
+                    "round {round}: nothing mapped when no tile was given"
+                );
             }
         }
         assert_eq!(paged.bytes().0, u64::from(given_total) * TILE);
@@ -3146,24 +3945,43 @@ void main(uint3 id : SV_DispatchThreadID) {
 
     /// GB/s a shader reads `buffer` (`bytes`) at: eight passes over it, timed on the CPU around
     /// the submission (one warm-up pass first).
-    fn read_speed(host: &crate::host::Host, buffer: &ID3D12Resource, bytes: u64, root: &ID3D12RootSignature, pso: &ID3D12PipelineState, out: &ID3D12Resource, step: &str) -> f64 {
+    fn read_speed(
+        host: &crate::host::Host,
+        buffer: &ID3D12Resource,
+        bytes: u64,
+        root: &ID3D12RootSignature,
+        pso: &ID3D12PipelineState,
+        out: &ID3D12Resource,
+        step: &str,
+    ) -> f64 {
         let list = host.new_list().expect("a list");
         const GROUPS: u32 = 2048;
         let record = |passes: u32| {
             // SAFETY: an open list; live buffers; states put back.
             unsafe {
-                list.list.ResourceBarrier(&[transition(out, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS)]);
+                list.list.ResourceBarrier(&[transition(
+                    out,
+                    D3D12_RESOURCE_STATE_COMMON,
+                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                )]);
                 list.list.SetComputeRootSignature(root);
                 list.list.SetPipelineState(pso);
                 let constants = [(bytes / 16) as u32, GROUPS * 256];
-                list.list.SetComputeRoot32BitConstants(0, 2, constants.as_ptr().cast(), 0);
-                list.list.SetComputeRootShaderResourceView(1, buffer.GetGPUVirtualAddress());
-                list.list.SetComputeRootUnorderedAccessView(2, out.GetGPUVirtualAddress());
+                list.list
+                    .SetComputeRoot32BitConstants(0, 2, constants.as_ptr().cast(), 0);
+                list.list
+                    .SetComputeRootShaderResourceView(1, buffer.GetGPUVirtualAddress());
+                list.list
+                    .SetComputeRootUnorderedAccessView(2, out.GetGPUVirtualAddress());
                 for _ in 0..passes {
                     list.list.Dispatch(GROUPS, 1, 1);
                     list.list.ResourceBarrier(&[crate::host::uav_barrier(out)]);
                 }
-                list.list.ResourceBarrier(&[transition(out, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON)]);
+                list.list.ResourceBarrier(&[transition(
+                    out,
+                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                    D3D12_RESOURCE_STATE_COMMON,
+                )]);
             }
         };
         record(1);
@@ -3174,21 +3992,52 @@ void main(uint3 id : SV_DispatchThreadID) {
         run(host, &list, step);
         let seconds = began.elapsed().as_secs_f64();
         let speed = (bytes * u64::from(PASSES)) as f64 / seconds / 1e9;
-        eprintln!("{step}: {speed:.1} GB/s ({:.1} ms for {PASSES} passes over {} MiB)", seconds * 1e3, bytes >> 20);
+        eprintln!(
+            "{step}: {speed:.1} GB/s ({:.1} ms for {PASSES} passes over {} MiB)",
+            seconds * 1e3,
+            bytes >> 20
+        );
         speed
     }
 
     /// Maps `buffer`'s tiles, in turn, onto the tiles of `runs` in the order `order` gives.
-    fn map_in_order(host: &crate::host::Host, buffer: &ID3D12Resource, runs: &[Run], order: &[usize]) {
-        let tiles: Vec<(&ID3D12Heap, u32)> = runs.iter().flat_map(|r| (0..r.tiles).map(move |k| (&r.heap, r.first + k))).collect();
+    fn map_in_order(
+        host: &crate::host::Host,
+        buffer: &ID3D12Resource,
+        runs: &[Run],
+        order: &[usize],
+    ) {
+        let tiles: Vec<(&ID3D12Heap, u32)> = runs
+            .iter()
+            .flat_map(|r| (0..r.tiles).map(move |k| (&r.heap, r.first + k)))
+            .collect();
         for (i, &from) in order.iter().enumerate() {
             let (heap, in_heap) = tiles[from];
-            let at = D3D12_TILED_RESOURCE_COORDINATE { X: i as u32, Y: 0, Z: 0, Subresource: 0 };
-            let region = D3D12_TILE_REGION_SIZE { NumTiles: 1, ..Default::default() };
+            let at = D3D12_TILED_RESOURCE_COORDINATE {
+                X: i as u32,
+                Y: 0,
+                Z: 0,
+                Subresource: 0,
+            };
+            let region = D3D12_TILE_REGION_SIZE {
+                NumTiles: 1,
+                ..Default::default()
+            };
             // SAFETY: a live reserved buffer and heap; one tile each side.
             unsafe {
                 let _cq = crate::host::compute_queue::to_queue(&host.queue());
-                host.queue().UpdateTileMappings(buffer, 1, Some(&raw const at), Some(&raw const region), heap, 1, Some(&D3D12_TILE_RANGE_FLAG_NONE), Some(&raw const in_heap), Some(&1), D3D12_TILE_MAPPING_FLAG_NONE);
+                host.queue().UpdateTileMappings(
+                    buffer,
+                    1,
+                    Some(&raw const at),
+                    Some(&raw const region),
+                    heap,
+                    1,
+                    Some(&D3D12_TILE_RANGE_FLAG_NONE),
+                    Some(&raw const in_heap),
+                    Some(&1),
+                    D3D12_TILE_MAPPING_FLAG_NONE,
+                );
                 drop(_cq);
             }
         }
@@ -3220,12 +4069,24 @@ void main(uint3 id : SV_DispatchThreadID) {
         const BYTES: u64 = 256 << 20;
         let tiles = (BYTES / TILE) as u32;
         let (root, pso) = pass(device, SUM_CS);
-        let out = host.uav_buffer(2048 * 256 * 4).expect("a buffer for the sums");
+        let out = host
+            .uav_buffer(2048 * 256 * 4)
+            .expect("a buffer for the sums");
         let committed = {
-            let (buffer, data) = host.shared_buffer_own(BYTES).expect("a committed buffer in the PC's memory");
+            let (buffer, data) = host
+                .shared_buffer_own(BYTES)
+                .expect("a committed buffer in the PC's memory");
             // SAFETY: its mapping of BYTES.
             unsafe { std::ptr::write_bytes(data, 1, BYTES as usize) };
-            let speed = read_speed(host, &buffer, BYTES, &root, &pso, &out, "committed in the PC's memory (CUSTOM, write-back, L0)");
+            let speed = read_speed(
+                host,
+                &buffer,
+                BYTES,
+                &root,
+                &pso,
+                &out,
+                "committed in the PC's memory (CUSTOM, write-back, L0)",
+            );
             drop(buffer);
             speed
         };
@@ -3234,7 +4095,10 @@ void main(uint3 id : SV_DispatchThreadID) {
             let runs = take_from(device, tiles, &|| true, false, place).expect("tiles of the pool");
             let got: u32 = runs.iter().map(|r| r.tiles).sum();
             assert_eq!(got, tiles, "{step}: tiles");
-            assert!(runs.iter().all(|r| r.card == (place == Where::CardOnly)), "{step}: where the tiles lie");
+            assert!(
+                runs.iter().all(|r| r.card == (place == Where::CardOnly)),
+                "{step}: where the tiles lie"
+            );
             let mut order: Vec<usize> = (0..tiles as usize).collect();
             if shuffle {
                 let mut rng = 0x9e37_79b9_7f4a_7c15u64;
@@ -3248,13 +4112,34 @@ void main(uint3 id : SV_DispatchThreadID) {
             map_in_order(host, &buffer, &runs, &order);
             let speed = read_speed(host, &buffer, BYTES, &root, &pso, &out, step);
             drop((buffer, paged));
-            give_back(&runs.iter().map(|r| (r.place, r.first, r.tiles)).collect::<Vec<_>>());
+            give_back(
+                &runs
+                    .iter()
+                    .map(|r| (r.place, r.first, r.tiles))
+                    .collect::<Vec<_>>(),
+            );
             speed
         };
-        let pc = reserved(Where::Direct, false, "reserved over tiles in the PC's memory, in order");
-        let shuffled = reserved(Where::Direct, true, "reserved over tiles in the PC's memory, shuffled");
+        let pc = reserved(
+            Where::Direct,
+            false,
+            "reserved over tiles in the PC's memory, in order",
+        );
+        let shuffled = reserved(
+            Where::Direct,
+            true,
+            "reserved over tiles in the PC's memory, shuffled",
+        );
         let card = reserved(Where::CardOnly, false, "reserved over tiles on the card");
-        eprintln!("PC tiles / committed: {:.2} in order, {:.2} shuffled; card tiles / committed: {:.1}", pc / committed, shuffled / committed, card / committed);
-        assert!(pc >= 0.7 * committed, "PC tiles through a reserved buffer read at {pc:.1} GB/s, a committed buffer at {committed:.1}");
+        eprintln!(
+            "PC tiles / committed: {:.2} in order, {:.2} shuffled; card tiles / committed: {:.1}",
+            pc / committed,
+            shuffled / committed,
+            card / committed
+        );
+        assert!(
+            pc >= 0.7 * committed,
+            "PC tiles through a reserved buffer read at {pc:.1} GB/s, a committed buffer at {committed:.1}"
+        );
     }
 }

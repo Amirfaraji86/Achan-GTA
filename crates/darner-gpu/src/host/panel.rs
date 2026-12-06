@@ -13,8 +13,8 @@
 //! of its theme, scaled by the picture's height. The start's notice and the
 //! advisor (F2), at the top in the middle, are drawn the same way.
 
-use std::sync::{Once, OnceLock};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Once, OnceLock};
 use std::time::{Duration, Instant};
 
 use darner_core::i18n::{format as tr_format, text as tr};
@@ -25,7 +25,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CURSOR_SHOWING, CURSORINFO, GetCursorInfo, GetForegroundWindow, GetWindowThreadProcessId,
 };
 
-use super::font::{Canvas, Face, Rgb, border, bpp, layout_scale, s, shadow, text_px, theme, ui_scale};
+use super::font::{
+    Canvas, Face, Rgb, border, bpp, layout_scale, s, shadow, text_px, theme, ui_scale,
+};
 use super::{Host, HostList, transition};
 use crate::cardledger::Kind as CardKind;
 
@@ -41,7 +43,12 @@ const COLUMNS: u32 = 40;
 const GRAPHS: usize = 4;
 const HISTORY: usize = 240;
 /// What each graph shows, written in its corner.
-const GRAPH_NAMES: [&str; GRAPHS] = ["panel.graph.fps", "panel.graph.cpu", "panel.graph.ram", "panel.graph.vram"];
+const GRAPH_NAMES: [&str; GRAPHS] = [
+    "panel.graph.fps",
+    "panel.graph.cpu",
+    "panel.graph.ram",
+    "panel.graph.vram",
+];
 const GRAPH_COLOURS: [Rgb; GRAPHS] = [theme::CYAN, theme::PINK, theme::AMBER, theme::MINT];
 
 /// The VRAM bar's parts under this many bytes are joined into [`OTHER`].
@@ -58,7 +65,9 @@ fn look(kind: CardKind) -> (&'static str, &'static str, Rgb) {
         K::TextureBlockUsed => ("TEX", "panel.vram.texture_block_used", theme::CYAN),
         K::TextureCommitted => ("TXC", "panel.vram.texture_committed", (70, 160, 255)),
         K::TiledTexture => ("TIL", "panel.vram.tiled_texture", (140, 210, 235)),
-        K::TextureBlockSpare | K::TextureBlockSlack => ("TXS", "panel.vram.texture_block_spare", (90, 140, 165)),
+        K::TextureBlockSpare | K::TextureBlockSlack => {
+            ("TXS", "panel.vram.texture_block_spare", (90, 140, 165))
+        }
         K::RenderTarget => ("RT", "panel.vram.render_target", theme::PINK),
         K::DepthTarget => ("DS", "panel.vram.depth_target", (200, 120, 255)),
         K::UavTexture => ("UAV", "panel.vram.uav_texture", (255, 150, 220)),
@@ -110,12 +119,23 @@ enum Unit {
 /// `all` largest first, those under `least` and those named [`OTHER`] joined into one
 /// [`OTHER`] part at the end, called `other`.
 fn largest_first(all: Vec<Piece>, least: u64, other: &'static str) -> Vec<Piece> {
-    let (mut out, small): (Vec<Piece>, Vec<Piece>) = all.into_iter().partition(|p| p.name != OTHER && p.amount >= least);
+    let (mut out, small): (Vec<Piece>, Vec<Piece>) = all
+        .into_iter()
+        .partition(|p| p.name != OTHER && p.amount >= least);
     out.sort_by(|a, b| b.amount.cmp(&a.amount).then(a.name.cmp(b.name)));
     let amount: u64 = small.iter().map(|p| p.amount).sum();
     if amount > 0 {
-        let count = small.iter().any(|p| p.count.is_some()).then(|| small.iter().filter_map(|p| p.count).sum());
-        out.push(Piece { name: OTHER, full: other, amount, count, color: theme::MUTED });
+        let count = small
+            .iter()
+            .any(|p| p.count.is_some())
+            .then(|| small.iter().filter_map(|p| p.count).sum());
+        out.push(Piece {
+            name: OTHER,
+            full: other,
+            amount,
+            count,
+            color: theme::MUTED,
+        });
     }
     out
 }
@@ -132,11 +152,23 @@ fn pieces(kinds: &[(CardKind, u64, u64)], used: u64) -> Vec<Piece> {
                 p.amount += bytes;
                 p.count = p.count.map(|c| c + count);
             }
-            None => all.push(Piece { name, full, amount: bytes, count: Some(count), color }),
+            None => all.push(Piece {
+                name,
+                full,
+                amount: bytes,
+                count: Some(count),
+                color,
+            }),
         }
     }
     let sum: u64 = all.iter().map(|p| p.amount).sum();
-    all.push(Piece { name: DRIVER, full: DRIVER_NAME, amount: used.saturating_sub(sum), count: None, color: DRIVER_COLOUR });
+    all.push(Piece {
+        name: DRIVER,
+        full: DRIVER_NAME,
+        amount: used.saturating_sub(sum),
+        count: None,
+        color: DRIVER_COLOUR,
+    });
     largest_first(all, PIECE_LEAST, OTHER_NAME)
 }
 
@@ -163,11 +195,19 @@ fn spans(pieces: &[Piece], whole: u64, x0: u32, x1: u32) -> Vec<(u32, u32)> {
 /// or its milliseconds.
 fn detail(piece: &Piece, unit: Unit) -> StatRow {
     let value = match (unit, piece.count) {
-        (Unit::Bytes, Some(n)) => format!("{:.2} GB ({n})", piece.amount as f64 / (1u64 << 30) as f64),
+        (Unit::Bytes, Some(n)) => {
+            format!("{:.2} GB ({n})", piece.amount as f64 / (1u64 << 30) as f64)
+        }
         (Unit::Bytes, None) => format!("{:.2} GB", piece.amount as f64 / (1u64 << 30) as f64),
         (Unit::Micros, _) => format!("{:.1} MS", piece.amount as f64 / 1e3),
     };
-    StatRow::Metric { label: tr(piece.full).to_owned(), value, color: piece.color, bold: true, small: true }
+    StatRow::Metric {
+        label: tr(piece.full).to_owned(),
+        value,
+        color: piece.color,
+        bold: true,
+        small: true,
+    }
 }
 
 /// The frame time the time bars hold up to, in microseconds: 30 FPS. The bars run on past
@@ -190,7 +230,12 @@ const STAGES: [(&str, &str, Rgb, &[usize]); 10] = [
     ("SND", "panel.submit.send_lists", (170, 155, 255), &[5]),
     ("LCK", "panel.submit.lock_wait", theme::CORAL, &[11]),
     ("FLW", "panel.submit.flight_wait", (200, 120, 255), &[13]),
-    ("HEP", "panel.submit.heap_records", (255, 230, 100), &[14, 15]),
+    (
+        "HEP",
+        "panel.submit.heap_records",
+        (255, 230, 100),
+        &[14, 15],
+    ),
     ("SNP", "panel.submit.snapshots", (140, 210, 235), &[3]),
 ];
 const AFTER: (&str, &str, Rgb) = ("AFT", "panel.submit.after_sending", (160, 240, 205));
@@ -222,8 +267,20 @@ fn smoothed(smooth: Option<[f64; TIMES]>, new: [f64; TIMES]) -> [f64; TIMES] {
 
 /// The SUBMIT bar's parts from smoothed samples `t`: largest first, the small ones at the end.
 fn time_pieces(t: &[f64; TIMES]) -> Vec<Piece> {
-    let named = STAGES.iter().map(|&(name, full, color, _)| (name, full, color)).chain([AFTER, OUTSIDE]);
-    let all = named.zip(t).map(|((name, full, color), &us)| Piece { name, full, amount: us.round() as u64, count: None, color }).collect();
+    let named = STAGES
+        .iter()
+        .map(|&(name, full, color, _)| (name, full, color))
+        .chain([AFTER, OUTSIDE]);
+    let all = named
+        .zip(t)
+        .map(|((name, full, color), &us)| Piece {
+            name,
+            full,
+            amount: us.round() as u64,
+            count: None,
+            color,
+        })
+        .collect();
     largest_first(all, TIME_LEAST, TIME_OTHER)
 }
 
@@ -263,12 +320,16 @@ fn pressed() -> bool {
 fn watch_f3() {
     static WATCH: Once = Once::new();
     WATCH.call_once(|| {
-        let _ = std::thread::Builder::new().name("panel keys".into()).spawn(|| loop {
-            std::thread::sleep(Duration::from_millis(10));
-            if pressed() {
-                shown().fetch_xor(true, Ordering::Relaxed);
-            }
-        });
+        let _ = std::thread::Builder::new()
+            .name("panel keys".into())
+            .spawn(|| {
+                loop {
+                    std::thread::sleep(Duration::from_millis(10));
+                    if pressed() {
+                        shown().fetch_xor(true, Ordering::Relaxed);
+                    }
+                }
+            });
     });
 }
 
@@ -321,15 +382,30 @@ fn box_size(kind: Kind, pct: u32) -> (u32, u32) {
             let (rows, small, dividers) = STATS_MOST;
             let graphs = m.divider + GRAPHS as u32 * (m.graph + m.graph_gap) - m.graph_gap;
             let bars = m.graph_gap + BARS * (m.graph + m.graph_gap);
-            (m.width, m.top + rows * m.step + small * m.small_step + dividers * m.divider + bars + graphs + m.bottom)
+            (
+                m.width,
+                m.top
+                    + rows * m.step
+                    + small * m.small_step
+                    + dividers * m.divider
+                    + bars
+                    + graphs
+                    + m.bottom,
+            )
         }
         Kind::Notice(columns, lines) => {
             let (_, top, _, step) = notice_measures(pct);
-            (s((columns.max(20) * 9 + 28).min(560), lp), top + lines.max(1) * step + s(6, lp))
+            (
+                s((columns.max(20) * 9 + 28).min(560), lp),
+                top + lines.max(1) * step + s(6, lp),
+            )
         }
         Kind::Advisor => {
             let (_, top, _, step) = advisor_measures(pct);
-            (s(610, lp), top + (ADVICE_LINES + FIRST_START.len()) as u32 * step + s(6, lp))
+            (
+                s(610, lp),
+                top + (ADVICE_LINES + FIRST_START.len()) as u32 * step + s(6, lp),
+            )
         }
     }
 }
@@ -448,12 +524,25 @@ pub(super) fn pc_memory() -> (u64, u64, u64) {
 /// whole PC's idle and busy-or-idle (kernel, which holds idle, and user).
 fn cpu_times() -> (u64, u64, u64) {
     use windows_sys::Win32::Foundation::FILETIME;
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes, GetSystemTimes};
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, GetProcessTimes, GetSystemTimes,
+    };
     let t = |f: FILETIME| (u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime);
-    let z = || FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let z = || FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
     let (mut created, mut exited, mut kernel, mut user) = (z(), z(), z(), z());
     // SAFETY: our own process; room for the answers.
-    unsafe { GetProcessTimes(GetCurrentProcess(), &mut created, &mut exited, &mut kernel, &mut user) };
+    unsafe {
+        GetProcessTimes(
+            GetCurrentProcess(),
+            &mut created,
+            &mut exited,
+            &mut kernel,
+            &mut user,
+        )
+    };
     let (mut idle, mut sys_kernel, mut sys_user) = (z(), z(), z());
     // SAFETY: room for the answers.
     unsafe { GetSystemTimes(&mut idle, &mut sys_kernel, &mut sys_user) };
@@ -462,11 +551,23 @@ fn cpu_times() -> (u64, u64, u64) {
 
 /// The game's and the PC's CPU use in percent between two [`cpu_times`]
 /// `seconds` apart on `cores` logical processors.
-fn cpu_percent(before: (u64, u64, u64), now: (u64, u64, u64), seconds: f64, cores: f64) -> (f64, f64) {
+fn cpu_percent(
+    before: (u64, u64, u64),
+    now: (u64, u64, u64),
+    seconds: f64,
+    cores: f64,
+) -> (f64, f64) {
     let ours = now.0.saturating_sub(before.0) as f64 / 1e7;
     let game = 100.0 * ours / (seconds * cores).max(1e-9);
-    let (idle, all) = (now.1.saturating_sub(before.1) as f64, now.2.saturating_sub(before.2) as f64);
-    let pc = if all > 0.0 { 100.0 * (all - idle) / all } else { 0.0 };
+    let (idle, all) = (
+        now.1.saturating_sub(before.1) as f64,
+        now.2.saturating_sub(before.2) as f64,
+    );
+    let pc = if all > 0.0 {
+        100.0 * (all - idle) / all
+    } else {
+        0.0
+    };
     (game.clamp(0.0, 100.0), pc.clamp(0.0, 100.0))
 }
 
@@ -485,7 +586,13 @@ struct Pc {
 enum StatRow {
     /// A name on the left and its number on the right, in `color`; `small`: in the smaller
     /// text of what matters less.
-    Metric { label: String, value: String, color: Rgb, bold: bool, small: bool },
+    Metric {
+        label: String,
+        value: String,
+        color: Rgb,
+        bold: bool,
+        small: bool,
+    },
     /// A whole line of small text (the PC's parts).
     Line(String),
     /// A line between two parts.
@@ -493,11 +600,25 @@ enum StatRow {
     /// A bar under the graphs, named in its corner: its parts left to right across `whole`,
     /// where a line marks `mark` (the budget, the time a frame may take), whether what lies
     /// past the mark is too much (on a red ground), and the part the mouse is on.
-    Bar { name: &'static str, unit: Unit, pieces: Vec<Piece>, whole: u64, mark: u64, over: bool, hover: Option<usize> },
+    Bar {
+        name: &'static str,
+        unit: Unit,
+        pieces: Vec<Piece>,
+        whole: u64,
+        mark: u64,
+        over: bool,
+        hover: Option<usize>,
+    },
 }
 
 fn metric(label: &str, value: String, color: Rgb) -> StatRow {
-    StatRow::Metric { label: tr(label).to_owned(), value, color, bold: false, small: false }
+    StatRow::Metric {
+        label: tr(label).to_owned(),
+        value,
+        color,
+        bold: false,
+        small: false,
+    }
 }
 
 /// The frame generation row: the applied mode and, when the backend reports it, the frames
@@ -505,23 +626,50 @@ fn metric(label: &str, value: String, color: Rgb) -> StatRow {
 fn generated(fps: f64, reading: crate::streamline::FramegenReading) -> StatRow {
     use crate::streamline::FramegenReading;
     let (label, value, color) = match reading {
-        FramegenReading::Off => (tr("panel.metric.frame_generation").to_owned(), tr("panel.frame_generation.off").to_owned(), theme::MUTED),
-        FramegenReading::Dlss(None) => (tr("panel.metric.frame_generation").to_owned(), tr("panel.frame_generation.waiting_for_present").to_owned(), theme::AMBER),
+        FramegenReading::Off => (
+            tr("panel.metric.frame_generation").to_owned(),
+            tr("panel.frame_generation.off").to_owned(),
+            theme::MUTED,
+        ),
+        FramegenReading::Dlss(None) => (
+            tr("panel.metric.frame_generation").to_owned(),
+            tr("panel.frame_generation.waiting_for_present").to_owned(),
+            theme::AMBER,
+        ),
         FramegenReading::Dlss(Some(per)) => (
             tr_format("panel.frame_generation.multiplier", &[&per]),
-            tr_format("panel.frame_generation.shown_fps", &[&format_args!("{:.1}", fps * f64::from(per))]),
+            tr_format(
+                "panel.frame_generation.shown_fps",
+                &[&format_args!("{:.1}", fps * f64::from(per))],
+            ),
             theme::MINT,
         ),
         FramegenReading::Fsr(version) => {
             let label = match version {
-                Some(version) => tr_format("panel.metric.fsr_frame_generation_version", &[&version]),
+                Some(version) => {
+                    tr_format("panel.metric.fsr_frame_generation_version", &[&version])
+                }
                 None => tr("panel.metric.fsr_frame_generation").to_owned(),
             };
-            (label, tr("panel.frame_generation.fsr_target").to_owned(), theme::MINT)
+            (
+                label,
+                tr("panel.frame_generation.fsr_target").to_owned(),
+                theme::MINT,
+            )
         }
-        FramegenReading::FsrOffHdr => (tr("panel.metric.fsr_frame_generation").to_owned(), tr("panel.frame_generation.off_hdr").to_owned(), theme::AMBER),
+        FramegenReading::FsrOffHdr => (
+            tr("panel.metric.fsr_frame_generation").to_owned(),
+            tr("panel.frame_generation.off_hdr").to_owned(),
+            theme::AMBER,
+        ),
     };
-    StatRow::Metric { label, value, color, bold: true, small: false }
+    StatRow::Metric {
+        label,
+        value,
+        color,
+        bold: true,
+        small: false,
+    }
 }
 
 /// The NVIDIA Reflex row: off, or on/boost (with the latest PCL sim-to-GPU latency when available).
@@ -541,7 +689,10 @@ fn reflex_row(reading: crate::streamline::ReflexReading) -> StatRow {
                 ReflexMode::On | ReflexMode::Off => tr("panel.reflex.on"),
             };
             let value = match latency_us {
-                Some(us) => tr_format("panel.reflex.latency", &[&mode_text, &format_args!("{:.1}", us as f64 / 1e3)]),
+                Some(us) => tr_format(
+                    "panel.reflex.latency",
+                    &[&mode_text, &format_args!("{:.1}", us as f64 / 1e3)],
+                ),
                 None => mode_text.to_owned(),
             };
             StatRow::Metric {
@@ -574,14 +725,21 @@ fn dlss_mode(mode: &str) -> &str {
 fn upscaler(dlss: Option<(&str, Option<char>)>) -> StatRow {
     match dlss {
         Some((mode, Some(preset))) => {
-            let value = tr_format("panel.dlss.model", &[&dlss_mode(mode), &preset.to_uppercase()]);
+            let value = tr_format(
+                "panel.dlss.model",
+                &[&dlss_mode(mode), &preset.to_uppercase()],
+            );
             metric("panel.metric.dlss", value, theme::CYAN)
         }
         Some((mode, None)) => {
             let value = dlss_mode(mode).to_owned();
             metric("panel.metric.dlss", value, theme::CYAN)
         }
-        None => metric("panel.metric.dlss", tr("panel.dlss.title_upscales").to_owned(), theme::MUTED),
+        None => metric(
+            "panel.metric.dlss",
+            tr("panel.dlss.title_upscales").to_owned(),
+            theme::MUTED,
+        ),
     }
 }
 
@@ -591,7 +749,11 @@ fn upscaler(dlss: Option<(&str, Option<char>)>) -> StatRow {
 fn fsr_upscaler(version: &str, mode: Option<crate::streamline::Mode>, upscaling: bool) -> StatRow {
     use crate::streamline::Mode;
     if !upscaling {
-        return metric("panel.metric.fsr", format!("{version}  {}", tr("panel.fsr.idle")), theme::MUTED);
+        return metric(
+            "panel.metric.fsr",
+            format!("{version}  {}", tr("panel.fsr.idle")),
+            theme::MUTED,
+        );
     }
     let scale = mode.map(|mode| match mode {
         Mode::Dlaa => tr("panel.fsr.mode.native"),
@@ -649,17 +811,48 @@ fn rows(n: &Numbers, parts: Parts) -> Vec<StatRow> {
     let (ms, c, pc) = (n.ms, &n.c, n.pc);
     let idle = (c[1] / 1e3).min(ms);
     let fps = 1e3 / ms.max(0.001);
-    let small = |label: &str, value: String| StatRow::Metric { label: tr(label).to_owned(), value, color: theme::MUTED, bold: false, small: true };
+    let small = |label: &str, value: String| StatRow::Metric {
+        label: tr(label).to_owned(),
+        value,
+        color: theme::MUTED,
+        bold: false,
+        small: true,
+    };
     let mut groups: Vec<Vec<StatRow>> = Vec::new();
     if parts.fps {
         groups.push(vec![
-            StatRow::Metric { label: tr("panel.metric.fps").to_owned(), value: format!("{fps:.1}"), color: theme::CYAN, bold: true, small: false },
-            metric("panel.metric.frame_time", format!("{ms:.1} MS"), theme::TEXT),
-            metric("panel.metric.longest_frame", format!("{:.0} MS", n.worst), theme::MUTED),
+            StatRow::Metric {
+                label: tr("panel.metric.fps").to_owned(),
+                value: format!("{fps:.1}"),
+                color: theme::CYAN,
+                bold: true,
+                small: false,
+            },
+            metric(
+                "panel.metric.frame_time",
+                format!("{ms:.1} MS"),
+                theme::TEXT,
+            ),
+            metric(
+                "panel.metric.longest_frame",
+                format!("{:.0} MS", n.worst),
+                theme::MUTED,
+            ),
         ]);
     }
     if parts.game {
-        groups.push(vec![metric("panel.metric.console", tr(n.console).to_owned(), theme::TEXT), metric("panel.metric.build", n.build.to_uppercase().chars().take(28).collect(), theme::MUTED)]);
+        groups.push(vec![
+            metric(
+                "panel.metric.console",
+                tr(n.console).to_owned(),
+                theme::TEXT,
+            ),
+            metric(
+                "panel.metric.build",
+                n.build.to_uppercase().chars().take(28).collect(),
+                theme::MUTED,
+            ),
+        ]);
     }
     if parts.picture {
         let mut group = Vec::new();
@@ -675,54 +868,130 @@ fn rows(n: &Numbers, parts: Parts) -> Vec<StatRow> {
         group.push(n.framegen.clone());
         group.push(n.reflex.clone());
         let (rays, on) = n.rays;
-        group.push(StatRow::Metric { label: tr("panel.metric.ray_tracing").to_owned(), value: tr(rays).to_owned(), color: if on { theme::PINK } else { theme::MUTED }, bold: on, small: false });
+        group.push(StatRow::Metric {
+            label: tr("panel.metric.ray_tracing").to_owned(),
+            value: tr(rays).to_owned(),
+            color: if on { theme::PINK } else { theme::MUTED },
+            bold: on,
+            small: false,
+        });
         groups.push(group);
     }
     if parts.gpu {
         // Draws skipped show in the warning colour.
-        let dropped = if c[8] >= 1.0 { theme::CORAL } else { theme::MINT };
+        let dropped = if c[8] >= 1.0 {
+            theme::CORAL
+        } else {
+            theme::MINT
+        };
         groups.push(vec![
-            metric("panel.metric.gpu_busy", format!("{:.1} MS", ms - idle), theme::TEXT),
-            metric("panel.metric.gpu_wait", format!("{:.1} MS", c[3] / 1e3), theme::TEXT),
+            metric(
+                "panel.metric.gpu_busy",
+                format!("{:.1} MS", ms - idle),
+                theme::TEXT,
+            ),
+            metric(
+                "panel.metric.gpu_wait",
+                format!("{:.1} MS", c[3] / 1e3),
+                theme::TEXT,
+            ),
             metric("panel.metric.draws", format!("{:.0}", c[10]), theme::TEXT),
             metric("panel.metric.dropped", format!("{:.0}", c[8]), dropped),
         ]);
     }
     if parts.memory {
         // Video memory near its budget shows in the warning colour.
-        let vram = if n.budget > 0 && n.used as f64 > n.budget as f64 * 0.85 { theme::CORAL } else { theme::TEXT };
-        let label = if n.budget < n.windows_budget { "panel.metric.vram_limit" } else { "panel.metric.vram" };
+        let vram = if n.budget > 0 && n.used as f64 > n.budget as f64 * 0.85 {
+            theme::CORAL
+        } else {
+            theme::TEXT
+        };
+        let label = if n.budget < n.windows_budget {
+            "panel.metric.vram_limit"
+        } else {
+            "panel.metric.vram"
+        };
         groups.push(vec![
-            metric("panel.metric.game_ram", format!("{:.1} GB", gb(n.private)), theme::TEXT),
-            metric(label, format!("{:.1}/{:.1} GB", gb(n.used), gb(n.budget)), vram),
-            metric("panel.metric.shared_vram", format!("{:.1} GB", gb(n.shared)), theme::MUTED),
+            metric(
+                "panel.metric.game_ram",
+                format!("{:.1} GB", gb(n.private)),
+                theme::TEXT,
+            ),
+            metric(
+                label,
+                format!("{:.1}/{:.1} GB", gb(n.used), gb(n.budget)),
+                vram,
+            ),
+            metric(
+                "panel.metric.shared_vram",
+                format!("{:.1} GB", gb(n.shared)),
+                theme::MUTED,
+            ),
         ]);
     }
     if parts.cpu {
         // Little free memory shows in the note's colour.
-        let free = if pc.free < (3u64 << 30) { theme::AMBER } else { theme::TEXT };
+        let free = if pc.free < (3u64 << 30) {
+            theme::AMBER
+        } else {
+            theme::TEXT
+        };
         groups.push(vec![
-            metric("panel.metric.game_cpu", format!("{:.0}%", pc.cpu_game), theme::TEXT),
-            metric("panel.metric.system_cpu", format!("{:.0}%", pc.cpu_pc), theme::TEXT),
-            metric("panel.metric.free_ram", format!("{:.1}/{:.0} GB", gb(pc.free), gb(pc.total)), free),
-            small("panel.metric.commit_left", format!("{:.1} GB", gb(pc.commit_left))),
+            metric(
+                "panel.metric.game_cpu",
+                format!("{:.0}%", pc.cpu_game),
+                theme::TEXT,
+            ),
+            metric(
+                "panel.metric.system_cpu",
+                format!("{:.0}%", pc.cpu_pc),
+                theme::TEXT,
+            ),
+            metric(
+                "panel.metric.free_ram",
+                format!("{:.1}/{:.0} GB", gb(pc.free), gb(pc.total)),
+                free,
+            ),
+            small(
+                "panel.metric.commit_left",
+                format!("{:.1} GB", gb(pc.commit_left)),
+            ),
             // Shaders the processor is still making: while there are any, stutter and
             // missing objects are the compiling, not the settings.
             {
                 let making = crate::pipeline::making();
                 if making > 0 {
-                    metric("panel.metric.shaders", tr_format("panel.shaders.compiling", &[&making]), theme::AMBER)
+                    metric(
+                        "panel.metric.shaders",
+                        tr_format("panel.shaders.compiling", &[&making]),
+                        theme::AMBER,
+                    )
                 } else {
-                    metric("panel.metric.shaders", tr("panel.shaders.ready").to_owned(), theme::MUTED)
+                    metric(
+                        "panel.metric.shaders",
+                        tr("panel.shaders.ready").to_owned(),
+                        theme::MUTED,
+                    )
                 }
             },
         ]);
     }
     if parts.specs && !n.specs.is_empty() {
-        groups.push(n.specs.iter().map(|line| StatRow::Line(line.chars().take(COLUMNS as usize).collect())).collect());
+        groups.push(
+            n.specs
+                .iter()
+                .map(|line| StatRow::Line(line.chars().take(COLUMNS as usize).collect()))
+                .collect(),
+        );
     }
     if parts.cost {
-        groups.push(vec![small("panel.metric.panel_cost", tr_format("panel.cost.microseconds_per_frame", &[&format_args!("{:.0}", n.cost)]))]);
+        groups.push(vec![small(
+            "panel.metric.panel_cost",
+            tr_format(
+                "panel.cost.microseconds_per_frame",
+                &[&format_args!("{:.0}", n.cost)],
+            ),
+        )]);
     }
     let mut out = Vec::new();
     for group in groups {
@@ -742,21 +1011,52 @@ fn below(n: &Numbers, parts: Parts) -> Vec<StatRow> {
         return out;
     }
     if !n.submit.is_empty() {
-        out.push(StatRow::Bar { name: tr("panel.bar.submit"), unit: Unit::Micros, pieces: n.submit.clone(), whole: TARGET_US * 3 / 2, mark: TARGET_US, over: true, hover: None });
+        out.push(StatRow::Bar {
+            name: tr("panel.bar.submit"),
+            unit: Unit::Micros,
+            pieces: n.submit.clone(),
+            whole: TARGET_US * 3 / 2,
+            mark: TARGET_US,
+            over: true,
+            hover: None,
+        });
     }
     if let Some(kinds) = &n.card {
         let pieces = pieces(kinds, n.used);
-        let whole = pieces.iter().map(|p| p.amount).sum::<u64>().max(n.budget).max(n.used);
-        out.push(StatRow::Bar { name: tr("panel.bar.vram"), unit: Unit::Bytes, pieces, whole, mark: n.budget, over: false, hover: None });
+        let whole = pieces
+            .iter()
+            .map(|p| p.amount)
+            .sum::<u64>()
+            .max(n.budget)
+            .max(n.used);
+        out.push(StatRow::Bar {
+            name: tr("panel.bar.vram"),
+            unit: Unit::Bytes,
+            pieces,
+            whole,
+            mark: n.budget,
+            over: false,
+            hover: None,
+        });
     }
     out
 }
 
 /// The numbers now. `c`: [`Counters`] per frame, `output` the picture's size.
 #[allow(clippy::too_many_arguments)]
-fn numbers(c: [f64; COUNTERS], ms: f64, worst: f64, cost: f64, pc: Pc, output: (u32, u32), host: &Host, parts: Parts) -> Numbers {
+fn numbers(
+    c: [f64; COUNTERS],
+    ms: f64,
+    worst: f64,
+    cost: f64,
+    pc: Pc,
+    output: (u32, u32),
+    host: &Host,
+    parts: Parts,
+) -> Numbers {
     let (_, private) = process_memory();
-    let ([budget, used, _, shared], windows_budget) = host.video_memory_with_windows_budget().unwrap_or_default();
+    let ([budget, used, _, shared], windows_budget) =
+        host.video_memory_with_windows_budget().unwrap_or_default();
     let console = match crate::console::current() {
         crate::console::Console::SeriesS => "panel.console.series_s",
         crate::console::Console::SeriesX => "panel.console.series_x",
@@ -794,9 +1094,15 @@ fn numbers(c: [f64; COUNTERS], ms: f64, worst: f64, cost: f64, pc: Pc, output: (
         },
         framegen: generated(1e3 / ms.max(0.001), crate::streamline::framegen_reading()),
         reflex: reflex_row(crate::streamline::reflex_reading()),
-        hdr: crate::host::hdr_display_info().filter(|_| super::hdr_active()).map(|[_, max, _]| max.round() as u32),
+        hdr: crate::host::hdr_display_info()
+            .filter(|_| super::hdr_active())
+            .map(|[_, max, _]| max.round() as u32),
         rays,
-        specs: if parts.specs { super::specs::lines(host, COLUMNS as usize) } else { Vec::new() },
+        specs: if parts.specs {
+            super::specs::lines(host, COLUMNS as usize)
+        } else {
+            Vec::new()
+        },
     }
 }
 
@@ -890,7 +1196,12 @@ fn stats_places(rows: &[StatRow], graphs: bool, below: &[StatRow], pct: u32) -> 
         below_tops.push(y);
         y += row_step(&m, row);
     }
-    StatsPlaces { rows: tops, graphs: graph_tops, below: below_tops, height: y + m.bottom }
+    StatsPlaces {
+        rows: tops,
+        graphs: graph_tops,
+        below: below_tops,
+        height: y + m.bottom,
+    }
 }
 
 /// Draws `row` at `y` in a stats box `w` wide at `pct` percent.
@@ -900,12 +1211,21 @@ fn draw_row(c: &mut Canvas, row: &StatRow, y: u32, w: u32, pct: u32) {
     let shade = shadow(pct);
     let (left, right) = (m.pad as i32, (w - m.pad) as i32);
     match row {
-        StatRow::Metric { label, value, color, bold, small } => {
+        StatRow::Metric {
+            label,
+            value,
+            color,
+            bold,
+            small,
+        } => {
             let px = if *small { m.small_face } else { m.face };
             let name = if *small { theme::MUTED } else { theme::LABEL };
             c.text(left, y as i32, label, Face::mono(px, false), name, shade);
             // (A number too long for its row, as a long build name, is cut, not drawn over the name.)
-            let room = right - left - c.text_width(label, Face::mono(px, false)) - c.text_width(" ", Face::mono(px, false));
+            let room = right
+                - left
+                - c.text_width(label, Face::mono(px, false))
+                - c.text_width(" ", Face::mono(px, false));
             let value = c.fitted(value, Face::mono(px, *bold), room);
             c.text_right(right, y as i32, value, Face::mono(px, *bold), *color, shade);
         }
@@ -914,8 +1234,22 @@ fn draw_row(c: &mut Canvas, row: &StatRow, y: u32, w: u32, pct: u32) {
             let text = c.fitted(text, face, right - left);
             c.text(left, y as i32, text, face, theme::MUTED, shade);
         }
-        StatRow::Divider => c.fill_rect(m.pad, y + m.divider_at, w - m.pad, y + m.divider_at + line, theme::DIVIDER),
-        StatRow::Bar { name, pieces, whole, mark, over, hover, .. } => {
+        StatRow::Divider => c.fill_rect(
+            m.pad,
+            y + m.divider_at,
+            w - m.pad,
+            y + m.divider_at + line,
+            theme::DIVIDER,
+        ),
+        StatRow::Bar {
+            name,
+            pieces,
+            whole,
+            mark,
+            over,
+            hover,
+            ..
+        } => {
             let (x0, x1) = (m.pad, w - m.pad);
             let whole = (*whole).max(1);
             let at_mark = x0 + (mark.min(&whole) * u64::from(x1 - x0) / whole) as u32;
@@ -924,7 +1258,9 @@ fn draw_row(c: &mut Canvas, row: &StatRow, y: u32, w: u32, pct: u32) {
                 c.fill_rect(at_mark, y, x1, y + m.graph, OVER_BG);
             }
             let face = Face::mono(text_px(9, pct), true);
-            for (i, (piece, &(at, end))) in pieces.iter().zip(&spans(pieces, whole, x0, x1)).enumerate() {
+            for (i, (piece, &(at, end))) in
+                pieces.iter().zip(&spans(pieces, whole, x0, x1)).enumerate()
+            {
                 // A line of the background between two parts.
                 let right = if end - at > 2 { end - line.max(1) } else { end };
                 c.fill_rect(at, y, right, y + m.graph, piece.color);
@@ -936,21 +1272,45 @@ fn draw_row(c: &mut Canvas, row: &StatRow, y: u32, w: u32, pct: u32) {
                 }
             }
             if *mark > 0 && (*over || *mark < whole) {
-                c.fill_rect(at_mark, y, (at_mark + line).min(x1), y + m.graph, theme::TEXT);
+                c.fill_rect(
+                    at_mark,
+                    y,
+                    (at_mark + line).min(x1),
+                    y + m.graph,
+                    theme::TEXT,
+                );
             }
             // Its name in the right corner, on a patch of the bar's background; in the warning
             // colour when the bar is too short for its parts.
             let cut = pieces.iter().map(|p| p.amount).sum::<u64>() > whole;
             let patch = c.text_width(name, face).max(0) as u32 + 2 * line + 2;
-            c.fill_rect(x1.saturating_sub(patch).max(x0), y, x1, y + (face.px + 2 * line).min(m.graph), theme::GRAPH_BG);
-            c.text_right(x1 as i32 - 2, y as i32, name, face, if cut { theme::CORAL } else { theme::TEXT }, 0);
+            c.fill_rect(
+                x1.saturating_sub(patch).max(x0),
+                y,
+                x1,
+                y + (face.px + 2 * line).min(m.graph),
+                theme::GRAPH_BG,
+            );
+            c.text_right(
+                x1 as i32 - 2,
+                y as i32,
+                name,
+                face,
+                if cut { theme::CORAL } else { theme::TEXT },
+                0,
+            );
         }
     }
 }
 
 /// The stats panel's picture and how much of its height is drawn. `graphs`: the samples of
 /// each graph, 0 to 1 of its scale, or none for a panel without graphs.
-fn render_stats(rows: &[StatRow], graphs: Option<&[Vec<f32>]>, below: &[StatRow], pct: u32) -> Option<(Canvas, u32)> {
+fn render_stats(
+    rows: &[StatRow],
+    graphs: Option<&[Vec<f32>]>,
+    below: &[StatRow],
+    pct: u32,
+) -> Option<(Canvas, u32)> {
     let (w, most) = box_size(Kind::Stats, pct);
     let mut c = Canvas::new(w, most)?;
     let m = stats_measures(pct);
@@ -965,7 +1325,10 @@ fn render_stats(rows: &[StatRow], graphs: Option<&[Vec<f32>]>, below: &[StatRow]
     for (row, &y) in rows.iter().zip(&places.rows) {
         draw_row(&mut c, row, y, w, pct);
     }
-    if let (Some(&first), false) = (places.graphs.first().or(places.below.first()), rows.is_empty()) {
+    if let (Some(&first), false) = (
+        places.graphs.first().or(places.below.first()),
+        rows.is_empty(),
+    ) {
         let at = first - m.divider + m.divider_at;
         c.fill_rect(m.pad, at, w - m.pad, at + line, theme::DIVIDER);
     }
@@ -978,16 +1341,34 @@ fn render_stats(rows: &[StatRow], graphs: Option<&[Vec<f32>]>, below: &[StatRow]
             for dx in 0..across {
                 // The newest on the right; the whole history across the graph, whatever its width.
                 let back = ((across - 1 - dx) as usize * HISTORY) / across as usize;
-                let Some(&value) = samples.len().checked_sub(1 + back).and_then(|k| samples.get(k)) else { continue };
+                let Some(&value) = samples
+                    .len()
+                    .checked_sub(1 + back)
+                    .and_then(|k| samples.get(k))
+                else {
+                    continue;
+                };
                 let high = (value.clamp(0.0, 1.0) * m.graph as f32).round() as u32;
-                c.fill_rect(x0 + dx, top + m.graph - high, x0 + dx + 1, top + m.graph, GRAPH_COLOURS[i]);
+                c.fill_rect(
+                    x0 + dx,
+                    top + m.graph - high,
+                    x0 + dx + 1,
+                    top + m.graph,
+                    GRAPH_COLOURS[i],
+                );
             }
             // Its name in its corner, on a patch of the graph's background: the bars under it
             // are bright.
             let face = Face::mono(text_px(9, pct), true);
             let label = tr(GRAPH_NAMES[i]);
             let patch = c.text_width(label, face).max(0) as u32 + 2 * line + 2;
-            c.fill_rect(x0, top, (x0 + patch).min(x1), top + (face.px + 2 * line).min(m.graph), theme::GRAPH_BG);
+            c.fill_rect(
+                x0,
+                top,
+                (x0 + patch).min(x1),
+                top + (face.px + 2 * line).min(m.graph),
+                theme::GRAPH_BG,
+            );
             c.text(x0 as i32 + 2, top as i32, label, face, theme::TEXT, 0);
         }
     }
@@ -1000,25 +1381,39 @@ fn render_stats(rows: &[StatRow], graphs: Option<&[Vec<f32>]>, below: &[StatRow]
 /// The bar under the graphs and its part under `mouse`, given in the box's own pixels: which
 /// bar of `below`, counting bars only, and which part. `rows`, `graphs` and `below` as the box
 /// is laid out at `pct` percent.
-fn bar_hover(rows: &[StatRow], graphs: bool, below: &[StatRow], pct: u32, mouse: (u32, u32)) -> Option<(usize, usize)> {
+fn bar_hover(
+    rows: &[StatRow],
+    graphs: bool,
+    below: &[StatRow],
+    pct: u32,
+    mouse: (u32, u32),
+) -> Option<(usize, usize)> {
     let m = stats_measures(pct);
     let places = stats_places(rows, graphs, below, pct);
-    let bars = below.iter().zip(&places.below).filter_map(|(row, &top)| match row {
-        StatRow::Bar { pieces, whole, .. } => Some((pieces, *whole, top)),
-        _ => None,
-    });
+    let bars = below
+        .iter()
+        .zip(&places.below)
+        .filter_map(|(row, &top)| match row {
+            StatRow::Bar { pieces, whole, .. } => Some((pieces, *whole, top)),
+            _ => None,
+        });
     bars.enumerate().find_map(|(i, (pieces, whole, top))| {
         if !(top..top + m.graph).contains(&mouse.1) {
             return None;
         }
-        let part = spans(pieces, whole, m.pad, m.width - m.pad).iter().position(|&(at, end)| (at..end).contains(&mouse.0))?;
+        let part = spans(pieces, whole, m.pad, m.width - m.pad)
+            .iter()
+            .position(|&(at, end)| (at..end).contains(&mouse.0))?;
         Some((i, part))
     })
 }
 
 /// Whether the mouse pointer is shown: not while the game holds it to look around.
 fn cursor_shown() -> bool {
-    let mut info = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
+    let mut info = CURSORINFO {
+        cbSize: size_of::<CURSORINFO>() as u32,
+        ..Default::default()
+    };
     // SAFETY: a sized structure to fill.
     unsafe { GetCursorInfo(&mut info) != 0 && info.flags & CURSOR_SHOWING != 0 }
 }
@@ -1031,7 +1426,13 @@ fn hovered(below: &[StatRow], hover: Option<(usize, usize)>) -> Vec<StatRow> {
     for row in below {
         let mut row = row.clone();
         let mut told = None;
-        if let StatRow::Bar { pieces, unit, hover: mark, .. } = &mut row {
+        if let StatRow::Bar {
+            pieces,
+            unit,
+            hover: mark,
+            ..
+        } = &mut row
+        {
             if let Some((bar, part)) = hover
                 && bar == bars
                 && let Some(piece) = pieces.get(part)
@@ -1081,7 +1482,14 @@ fn render_notice(lines: &[String], kind: Kind, pct: u32) -> Option<Canvas> {
         let face = Face::mono(px, i == 0);
         let text = c.fitted(&text, face, (w - 2 * left) as i32);
         let color = if i == 0 { theme::CYAN } else { theme::TEXT };
-        c.text(left as i32, (top + i as u32 * step) as i32, text, face, color, shadow(pct));
+        c.text(
+            left as i32,
+            (top + i as u32 * step) as i32,
+            text,
+            face,
+            color,
+            shadow(pct),
+        );
     }
     Some(c)
 }
@@ -1090,7 +1498,9 @@ fn render_notice(lines: &[String], kind: Kind, pct: u32) -> Option<Canvas> {
 fn advice_look(index: usize, line: &str) -> (Rgb, bool) {
     if index == 0 {
         (theme::CYAN, true)
-    } else if line.starts_with(tr("advisor.label.limit")) || line.starts_with(tr("advisor.label.also")) {
+    } else if line.starts_with(tr("advisor.label.limit"))
+        || line.starts_with(tr("advisor.label.also"))
+    {
         (theme::CORAL, true)
     } else if line.trim_start().starts_with(tr("advisor.label.try")) {
         (theme::MINT, false)
@@ -1120,7 +1530,14 @@ fn render_advisor(lines: &[String], pct: u32) -> Option<(Canvas, u32)> {
         let (color, bold) = advice_look(i, line);
         let face = Face::mono(px, bold);
         let line = c.fitted(line, face, (w - 2 * left) as i32);
-        c.text(left as i32, (top + i as u32 * step) as i32, line, face, color, shadow(pct));
+        c.text(
+            left as i32,
+            (top + i as u32 * step) as i32,
+            line,
+            face,
+            color,
+            shadow(pct),
+        );
     }
     Some((c, height))
 }
@@ -1152,12 +1569,20 @@ impl Buffers {
         Self::new_for(host, kind, format, pct, false)
     }
 
-    fn new_for(host: &Host, kind: Kind, format: DXGI_FORMAT, pct: u32, blend: bool) -> Option<Buffers> {
+    fn new_for(
+        host: &Host,
+        kind: Kind,
+        format: DXGI_FORMAT,
+        pct: u32,
+        blend: bool,
+    ) -> Option<Buffers> {
         let (width, height) = box_size(kind, pct);
         let bytes_each = if blend { 4 } else { bpp(format)? };
         let pitch = (width * bytes_each).next_multiple_of(256);
         let bytes = u64::from(pitch) * u64::from(height);
-        let uploads = (0..UPLOADS).map(|_| host.upload_buffer(bytes)).collect::<Option<Vec<_>>>()?;
+        let uploads = (0..UPLOADS)
+            .map(|_| host.upload_buffer(bytes))
+            .collect::<Option<Vec<_>>>()?;
         let heap = D3D12_HEAP_PROPERTIES {
             Type: D3D12_HEAP_TYPE_DEFAULT,
             ..Default::default()
@@ -1168,7 +1593,10 @@ impl Buffers {
             Height: 1,
             DepthOrArraySize: 1,
             MipLevels: 1,
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
             Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
             ..Default::default()
         };
@@ -1176,12 +1604,31 @@ impl Buffers {
         // SAFETY: plain creation of a buffer.
         unsafe {
             host.device
-                .CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, None, &mut card)
+                .CreateCommittedResource(
+                    &heap,
+                    D3D12_HEAP_FLAG_NONE,
+                    &desc,
+                    D3D12_RESOURCE_STATE_COMMON,
+                    None,
+                    &mut card,
+                )
                 .ok()?;
         }
         let card = card?;
         crate::cardledger::made(&host.device, &card, crate::cardledger::Kind::OtherLocal);
-        Some(Buffers { blend, format, pct, width, height, drawn: height, pitch, uploads, card, turn: 0, fresh: false })
+        Some(Buffers {
+            blend,
+            format,
+            pct,
+            width,
+            height,
+            drawn: height,
+            pitch,
+            uploads,
+            card,
+            turn: 0,
+            fresh: false,
+        })
     }
 
     /// Writes the picture `canvas`, of the buffers' size, of which the first `drawn` rows are
@@ -1190,18 +1637,34 @@ impl Buffers {
         if (canvas.width, canvas.height) != (self.width, self.height) {
             return;
         }
-        let picture = if self.blend { canvas.pack_see(self.pitch as usize, theme::BG) } else { canvas.pack(self.format, self.pitch as usize) };
+        let picture = if self.blend {
+            canvas.pack_see(self.pitch as usize, theme::BG)
+        } else {
+            canvas.pack(self.format, self.pitch as usize)
+        };
         let Some(picture) = picture else { return };
         self.drawn = drawn.min(self.height);
         self.turn = (self.turn + 1) % UPLOADS;
         // SAFETY: a mapped upload buffer of the picture's size, which the card read a second or more ago.
-        unsafe { std::ptr::copy_nonoverlapping(picture.as_ptr(), self.uploads[self.turn].1, picture.len()) };
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                picture.as_ptr(),
+                self.uploads[self.turn].1,
+                picture.len(),
+            )
+        };
         self.fresh = true;
     }
 
     /// Records the copy of the box onto `back` (of `width` x `height`, in the
     /// state to be copied into), its upper left corner at `at`.
-    fn copy(&mut self, list: &ID3D12GraphicsCommandList, back: &ID3D12Resource, at: (u32, u32), (width, height): (u32, u32)) {
+    fn copy(
+        &mut self,
+        list: &ID3D12GraphicsCommandList,
+        back: &ID3D12Resource,
+        at: (u32, u32),
+        (width, height): (u32, u32),
+    ) {
         let (w, h) = (self.width, self.drawn);
         if at.0 >= width || at.1 >= height {
             return;
@@ -1210,7 +1673,14 @@ impl Buffers {
         unsafe {
             if std::mem::take(&mut self.fresh) {
                 list.CopyResource(&self.card, &self.uploads[self.turn].0);
-                crate::barstat::rb(list, &[transition(&self.card, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
+                crate::barstat::rb(
+                    list,
+                    &[transition(
+                        &self.card,
+                        D3D12_RESOURCE_STATE_COPY_DEST,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    )],
+                );
             }
             let from = D3D12_TEXTURE_COPY_LOCATION {
                 pResource: std::mem::transmute_copy(&self.card),
@@ -1231,9 +1701,18 @@ impl Buffers {
             let to = D3D12_TEXTURE_COPY_LOCATION {
                 pResource: std::mem::transmute_copy(back),
                 Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
-                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                    SubresourceIndex: 0,
+                },
             };
-            let part = D3D12_BOX { left: 0, top: 0, front: 0, right: w.min(width - at.0), bottom: h.min(height - at.1), back: 1 };
+            let part = D3D12_BOX {
+                left: 0,
+                top: 0,
+                front: 0,
+                right: w.min(width - at.0),
+                bottom: h.min(height - at.1),
+                back: 1,
+            };
             list.CopyTextureRegion(&to, at.0, at.1, 0, &from, Some(&part));
         }
     }
@@ -1241,9 +1720,17 @@ impl Buffers {
 
 /// Where a box in a top corner lies (the left one, or the right with `right`): its margin
 /// from the picture's edges, as far as it fits.
-fn corner(pct: u32, (w, h): (u32, u32), (width, height): (u32, u32), (right, bottom): (bool, bool)) -> (u32, u32) {
+fn corner(
+    pct: u32,
+    (w, h): (u32, u32),
+    (width, height): (u32, u32),
+    (right, bottom): (bool, bool),
+) -> (u32, u32) {
     let margin = s(10, layout_scale(pct));
-    (super::menu::hud_x(right, w, width, margin), super::menu::hud_y(bottom, h, height, margin))
+    (
+        super::menu::hud_x(right, w, width, margin),
+        super::menu::hud_y(bottom, h, height, margin),
+    )
 }
 
 /// The panel of a presenter.
@@ -1320,14 +1807,25 @@ impl Panel {
         let (_, private) = process_memory();
         let [budget, used, ..] = host.video_memory().unwrap_or_default();
         let ratio = |a: u64, b: u64| if b == 0 { 0.0 } else { a as f32 / b as f32 };
-        let samples = [(fps / 60.0) as f32, (cpu_game / 100.0) as f32, ratio(private, total), ratio(used, budget)];
+        let samples = [
+            (fps / 60.0) as f32,
+            (cpu_game / 100.0) as f32,
+            ratio(private, total),
+            ratio(used, budget),
+        ];
         for (graph, sample) in self.history.iter_mut().zip(samples) {
             if graph.len() == HISTORY {
                 graph.remove(0);
             }
             graph.push(sample);
         }
-        Pc { cpu_game, cpu_pc, free, total, commit_left }
+        Pc {
+            cpu_game,
+            cpu_pc,
+            free,
+            total,
+            commit_left,
+        }
     }
 
     /// A frame was presented; `line`: the counters go back to 0 right behind
@@ -1395,7 +1893,10 @@ impl Panel {
         if self.failed && self.failed_at == Some((format, pct)) {
             return;
         }
-        if !shown().load(Ordering::Relaxed) || !self.made || (self.rows.is_empty() && !self.graphs && self.below.is_empty()) {
+        if !shown().load(Ordering::Relaxed)
+            || !self.made
+            || (self.rows.is_empty() && !self.graphs && self.below.is_empty())
+        {
             return;
         }
         let began = Instant::now();
@@ -1406,7 +1907,11 @@ impl Panel {
         // See-through (`DARNER_PANEL_SEE`): painted with alpha and blended.
         let solid = super::overlay::solid().filter(|_| super::overlay::takes(format));
         let blend = solid.is_some();
-        if self.buffers.as_ref().is_none_or(|b| (b.format, b.pct, b.blend) != (format, pct, blend)) {
+        if self
+            .buffers
+            .as_ref()
+            .is_none_or(|b| (b.format, b.pct, b.blend) != (format, pct, blend))
+        {
             // (What the card may still read stays: a picture's size changes once or twice in a run.)
             std::mem::forget(self.buffers.take());
             self.buffers = Buffers::new_for(host, Kind::Stats, format, pct, blend);
@@ -1414,8 +1919,13 @@ impl Panel {
             self.failed_at = self.failed.then_some((format, pct));
             self.changed = true;
         }
-        let Some(buffers) = &mut self.buffers else { return };
-        let right = (super::menu::hud_right().load(Ordering::Relaxed), super::menu::hud_bottom().load(Ordering::Relaxed));
+        let Some(buffers) = &mut self.buffers else {
+            return;
+        };
+        let right = (
+            super::menu::hud_right().load(Ordering::Relaxed),
+            super::menu::hud_bottom().load(Ordering::Relaxed),
+        );
         if self.below.iter().any(|r| matches!(r, StatRow::Bar { .. })) {
             let at = corner(pct, (buffers.width, buffers.drawn), (width, height), right);
             let hover = cursor_shown()
@@ -1423,7 +1933,9 @@ impl Panel {
                 .flatten()
                 .and_then(|(x, y)| Some((x.checked_sub(at.0)?, y.checked_sub(at.1)?)))
                 .filter(|&(x, y)| x < buffers.width && y < buffers.drawn)
-                .and_then(|mouse| bar_hover(&self.rows, self.graphs, &self.shown_below, pct, mouse));
+                .and_then(|mouse| {
+                    bar_hover(&self.rows, self.graphs, &self.shown_below, pct, mouse)
+                });
             if hover != self.hover {
                 self.hover = hover;
                 self.shown_below = hovered(&self.below, hover);
@@ -1431,7 +1943,12 @@ impl Panel {
             }
         }
         if std::mem::take(&mut self.changed)
-            && let Some((canvas, drawn)) = render_stats(&self.rows, self.graphs.then_some(&self.history[..]), &self.shown_below, pct)
+            && let Some((canvas, drawn)) = render_stats(
+                &self.rows,
+                self.graphs.then_some(&self.history[..]),
+                &self.shown_below,
+                pct,
+            )
         {
             buffers.write(&canvas, drawn);
         }
@@ -1442,11 +1959,30 @@ impl Panel {
                 // SAFETY: an open list and live buffers.
                 unsafe {
                     if std::mem::take(&mut buffers.fresh) {
-                        list.list.CopyResource(&buffers.card, &buffers.uploads[buffers.turn].0);
-                        crate::barstat::rb(&list.list, &[transition(&buffers.card, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE)]);
+                        list.list
+                            .CopyResource(&buffers.card, &buffers.uploads[buffers.turn].0);
+                        crate::barstat::rb(
+                            &list.list,
+                            &[transition(
+                                &buffers.card,
+                                D3D12_RESOURCE_STATE_COPY_DEST,
+                                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                            )],
+                        );
                     }
                 }
-                if !super::overlay::draw(host, list, back, format, (width, height), &buffers.card, buffers.pitch, at, size, solid) {
+                if !super::overlay::draw(
+                    host,
+                    list,
+                    back,
+                    format,
+                    (width, height),
+                    &buffers.card,
+                    buffers.pitch,
+                    at,
+                    size,
+                    solid,
+                ) {
                     // No pipeline: solid from the next frame on.
                     // SAFETY: plain variable change, read by this thread.
                     unsafe { std::env::remove_var("DARNER_PANEL_SEE") };
@@ -1479,30 +2015,67 @@ pub(super) struct Notice {
 impl Notice {
     pub(super) fn new() -> Notice {
         // The first start of a new darner.exe says first that it restarts by itself (menu.rs).
-        let warmup = super::menu::warmup_seconds().map(super::menu::warmup_notice).unwrap_or_default();
+        let warmup = super::menu::warmup_seconds()
+            .map(super::menu::warmup_notice)
+            .unwrap_or_default();
         // What the start itself has to say comes before both, with an empty line after it.
         let mut start = crate::start_notice::lines();
         if !start.is_empty() {
             start.push(String::new());
         }
-        let lines: Vec<String> =
-            start.into_iter().chain(warmup).chain(crate::streamline::notice()).map(|l| l.to_ascii_uppercase()).collect();
-        let columns = lines.iter().map(|l| l.chars().count() as u32).max().unwrap_or(0).min(NOTICE_COLUMNS);
+        let lines: Vec<String> = start
+            .into_iter()
+            .chain(warmup)
+            .chain(crate::streamline::notice())
+            .map(|l| l.to_ascii_uppercase())
+            .collect();
+        let columns = lines
+            .iter()
+            .map(|l| l.chars().count() as u32)
+            .max()
+            .unwrap_or(0)
+            .min(NOTICE_COLUMNS);
         let kind = Kind::Notice(columns, lines.len() as u32);
-        Notice { done: lines.is_empty(), lines, kind, since: None, buffers: None, written: false }
+        Notice {
+            done: lines.is_empty(),
+            lines,
+            kind,
+            since: None,
+            buffers: None,
+            written: false,
+        }
     }
 
     /// A notice of these lines, shown from its first draw for [`NOTICE_FOR`] (as the start's).
     pub(super) fn of(lines: &[&str]) -> Notice {
         let lines: Vec<String> = lines.iter().map(|l| l.to_ascii_uppercase()).collect();
-        let columns = lines.iter().map(|l| l.chars().count() as u32).max().unwrap_or(0).min(NOTICE_COLUMNS);
+        let columns = lines
+            .iter()
+            .map(|l| l.chars().count() as u32)
+            .max()
+            .unwrap_or(0)
+            .min(NOTICE_COLUMNS);
         let kind = Kind::Notice(columns, lines.len() as u32);
-        Notice { done: lines.is_empty(), lines, kind, since: None, buffers: None, written: false }
+        Notice {
+            done: lines.is_empty(),
+            lines,
+            kind,
+            since: None,
+            buffers: None,
+            written: false,
+        }
     }
 
     /// Records the copy of the notice onto `back` (as [`Panel::draw`]), at
     /// the top in the middle, while it is due.
-    pub(super) fn draw(&mut self, host: &Host, list: &HostList, back: &ID3D12Resource, (width, height): (u32, u32), format: DXGI_FORMAT) {
+    pub(super) fn draw(
+        &mut self,
+        host: &Host,
+        list: &HostList,
+        back: &ID3D12Resource,
+        (width, height): (u32, u32),
+        format: DXGI_FORMAT,
+    ) {
         if self.done {
             return;
         }
@@ -1516,7 +2089,11 @@ impl Notice {
         #[cfg(any(feature = "diagnostics", feature = "record"))]
         let _ours = crate::replay::record::unrecorded();
         let pct = ui_scale(height);
-        if self.buffers.as_ref().is_none_or(|b| (b.format, b.pct) != (format, pct)) {
+        if self
+            .buffers
+            .as_ref()
+            .is_none_or(|b| (b.format, b.pct) != (format, pct))
+        {
             std::mem::forget(self.buffers.take());
             self.buffers = Buffers::new(host, self.kind, format, pct);
             self.written = false;
@@ -1525,13 +2102,18 @@ impl Notice {
                 return;
             }
         }
-        let Some(buffers) = &mut self.buffers else { return };
+        let Some(buffers) = &mut self.buffers else {
+            return;
+        };
         if !std::mem::replace(&mut self.written, true)
             && let Some(canvas) = render_notice(&self.lines, self.kind, pct)
         {
             buffers.write(&canvas, canvas.height);
         }
-        let at = (width.saturating_sub(buffers.width) / 2, s(18, layout_scale(pct)));
+        let at = (
+            width.saturating_sub(buffers.width) / 2,
+            s(18, layout_scale(pct)),
+        );
         buffers.copy(&list.list, back, at, (width, height));
     }
 }
@@ -1581,16 +2163,36 @@ fn first_start_of_build() -> bool {
         return false;
     }
     // Under DARNER_HOME when it is set, as the settings file is (codeberg #171).
-    let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
-    let Some(home) = set("DARNER_HOME").or_else(|| set("LOCALAPPDATA").map(|base| base.join("darner"))) else { return false };
-    let build: String = env!("DARNER_BUILD").chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect();
+    let set = |name: &str| {
+        std::env::var_os(name)
+            .filter(|v| !v.is_empty())
+            .map(std::path::PathBuf::from)
+    };
+    let Some(home) =
+        set("DARNER_HOME").or_else(|| set("LOCALAPPDATA").map(|base| base.join("darner")))
+    else {
+        return false;
+    };
+    let build: String = env!("DARNER_BUILD")
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
     let mark = home.join("advisor-shown").join(build);
     if mark.exists() {
         return false;
     }
     let _ = std::fs::create_dir_all(mark.parent().unwrap_or(&mark));
     // (Unwritten, it is shown again at the next start: no harm.)
-    let _ = std::fs::write(&mark, "the performance explainer was shown on this build's first start\r\n");
+    let _ = std::fs::write(
+        &mark,
+        "the performance explainer was shown on this build's first start\r\n",
+    );
     true
 }
 
@@ -1636,7 +2238,10 @@ const COMMIT_LEFT_LOW_GB: f64 = 2.0;
 
 /// The explainer's lines for `s`: a headline, then each cause with what helps.
 fn advice(s: &Sample) -> Vec<String> {
-    let mut out = vec![tr_format("advisor.status.frame_time", &[&format_args!("{:.0}", s.fps), &format_args!("{:.1}", s.ms)])];
+    let mut out = vec![tr_format(
+        "advisor.status.frame_time",
+        &[&format_args!("{:.0}", s.fps), &format_args!("{:.1}", s.ms)],
+    )];
     let mut add = |what: String, help: &str| {
         if out.len() + 2 <= ADVICE_LINES {
             out.push(what);
@@ -1659,7 +2264,10 @@ fn advice(s: &Sample) -> Vec<String> {
     };
     if let Some(left) = s.commit_left.filter(|&left| left < COMMIT_LEFT_LOW_GB) {
         add(
-            tr_format("advisor.warning.windows_commit", &[&format_args!("{left:.1}")]),
+            tr_format(
+                "advisor.warning.windows_commit",
+                &[&format_args!("{left:.1}")],
+            ),
             // (#70: a full drive stops the page file growing; freeing ~30 GB ended the crashes.)
             "advisor.help.free_page_file_space",
         );
@@ -1668,15 +2276,24 @@ fn advice(s: &Sample) -> Vec<String> {
         add(
             tr_format(
                 "advisor.warning.gpu_shared_memory",
-                &[&format_args!("{:.1}", s.shared), &format_args!("{:.1}", s.shared_budget)],
+                &[
+                    &format_args!("{:.1}", s.shared),
+                    &format_args!("{:.1}", s.shared_budget),
+                ],
             ),
             "advisor.help.reduce_texture_quality_or_frame_generation",
         );
     }
-    let gpu_line = |lead: &str| tr_format(
-        "advisor.status.gpu_busy",
-        &[&tr(lead), &format_args!("{:.0}", s.gpu_ms), &format_args!("{:.0}", s.ms)],
-    );
+    let gpu_line = |lead: &str| {
+        tr_format(
+            "advisor.status.gpu_busy",
+            &[
+                &tr(lead),
+                &format_args!("{:.0}", s.gpu_ms),
+                &format_args!("{:.0}", s.ms),
+            ],
+        )
+    };
     if s.making > 0 {
         // The processor is making them: what it says of the CPU then is the compiling.
         add(
@@ -1688,7 +2305,10 @@ fn advice(s: &Sample) -> Vec<String> {
         }
     } else if capped {
         add(
-            tr_format("advisor.limit.frame_rate_cap", &[&format_args!("{:.0}", s.cap)]),
+            tr_format(
+                "advisor.limit.frame_rate_cap",
+                &[&format_args!("{:.0}", s.cap)],
+            ),
             "advisor.help.raise_frame_rate_cap",
         );
     } else if gpu {
@@ -1701,19 +2321,28 @@ fn advice(s: &Sample) -> Vec<String> {
         };
         let idle = (s.ms - s.gpu_ms).max(0.0);
         add(
-            tr_format("advisor.limit.cpu_busy", &[&format_args!("{idle:.0}"), &format_args!("{:.0}", s.ms)]),
+            tr_format(
+                "advisor.limit.cpu_busy",
+                &[&format_args!("{idle:.0}"), &format_args!("{:.0}", s.ms)],
+            ),
             help,
         );
     }
     if let Some((running, made_for)) = s.ram_slow {
         // The copies to and from the card run at the memory's speed (#suggestions: 2-3 fps).
-        add(tr_format("advisor.note.ram_below_xmp", &[&running, &made_for]), "advisor.help.enable_xmp");
+        add(
+            tr_format("advisor.note.ram_below_xmp", &[&running, &made_for]),
+            "advisor.help.enable_xmp",
+        );
     }
     if s.windows_budget > 0.0 && s.vram >= s.windows_budget * 0.97 {
         add(
             tr_format(
                 "advisor.status.windows_vram_budget",
-                &[&format_args!("{:.1}", s.vram), &format_args!("{:.1}", s.windows_budget)],
+                &[
+                    &format_args!("{:.1}", s.vram),
+                    &format_args!("{:.1}", s.windows_budget),
+                ],
             ),
             "advisor.help.reduce_textures_or_close_gpu_apps",
         );
@@ -1721,14 +2350,20 @@ fn advice(s: &Sample) -> Vec<String> {
         add(
             tr_format(
                 "advisor.status.darner_vram_limit",
-                &[&format_args!("{:.1}", s.vram), &format_args!("{:.1}", s.budget)],
+                &[
+                    &format_args!("{:.1}", s.vram),
+                    &format_args!("{:.1}", s.budget),
+                ],
             ),
             "advisor.help.adjust_vram_limit",
         );
     }
     if s.making == 0 && s.dropped >= 1.0 {
         add(
-            tr_format("advisor.note.skipped_draws", &[&format_args!("{:.0}", s.dropped)]),
+            tr_format(
+                "advisor.note.skipped_draws",
+                &[&format_args!("{:.0}", s.dropped)],
+            ),
             "advisor.help.wait_for_shader_support",
         );
     }
@@ -1783,7 +2418,10 @@ impl Advisor {
             self.first = false;
             self.changed = true;
         }
-        if self.first_since.is_some_and(|at| at.elapsed() >= FIRST_START_FOR) {
+        if self
+            .first_since
+            .is_some_and(|at| at.elapsed() >= FIRST_START_FOR)
+        {
             self.first = false;
             self.changed = true;
         }
@@ -1806,13 +2444,25 @@ impl Advisor {
         let c = counters.since(self.before, frames);
         self.before = counters;
         let ms = elapsed.as_secs_f64() * 1e3 / frames;
-        let ([budget, used, shared_budget, shared], windows_budget) = host.video_memory_with_windows_budget().unwrap_or_default();
+        let ([budget, used, shared_budget, shared], windows_budget) =
+            host.video_memory_with_windows_budget().unwrap_or_default();
         let gb = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
         let dlss = crate::streamline::upscaled_lately().map(|(mode, ..)| mode);
         let dlss = dlss.and_then(|m| {
-            ["quality", "balanced", "performance", "ultraperformance", "dlaa"].into_iter().find(|k| m.eq_ignore_ascii_case(k))
+            [
+                "quality",
+                "balanced",
+                "performance",
+                "ultraperformance",
+                "dlaa",
+            ]
+            .into_iter()
+            .find(|k| m.eq_ignore_ascii_case(k))
         });
-        let cap = std::env::var("DARNER_MENU_FPS").ok().and_then(|v| v.parse::<f64>().ok()).filter(|&c| c < 1000.0);
+        let cap = std::env::var("DARNER_MENU_FPS")
+            .ok()
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|&c| c < 1000.0);
         let sample = Sample {
             fps: 1e3 / ms.max(0.001),
             ms,
@@ -1857,13 +2507,19 @@ impl Advisor {
         #[cfg(any(feature = "diagnostics", feature = "record"))]
         let _ours = crate::replay::record::unrecorded();
         let pct = ui_scale(height);
-        if self.buffers.as_ref().is_none_or(|b| (b.format, b.pct) != (format, pct)) {
+        if self
+            .buffers
+            .as_ref()
+            .is_none_or(|b| (b.format, b.pct) != (format, pct))
+        {
             std::mem::forget(self.buffers.take());
             self.buffers = Buffers::new(host, Kind::Advisor, format, pct);
             self.failed = self.buffers.is_none();
             self.changed = true;
         }
-        let Some(buffers) = &mut self.buffers else { return };
+        let Some(buffers) = &mut self.buffers else {
+            return;
+        };
         if std::mem::take(&mut self.changed) {
             let mut lines = self.lines.clone();
             lines.truncate(ADVICE_LINES);
@@ -1874,7 +2530,10 @@ impl Advisor {
                 buffers.write(&canvas, drawn);
             }
         }
-        let at = (width.saturating_sub(buffers.width) / 2, s(10, layout_scale(pct)).min(height.saturating_sub(buffers.drawn)));
+        let at = (
+            width.saturating_sub(buffers.width) / 2,
+            s(10, layout_scale(pct)).min(height.saturating_sub(buffers.drawn)),
+        );
         buffers.copy(&list.list, back, at, (width, height));
     }
 }
@@ -1920,7 +2579,10 @@ mod tests {
     /// line up, and a line's width is its characters' count.
     #[test]
     fn characters_are_drawn_and_line_up() {
-        let used: Vec<u8> = (b'0'..=b'9').chain(b'A'..=b'Z').chain(*b"./-%:()+,").collect();
+        let used: Vec<u8> = (b'0'..=b'9')
+            .chain(b'A'..=b'Z')
+            .chain(*b"./-%:()+,")
+            .collect();
         let mut c = Canvas::new(64, 64).expect("a canvas");
         for pct in SCALES {
             let face = Face::mono(stats_measures(pct).face, false);
@@ -1931,7 +2593,10 @@ mod tests {
                 assert_eq!(c.text_width(&text, face), wide, "{text} at {pct}%");
                 c.clear(theme::BG);
                 c.text(8, 8, &text, face, theme::TEXT, 0);
-                assert!((0..64).any(|x| (0..64).any(|y| c.pixel(x, y) != theme::BG)), "{text} is not drawn at {pct}%");
+                assert!(
+                    (0..64).any(|x| (0..64).any(|y| c.pixel(x, y) != theme::BG)),
+                    "{text} is not drawn at {pct}%"
+                );
             }
             let room = c.text_width("预编译", face);
             assert_eq!(c.fitted("预编译线程数", face, room), "预编译");
@@ -1959,48 +2624,98 @@ mod tests {
         assert_eq!(told(27.5, Dlss(Some(0))), "FRAME GEN 0X: SHOWN 0.0 FPS");
         assert_eq!(told(27.5, Dlss(Some(1))), "FRAME GEN 1X: SHOWN 27.5 FPS");
         assert_eq!(told(27.5, Dlss(Some(2))), "FRAME GEN 2X: SHOWN 55.0 FPS");
-        assert_eq!(told(27.5, Fsr(Some("4.0.2".to_owned()))), "FSR 4.0.2 FRAME GEN: TARGET 2X");
+        assert_eq!(
+            told(27.5, Fsr(Some("4.0.2".to_owned()))),
+            "FSR 4.0.2 FRAME GEN: TARGET 2X"
+        );
         assert_eq!(told(27.5, Fsr(None)), "FSR FRAME GEN: TARGET 2X");
         assert_eq!(told(27.5, FsrOffHdr), "FSR FRAME GEN: OFF (HDR)");
-        rows_fit(&[generated(999.9, Dlss(Some(6))), generated(27.5, Dlss(None)), generated(27.5, Fsr(Some("3.1.6".to_owned()))), generated(27.5, FsrOffHdr)]);
+        rows_fit(&[
+            generated(999.9, Dlss(Some(6))),
+            generated(27.5, Dlss(None)),
+            generated(27.5, Fsr(Some("3.1.6".to_owned()))),
+            generated(27.5, FsrOffHdr),
+        ]);
     }
 
     /// The NVIDIA Reflex row tells whether Reflex is off, on, or boost (with latency) and fits.
     #[test]
     fn reflex_status_is_told() {
         use crate::streamline::{ReflexMode, ReflexReading};
-        assert_eq!(label_and_value(&reflex_row(ReflexReading::Off)), ("REFLEX", "OFF"));
         assert_eq!(
-            label_and_value(&reflex_row(ReflexReading::Active { mode: ReflexMode::On, latency_us: None })),
+            label_and_value(&reflex_row(ReflexReading::Off)),
+            ("REFLEX", "OFF")
+        );
+        assert_eq!(
+            label_and_value(&reflex_row(ReflexReading::Active {
+                mode: ReflexMode::On,
+                latency_us: None
+            })),
             ("REFLEX", "ON")
         );
         assert_eq!(
-            label_and_value(&reflex_row(ReflexReading::Active { mode: ReflexMode::On, latency_us: Some(12_400) })),
+            label_and_value(&reflex_row(ReflexReading::Active {
+                mode: ReflexMode::On,
+                latency_us: Some(12_400)
+            })),
             ("REFLEX", "ON  12.4 MS")
         );
         assert_eq!(
-            label_and_value(&reflex_row(ReflexReading::Active { mode: ReflexMode::Boost, latency_us: Some(18_700) })),
+            label_and_value(&reflex_row(ReflexReading::Active {
+                mode: ReflexMode::Boost,
+                latency_us: Some(18_700)
+            })),
             ("REFLEX", "ON + BOOST  18.7 MS")
         );
         rows_fit(&[
             reflex_row(ReflexReading::Off),
-            reflex_row(ReflexReading::Active { mode: ReflexMode::On, latency_us: None }),
-            reflex_row(ReflexReading::Active { mode: ReflexMode::Boost, latency_us: Some(999_900) }),
+            reflex_row(ReflexReading::Active {
+                mode: ReflexMode::On,
+                latency_us: None,
+            }),
+            reflex_row(ReflexReading::Active {
+                mode: ReflexMode::Boost,
+                latency_us: Some(999_900),
+            }),
         ]);
     }
 
     /// The upscaling row names DLSS's mode and preset, and fits the box.
     #[test]
     fn the_upscaler_is_told() {
-        assert_eq!(label_and_value(&upscaler(Some(("quality", Some('K'))))), ("DLSS", "QUALITY  PRESET K"));
-        assert_eq!(label_and_value(&upscaler(Some(("ultra performance", None)))), ("DLSS", "ULTRA PERFORMANCE"));
-        assert_eq!(label_and_value(&upscaler(None)), ("DLSS", "OFF  THE TITLE UPSCALES"));
-        rows_fit(&[upscaler(Some(("ultra performance", Some('M')))), upscaler(None)]);
+        assert_eq!(
+            label_and_value(&upscaler(Some(("quality", Some('K'))))),
+            ("DLSS", "QUALITY  PRESET K")
+        );
+        assert_eq!(
+            label_and_value(&upscaler(Some(("ultra performance", None)))),
+            ("DLSS", "ULTRA PERFORMANCE")
+        );
+        assert_eq!(
+            label_and_value(&upscaler(None)),
+            ("DLSS", "OFF  THE TITLE UPSCALES")
+        );
+        rows_fit(&[
+            upscaler(Some(("ultra performance", Some('M')))),
+            upscaler(None),
+        ]);
         use crate::streamline::Mode;
-        assert_eq!(label_and_value(&fsr_upscaler("4.1.2", Some(Mode::Quality), true)), ("FSR", "4.1.2  QUALITY"));
-        assert_eq!(label_and_value(&fsr_upscaler("4.1.2", Some(Mode::Dlaa), true)), ("FSR", "4.1.2  NATIVE"));
-        assert_eq!(label_and_value(&fsr_upscaler("3.1.6", None, true)), ("FSR", "3.1.6"));
-        assert_eq!(label_and_value(&fsr_upscaler("4.1.2", Some(Mode::Quality), false)), ("FSR", "4.1.2  IDLE"));
+        assert_eq!(
+            label_and_value(&fsr_upscaler("4.1.2", Some(Mode::Quality), true)),
+            ("FSR", "4.1.2  QUALITY")
+        );
+        assert_eq!(
+            label_and_value(&fsr_upscaler("4.1.2", Some(Mode::Dlaa), true)),
+            ("FSR", "4.1.2  NATIVE")
+        );
+        assert_eq!(
+            label_and_value(&fsr_upscaler("3.1.6", None, true)),
+            ("FSR", "3.1.6")
+        );
+        assert_eq!(
+            label_and_value(&fsr_upscaler("4.1.2", Some(Mode::Quality), false)),
+            ("FSR", "4.1.2  IDLE")
+        );
         rows_fit(&[fsr_upscaler("4.1.2", Some(Mode::UltraPerformance), true)]);
     }
 
@@ -2013,11 +2728,22 @@ mod tests {
             let room = (m.width - 2 * m.pad) as i32;
             for row in rows {
                 match row {
-                    StatRow::Metric { label, value, bold, small, .. } => {
+                    StatRow::Metric {
+                        label,
+                        value,
+                        bold,
+                        small,
+                        ..
+                    } => {
                         let px = if *small { m.small_face } else { m.face };
                         let gap = c.text_width(" ", Face::mono(px, false));
-                        let wide = c.text_width(label, Face::mono(px, false)) + gap + c.text_width(value, Face::mono(px, *bold));
-                        assert!(wide <= room, "{label} {value}: {wide} of {room} pixels at {pct}%");
+                        let wide = c.text_width(label, Face::mono(px, false))
+                            + gap
+                            + c.text_width(value, Face::mono(px, *bold));
+                        assert!(
+                            wide <= room,
+                            "{label} {value}: {wide} of {room} pixels at {pct}%"
+                        );
                     }
                     StatRow::Line(text) => {
                         let wide = c.text_width(text, Face::mono(m.small_face, false));
@@ -2038,7 +2764,13 @@ mod tests {
             worst: 99_999.0,
             cost: 99_999.0,
             c,
-            pc: Pc { cpu_game: 100.0, cpu_pc: 100.0, free: 127 << 30, total: 128 << 30, commit_left: 199 << 30 },
+            pc: Pc {
+                cpu_game: 100.0,
+                cpu_pc: 100.0,
+                free: 127 << 30,
+                total: 128 << 30,
+                commit_left: 199 << 30,
+            },
             private: 99 << 30,
             budget: 48 << 30,
             windows_budget: 48 << 30,
@@ -2064,15 +2796,38 @@ mod tests {
             output: [7680, 4320],
             upscaler: upscaler(Some(("ultra performance", Some('M')))),
             framegen: generated(999.9, crate::streamline::FramegenReading::Dlss(Some(6))),
-            reflex: reflex_row(crate::streamline::ReflexReading::Active { mode: crate::streamline::ReflexMode::Boost, latency_us: Some(99_900) }),
+            reflex: reflex_row(crate::streamline::ReflexReading::Active {
+                mode: crate::streamline::ReflexMode::Boost,
+                latency_us: Some(99_900),
+            }),
             hdr: Some(400),
             rays: ("panel.ray_tracing.hardware", true),
             specs: vec!["W".repeat(COLUMNS as usize + 5); 4],
         }
     }
 
-    const ALL: Parts = Parts { fps: true, game: true, picture: true, gpu: true, memory: true, cpu: true, specs: true, cost: true, graphs: true };
-    const NONE: Parts = Parts { fps: false, game: false, picture: false, gpu: false, memory: false, cpu: false, specs: false, cost: false, graphs: false };
+    const ALL: Parts = Parts {
+        fps: true,
+        game: true,
+        picture: true,
+        gpu: true,
+        memory: true,
+        cpu: true,
+        specs: true,
+        cost: true,
+        graphs: true,
+    };
+    const NONE: Parts = Parts {
+        fps: false,
+        game: false,
+        picture: false,
+        gpu: false,
+        memory: false,
+        cpu: false,
+        specs: false,
+        cost: false,
+        graphs: false,
+    };
 
     /// Every part shows its rows, and only while it is on; a line lies between two parts,
     /// never first or last.
@@ -2091,44 +2846,179 @@ mod tests {
                 .collect()
         };
         assert!(labels(NONE).is_empty());
-        assert_eq!(labels(Parts { fps: true, ..NONE }), ["FPS", "FRAME", "LONGEST"]);
+        assert_eq!(
+            labels(Parts { fps: true, ..NONE }),
+            ["FPS", "FRAME", "LONGEST"]
+        );
         assert_eq!(labels(Parts { game: true, ..NONE }), ["CONSOLE", "BUILD"]);
-        assert_eq!(labels(Parts { picture: true, ..NONE }), ["SCENE", "OUTPUT", "DLSS", "FRAME GEN 6X", "REFLEX", "RAY TRACING"]);
-        assert_eq!(labels(Parts { gpu: true, ..NONE }), ["GPU BUSY", "WAITS FOR GPU", "DRAWS", "DROPPED"]);
-        assert_eq!(labels(Parts { memory: true, ..NONE }), ["GAME RAM", "VRAM", "SHARED"]);
+        assert_eq!(
+            labels(Parts {
+                picture: true,
+                ..NONE
+            }),
+            [
+                "SCENE",
+                "OUTPUT",
+                "DLSS",
+                "FRAME GEN 6X",
+                "REFLEX",
+                "RAY TRACING"
+            ]
+        );
+        assert_eq!(
+            labels(Parts { gpu: true, ..NONE }),
+            ["GPU BUSY", "WAITS FOR GPU", "DRAWS", "DROPPED"]
+        );
+        assert_eq!(
+            labels(Parts {
+                memory: true,
+                ..NONE
+            }),
+            ["GAME RAM", "VRAM", "SHARED"]
+        );
         // The VRAM bar is under the graphs, with them, and not without the card ledger.
-        let names = |rows: &[StatRow]| rows.iter().map(|r| match r {
-            StatRow::Bar { name, .. } => *name,
-            _ => "?",
-        }).collect::<Vec<_>>();
-        assert_eq!(names(&below(&n, Parts { graphs: true, ..NONE })), ["SUBMIT", "VRAM"]);
-        assert_eq!(names(&below(&Numbers { submit: Vec::new(), ..fullest() }, ALL)), ["VRAM"]);
-        assert!(below(&n, Parts { graphs: false, ..ALL }).is_empty());
-        assert_eq!(names(&below(&Numbers { card: None, ..fullest() }, ALL)), ["SUBMIT"]);
-        assert_eq!(labels(Parts { cpu: true, ..NONE }), ["CPU GAME", "CPU PC", "FREE RAM", "RAM + PAGE FILE LEFT", "SHADERS"]);
-        assert_eq!(labels(Parts { specs: true, ..NONE }), ["LINE 40"; 4]);
+        let names = |rows: &[StatRow]| {
+            rows.iter()
+                .map(|r| match r {
+                    StatRow::Bar { name, .. } => *name,
+                    _ => "?",
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(&below(
+                &n,
+                Parts {
+                    graphs: true,
+                    ..NONE
+                }
+            )),
+            ["SUBMIT", "VRAM"]
+        );
+        assert_eq!(
+            names(&below(
+                &Numbers {
+                    submit: Vec::new(),
+                    ..fullest()
+                },
+                ALL
+            )),
+            ["VRAM"]
+        );
+        assert!(
+            below(
+                &n,
+                Parts {
+                    graphs: false,
+                    ..ALL
+                }
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            names(&below(
+                &Numbers {
+                    card: None,
+                    ..fullest()
+                },
+                ALL
+            )),
+            ["SUBMIT"]
+        );
+        assert_eq!(
+            labels(Parts { cpu: true, ..NONE }),
+            [
+                "CPU GAME",
+                "CPU PC",
+                "FREE RAM",
+                "RAM + PAGE FILE LEFT",
+                "SHADERS"
+            ]
+        );
+        assert_eq!(
+            labels(Parts {
+                specs: true,
+                ..NONE
+            }),
+            ["LINE 40"; 4]
+        );
         assert_eq!(labels(Parts { cost: true, ..NONE }), ["THIS PANEL"]);
-        assert_eq!(labels(Parts { fps: true, cost: true, ..NONE }), ["FPS", "FRAME", "LONGEST", "-", "THIS PANEL"]);
+        assert_eq!(
+            labels(Parts {
+                fps: true,
+                cost: true,
+                ..NONE
+            }),
+            ["FPS", "FRAME", "LONGEST", "-", "THIS PANEL"]
+        );
         let all = labels(ALL);
         assert_eq!(all.iter().filter(|l| *l == "-").count(), 7);
         assert!(all.first().is_some_and(|l| l != "-") && all.last().is_some_and(|l| l != "-"));
         // Without DLSS there is no scene's size, and the size shown is the picture's.
-        let plain = rows(&Numbers { scene: None, output: [1920, 1080], hdr: None, ..fullest() }, Parts { picture: true, ..NONE });
+        let plain = rows(
+            &Numbers {
+                scene: None,
+                output: [1920, 1080],
+                hdr: None,
+                ..fullest()
+            },
+            Parts {
+                picture: true,
+                ..NONE
+            },
+        );
         assert_eq!(label_and_value(&plain[0]), ("OUTPUT", "1920X1080"));
-        let hdr = rows(&Numbers { scene: None, output: [1920, 1080], ..fullest() }, Parts { picture: true, ..NONE });
-        assert_eq!(label_and_value(&hdr[0]), ("OUTPUT", "1920X1080  HDR 400 NITS"));
+        let hdr = rows(
+            &Numbers {
+                scene: None,
+                output: [1920, 1080],
+                ..fullest()
+            },
+            Parts {
+                picture: true,
+                ..NONE
+            },
+        );
+        assert_eq!(
+            label_and_value(&hdr[0]),
+            ("OUTPUT", "1920X1080  HDR 400 NITS")
+        );
         // What is wrong shows in the warning colours.
-        let colour = |rows: &[StatRow], name: &str| rows.iter().find_map(|r| matches!(r, StatRow::Metric { label, .. } if label == name).then(|| match r {
-            StatRow::Metric { color, .. } => *color,
-            _ => unreachable!(),
-        }));
+        let colour = |rows: &[StatRow], name: &str| {
+            rows.iter().find_map(|r| {
+                matches!(r, StatRow::Metric { label, .. } if label == name).then(|| match r {
+                    StatRow::Metric { color, .. } => *color,
+                    _ => unreachable!(),
+                })
+            })
+        };
         let full = rows(&n, ALL);
         assert_eq!(colour(&full, "DROPPED"), Some(theme::CORAL));
         assert_eq!(colour(&full, "VRAM"), Some(theme::CORAL));
-        let limited = rows(&Numbers { budget: 32 << 30, ..fullest() }, Parts { memory: true, ..NONE });
+        let limited = rows(
+            &Numbers {
+                budget: 32 << 30,
+                ..fullest()
+            },
+            Parts {
+                memory: true,
+                ..NONE
+            },
+        );
         assert_eq!(label_and_value(&limited[1]), ("VRAM LIMIT", "47.0/32.0 GB"));
         assert_eq!(colour(&limited, "VRAM LIMIT"), Some(theme::CORAL));
-        let calm = rows(&Numbers { c: [0.0; COUNTERS], used: 4 << 30, pc: Pc { free: 1 << 30, ..n.pc }, ..fullest() }, ALL);
+        let calm = rows(
+            &Numbers {
+                c: [0.0; COUNTERS],
+                used: 4 << 30,
+                pc: Pc {
+                    free: 1 << 30,
+                    ..n.pc
+                },
+                ..fullest()
+            },
+            ALL,
+        );
         assert_eq!(colour(&calm, "DROPPED"), Some(theme::MINT));
         assert_eq!(colour(&calm, "VRAM"), Some(theme::TEXT));
         assert_eq!(colour(&calm, "FREE RAM"), Some(theme::AMBER));
@@ -2138,7 +3028,11 @@ mod tests {
     /// DRV, largest first, the small ones joined at the end.
     #[test]
     fn the_vram_bar_goes_largest_first() {
-        let names = |p: &[Piece]| p.iter().map(|p| (p.name, p.amount >> 20, p.count)).collect::<Vec<_>>();
+        let names = |p: &[Piece]| {
+            p.iter()
+                .map(|p| (p.name, p.amount >> 20, p.count))
+                .collect::<Vec<_>>()
+        };
         let kinds = [
             (CardKind::RenderTarget, 1 << 30, 30),
             (CardKind::TextureBlockUsed, 3 << 30, 900),
@@ -2152,13 +3046,25 @@ mod tests {
         let p = pieces(&kinds, used);
         assert_eq!(
             names(&p),
-            [("TEX", 3072, Some(900)), ("RT", 1024, Some(30)), ("BUF", 500, Some(42)), (DRIVER, 324, None), (OTHER, 210, Some(12))]
+            [
+                ("TEX", 3072, Some(900)),
+                ("RT", 1024, Some(30)),
+                ("BUF", 500, Some(42)),
+                (DRIVER, 324, None),
+                (OTHER, 210, Some(12))
+            ]
         );
         assert_eq!(p.iter().map(|p| p.amount).sum::<u64>(), used);
         // A ledger past DXGI's figure gives no DRV.
         assert!(pieces(&kinds, 1 << 30).iter().all(|p| p.name != DRIVER));
-        assert_eq!(label_and_value(&detail(&p[1], Unit::Bytes)), ("RENDER TARGETS", "1.00 GB (30)"));
-        assert_eq!(label_and_value(&detail(&p[3], Unit::Bytes)), (tr(DRIVER_NAME), "0.32 GB"));
+        assert_eq!(
+            label_and_value(&detail(&p[1], Unit::Bytes)),
+            ("RENDER TARGETS", "1.00 GB (30)")
+        );
+        assert_eq!(
+            label_and_value(&detail(&p[3], Unit::Bytes)),
+            (tr(DRIVER_NAME), "0.32 GB")
+        );
     }
 
     /// The submitting thread's parts of a frame: from the split's counters (nanoseconds) to
@@ -2175,28 +3081,57 @@ mod tests {
         c[AFTER_AT] = 0.1e6;
         let t = time_samples(&c, 40.0);
         let told = |p: &[Piece]| p.iter().map(|p| (p.name, p.amount)).collect::<Vec<_>>();
-        assert_eq!(told(&time_pieces(&t)), [("STP", 20_000), ("OUT", 10_700), ("CPY", 6_000), ("HEP", 3_000), (OTHER, 300)]);
+        assert_eq!(
+            told(&time_pieces(&t)),
+            [
+                ("STP", 20_000),
+                ("OUT", 10_700),
+                ("CPY", 6_000),
+                ("HEP", 3_000),
+                (OTHER, 300)
+            ]
+        );
         // A frame shorter than the split's sum leaves nothing outside.
         assert_eq!(time_samples(&c, 20.0)[STAGES.len() + 1], 0.0);
         // A peak moves the bars a quarter of the way.
         let calm = [1_000.0; TIMES];
         assert_eq!(smoothed(None, calm), calm);
         assert_eq!(smoothed(Some(calm), [5_000.0; TIMES])[0], 2_000.0);
-        assert_eq!(label_and_value(&detail(&time_pieces(&t)[0], Unit::Micros)), ("LISTS' STEPS", "20.0 MS"));
+        assert_eq!(
+            label_and_value(&detail(&time_pieces(&t)[0], Unit::Micros)),
+            ("LISTS' STEPS", "20.0 MS")
+        );
     }
 
     /// A time bar runs to half again the target, a red ground past the target; a frame
     /// longer than that is cut at the bar's end and its name is in the warning colour.
     #[test]
     fn a_long_frame_runs_past_the_mark() {
-        let bar = |pieces| StatRow::Bar { name: "SUBMIT", unit: Unit::Micros, pieces, whole: TARGET_US * 3 / 2, mark: TARGET_US, over: true, hover: None };
-        let part = |us| vec![Piece { name: "STP", full: "panel.submit.list_steps", amount: us, count: None, color: theme::CYAN }];
+        let bar = |pieces| StatRow::Bar {
+            name: "SUBMIT",
+            unit: Unit::Micros,
+            pieces,
+            whole: TARGET_US * 3 / 2,
+            mark: TARGET_US,
+            over: true,
+            hover: None,
+        };
+        let part = |us| {
+            vec![Piece {
+                name: "STP",
+                full: "panel.submit.list_steps",
+                amount: us,
+                count: None,
+                color: theme::CYAN,
+            }]
+        };
         for pct in SCALES {
             let m = stats_measures(pct);
             let (x0, x1) = (m.pad, m.width - m.pad);
             let mark = x0 + (TARGET_US * u64::from(x1 - x0) / (TARGET_US * 3 / 2)) as u32;
             let draw = |row: &StatRow| {
-                let (canvas, _) = render_stats(&[], None, std::slice::from_ref(row), pct).expect("a picture");
+                let (canvas, _) =
+                    render_stats(&[], None, std::slice::from_ref(row), pct).expect("a picture");
                 let top = stats_places(&[], false, std::slice::from_ref(row), pct).below[0];
                 (canvas, top + m.graph - 1)
             };
@@ -2205,37 +3140,98 @@ mod tests {
             assert_eq!(short.pixel(mark + 3, y), OVER_BG);
             assert_eq!(short.pixel(mark, y), theme::TEXT);
             let (long, y) = draw(&bar(part(45_000)));
-            assert_eq!(long.pixel(mark + 3, y), theme::CYAN, "past the mark at {pct}%");
+            assert_eq!(
+                long.pixel(mark + 3, y),
+                theme::CYAN,
+                "past the mark at {pct}%"
+            );
             let (cut, _) = draw(&bar(part(99_000)));
             let top = y + 1 - m.graph;
             // Under Wine the name is drawn in a face standing in for Consolas
             // ([`super::font`]), whose small bold letters may cover no pixel
             // fully: there a pixel close to the warning colour is enough.
-            let warned = |(r, g, b): Rgb| (r, g, b) == theme::CORAL || (crate::resource::on_wine() && r >= 0xE0 && g < 0x80 && b < 0xA0);
-            assert!((x1 - m.pad.min(30)..x1).any(|x| (top..top + m.graph / 2).any(|y| warned(cut.pixel(x, y)))), "no warning at {pct}%");
+            let warned = |(r, g, b): Rgb| {
+                (r, g, b) == theme::CORAL
+                    || (crate::resource::on_wine() && r >= 0xE0 && g < 0x80 && b < 0xA0)
+            };
+            assert!(
+                (x1 - m.pad.min(30)..x1)
+                    .any(|x| (top..top + m.graph / 2).any(|y| warned(cut.pixel(x, y)))),
+                "no warning at {pct}%"
+            );
         }
     }
 
     /// Every part's line under the bar fits the box, the longest name with the most bytes.
     #[test]
     fn every_part_told_fits() {
-        let kinds: Vec<(CardKind, u64, u64)> = NAMES_FOR_TEST.iter().map(|&k| (k, 99 << 30, 99_999)).collect();
-        let mut told: Vec<StatRow> = pieces(&kinds, 0).iter().map(|p| detail(p, Unit::Bytes)).collect();
-        told.push(detail(&Piece { name: DRIVER, full: DRIVER_NAME, amount: 99 << 30, count: None, color: DRIVER_COLOUR }, Unit::Bytes));
+        let kinds: Vec<(CardKind, u64, u64)> = NAMES_FOR_TEST
+            .iter()
+            .map(|&k| (k, 99 << 30, 99_999))
+            .collect();
+        let mut told: Vec<StatRow> = pieces(&kinds, 0)
+            .iter()
+            .map(|p| detail(p, Unit::Bytes))
+            .collect();
+        told.push(detail(
+            &Piece {
+                name: DRIVER,
+                full: DRIVER_NAME,
+                amount: 99 << 30,
+                count: None,
+                color: DRIVER_COLOUR,
+            },
+            Unit::Bytes,
+        ));
         let times = time_pieces(&[99_999_999.0; TIMES]);
         told.extend(times.iter().map(|p| detail(p, Unit::Micros)));
-        told.push(detail(&Piece { name: OTHER, full: TIME_OTHER, amount: 99_999_999, count: None, color: theme::MUTED }, Unit::Micros));
+        told.push(detail(
+            &Piece {
+                name: OTHER,
+                full: TIME_OTHER,
+                amount: 99_999_999,
+                count: None,
+                color: theme::MUTED,
+            },
+            Unit::Micros,
+        ));
         rows_fit(&told);
     }
 
     const NAMES_FOR_TEST: [CardKind; 31] = {
         use CardKind as K;
         [
-            K::BufferCopy, K::BeforeTwin, K::Window, K::WindowMapped, K::BufferCopyMapped, K::RtArena, K::AheadStore,
-            K::TextureBlockUsed, K::TextureBlockSpare, K::TextureBlockSlack, K::TextureCommitted, K::RenderTarget,
-            K::DepthTarget, K::UavTexture, K::TwinTexture, K::TiledTexture, K::AliasHeap, K::PagedTiles, K::PagedSpare,
-            K::AccelStructure, K::RtScratch, K::RtLeaseSpare, K::Scratch, K::UavPool, K::Indirect, K::SwapChain,
-            K::DescriptorHeap, K::Streamline, K::External, K::OtherMapped, K::OtherLocal,
+            K::BufferCopy,
+            K::BeforeTwin,
+            K::Window,
+            K::WindowMapped,
+            K::BufferCopyMapped,
+            K::RtArena,
+            K::AheadStore,
+            K::TextureBlockUsed,
+            K::TextureBlockSpare,
+            K::TextureBlockSlack,
+            K::TextureCommitted,
+            K::RenderTarget,
+            K::DepthTarget,
+            K::UavTexture,
+            K::TwinTexture,
+            K::TiledTexture,
+            K::AliasHeap,
+            K::PagedTiles,
+            K::PagedSpare,
+            K::AccelStructure,
+            K::RtScratch,
+            K::RtLeaseSpare,
+            K::Scratch,
+            K::UavPool,
+            K::Indirect,
+            K::SwapChain,
+            K::DescriptorHeap,
+            K::Streamline,
+            K::External,
+            K::OtherMapped,
+            K::OtherLocal,
         ]
     };
 
@@ -2250,10 +3246,16 @@ mod tests {
             let places = stats_places(&rows, true, &below, pct);
             let at = |mouse| bar_hover(&rows, true, &below, pct, mouse);
             for (bar, (row, &top)) in below.iter().zip(&places.below).enumerate() {
-                let StatRow::Bar { pieces, whole, .. } = row else { panic!("no bar") };
+                let StatRow::Bar { pieces, whole, .. } = row else {
+                    panic!("no bar")
+                };
                 let spans = spans(pieces, *whole, m.pad, m.width - m.pad);
                 for (i, &(x0, x1)) in spans.iter().enumerate() {
-                    assert_eq!(at(((x0 + x1) / 2, top + m.graph / 2)), Some((bar, i)), "bar {bar} part {i} at {pct}%");
+                    assert_eq!(
+                        at(((x0 + x1) / 2, top + m.graph / 2)),
+                        Some((bar, i)),
+                        "bar {bar} part {i} at {pct}%"
+                    );
                 }
                 assert_eq!(at((spans[0].0, top + m.graph)), None);
                 assert_eq!(at((spans[0].0, top - 1)), None);
@@ -2264,7 +3266,14 @@ mod tests {
         let shown = hovered(&below, Some((1, 1)));
         assert_eq!(shown.len(), 3);
         assert_eq!(shown[0], below[0]);
-        let StatRow::Bar { pieces, hover: Some(1), .. } = &shown[1] else { panic!("not marked") };
+        let StatRow::Bar {
+            pieces,
+            hover: Some(1),
+            ..
+        } = &shown[1]
+        else {
+            panic!("not marked")
+        };
         assert_eq!(shown[2], detail(&pieces[1], Unit::Bytes));
         assert_eq!(hovered(&below, None), below);
         assert_eq!(hovered(&below, Some((1, 99))), below);
@@ -2275,7 +3284,11 @@ mod tests {
             let m = stats_measures(pct);
             let places = stats_places(&rows, true, &shown, pct);
             let top = places.below[2];
-            assert_eq!(bar_hover(&rows, true, &shown, pct, (m.pad + 1, top + m.graph / 2)), Some((1, 0)), "at {pct}%");
+            assert_eq!(
+                bar_hover(&rows, true, &shown, pct, (m.pad + 1, top + m.graph / 2)),
+                Some((1, 0)),
+                "at {pct}%"
+            );
         }
     }
 
@@ -2293,13 +3306,25 @@ mod tests {
             assert_eq!(places.rows.len(), full.len());
             assert_eq!(places.graphs.len(), GRAPHS);
             assert_eq!(places.below.len(), BARS as usize + 1);
-            assert!(places.rows.windows(2).all(|p| p[0] < p[1]), "rows out of order at {pct}%");
+            assert!(
+                places.rows.windows(2).all(|p| p[0] < p[1]),
+                "rows out of order at {pct}%"
+            );
             assert!(places.rows.last() < places.graphs.first());
             assert!(places.graphs.last() < places.below.first());
-            assert!(places.height <= most, "{} of {most} pixels at {pct}%", places.height);
+            assert!(
+                places.height <= most,
+                "{} of {most} pixels at {pct}%",
+                places.height
+            );
             assert_eq!(w, stats_measures(pct).width);
             // Fewer parts make a lower box, and none but the graphs still a box.
-            let few = stats_places(&rows(&fullest(), Parts { fps: true, ..NONE }), false, &[], pct);
+            let few = stats_places(
+                &rows(&fullest(), Parts { fps: true, ..NONE }),
+                false,
+                &[],
+                pct,
+            );
             assert!(few.height < places.height && few.graphs.is_empty());
             let only = stats_places(&[], true, &[], pct);
             assert_eq!(only.graphs.len(), GRAPHS);
@@ -2328,16 +3353,31 @@ mod tests {
             // space under the last graph is empty.
             let m = stats_measures(pct);
             let top = stats_places(&full, true, &[], pct).rows[0];
-            let lit = |x0: u32, x1: u32| (x0..x1).any(|x| (top..top + m.step).any(|y| canvas.pixel(x, y) != theme::BG));
+            let lit = |x0: u32, x1: u32| {
+                (x0..x1).any(|x| (top..top + m.step).any(|y| canvas.pixel(x, y) != theme::BG))
+            };
             assert!(lit(m.pad, w / 3), "no name at {pct}%");
             assert!(lit(w * 2 / 3, w - m.pad), "no number at {pct}%");
-            assert!((m.pad..w - m.pad).all(|x| canvas.pixel(x, drawn - 1 - border(pct)) == theme::BG));
-            for format in [DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R10G10B10A2_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT] {
+            assert!(
+                (m.pad..w - m.pad).all(|x| canvas.pixel(x, drawn - 1 - border(pct)) == theme::BG)
+            );
+            for format in [
+                DXGI_FORMAT_B8G8R8A8_UNORM,
+                DXGI_FORMAT_R8G8B8A8_UNORM,
+                DXGI_FORMAT_R10G10B10A2_UNORM,
+                DXGI_FORMAT_R16G16B16A16_FLOAT,
+            ] {
                 let pitch = (w * bpp(format).unwrap()).next_multiple_of(256) as usize;
-                assert_eq!(canvas.pack(format, pitch).expect("packed").len(), pitch * most as usize);
+                assert_eq!(
+                    canvas.pack(format, pitch).expect("packed").len(),
+                    pitch * most as usize
+                );
             }
             let pitch = (w * 4).next_multiple_of(256) as usize;
-            assert_eq!(canvas.pack_see(pitch, theme::BG).expect("packed").len(), pitch * most as usize);
+            assert_eq!(
+                canvas.pack_see(pitch, theme::BG).expect("packed").len(),
+                pitch * most as usize
+            );
         }
     }
 
@@ -2351,12 +3391,20 @@ mod tests {
             let places = stats_places(&[], true, &[], pct);
             let m = stats_measures(pct);
             let (left, right) = (m.pad, m.width - m.pad - 1);
-            let (first, second, third, fourth) = (places.graphs[0], places.graphs[1], places.graphs[2], places.graphs[3]);
+            let (first, second, third, fourth) = (
+                places.graphs[0],
+                places.graphs[1],
+                places.graphs[2],
+                places.graphs[3],
+            );
             // First graph, newest sample 1.0: its colour from the top down.
             assert_eq!(canvas.pixel(right, first), GRAPH_COLOURS[0]);
             assert_eq!(canvas.pixel(right, first + m.graph - 1), GRAPH_COLOURS[0]);
             // No sample further left: the graph's background.
-            assert_eq!(canvas.pixel(right - (m.width - 2 * m.pad) / 6, first + m.graph - 1), theme::GRAPH_BG);
+            assert_eq!(
+                canvas.pixel(right - (m.width - 2 * m.pad) / 6, first + m.graph - 1),
+                theme::GRAPH_BG
+            );
             // Second graph, 0.5: its background at the top, its colour at the bottom.
             assert_eq!(canvas.pixel(right, second), theme::GRAPH_BG);
             assert_eq!(canvas.pixel(right, second + m.graph - 1), GRAPH_COLOURS[1]);
@@ -2365,11 +3413,17 @@ mod tests {
             assert_eq!(canvas.pixel(right, third + m.graph - 1), theme::GRAPH_BG);
             // A full history reaches the graph's left edge, whatever the scale: right up to
             // the patch its name is written on, in the corner.
-            let name = Canvas::new(8, 8).unwrap().text_width(tr(GRAPH_NAMES[3]), Face::mono(text_px(9, pct), true)) as u32;
+            let name = Canvas::new(8, 8)
+                .unwrap()
+                .text_width(tr(GRAPH_NAMES[3]), Face::mono(text_px(9, pct), true))
+                as u32;
             let patch = name + 2 * border(pct) + 2;
             assert_eq!(canvas.pixel(left, fourth), theme::GRAPH_BG);
             assert_eq!(canvas.pixel(left + patch, fourth), GRAPH_COLOURS[3]);
-            assert_eq!(canvas.pixel(left + patch, fourth + m.graph - 1), GRAPH_COLOURS[3]);
+            assert_eq!(
+                canvas.pixel(left + patch, fourth + m.graph - 1),
+                GRAPH_COLOURS[3]
+            );
             assert_eq!(canvas.pixel(left - 1, fourth + m.graph - 1), theme::BG);
             // The box holds the graphs.
             assert!(fourth + m.graph < drawn);
@@ -2401,22 +3455,46 @@ mod tests {
     /// longer one is cut at the box's columns), all of them down it.
     #[test]
     fn the_notice_fits_its_box() {
-        let lines: Vec<String> = super::super::menu::warmup_notice(120).into_iter().chain(["W".repeat(80), "SHORT".to_owned()]).collect();
-        let columns = lines.iter().map(|l| l.len() as u32).max().unwrap().min(NOTICE_COLUMNS);
+        let lines: Vec<String> = super::super::menu::warmup_notice(120)
+            .into_iter()
+            .chain(["W".repeat(80), "SHORT".to_owned()])
+            .collect();
+        let columns = lines
+            .iter()
+            .map(|l| l.len() as u32)
+            .max()
+            .unwrap()
+            .min(NOTICE_COLUMNS);
         assert_eq!(columns, NOTICE_COLUMNS);
-        for kind in [Kind::Notice(columns, lines.len() as u32), Kind::Notice(5, 1)] {
-            let Kind::Notice(columns, count) = kind else { unreachable!() };
+        for kind in [
+            Kind::Notice(columns, lines.len() as u32),
+            Kind::Notice(5, 1),
+        ] {
+            let Kind::Notice(columns, count) = kind else {
+                unreachable!()
+            };
             for pct in SCALES {
                 let (w, h) = box_size(kind, pct);
                 let (left, top, px, step) = notice_measures(pct);
                 let canvas = render_notice(&lines[..count as usize], kind, pct).expect("a picture");
                 assert_eq!((canvas.width, canvas.height), (w, h));
                 let mut measure = Canvas::new(8, 8).unwrap();
-                let wide = measure.text_width(&"W".repeat(columns as usize), Face::mono(px, true)) as u32;
-                assert!(left + wide + left <= w, "{columns} columns: {wide} of {w} pixels at {pct}%");
-                assert!(top + count * step <= h - border(pct), "{count} lines at {pct}%");
+                let wide =
+                    measure.text_width(&"W".repeat(columns as usize), Face::mono(px, true)) as u32;
+                assert!(
+                    left + wide + left <= w,
+                    "{columns} columns: {wide} of {w} pixels at {pct}%"
+                );
+                assert!(
+                    top + count * step <= h - border(pct),
+                    "{count} lines at {pct}%"
+                );
                 // Nothing is drawn over the right border, nor under the last line's room.
-                assert!((top..h - border(pct)).all(|y| canvas.pixel(w - 1 - border(pct), y) == theme::BG), "{columns} columns at {pct}%");
+                assert!(
+                    (top..h - border(pct))
+                        .all(|y| canvas.pixel(w - 1 - border(pct), y) == theme::BG),
+                    "{columns} columns at {pct}%"
+                );
             }
         }
     }
@@ -2438,54 +3516,183 @@ mod tests {
         let lines = advice(&base);
         assert!(lines[1].starts_with("LIMIT: YOUR GPU"), "{lines:?}");
         assert!(lines[2].contains("TURN OFF RAY TRACING"), "{lines:?}");
-        let cpu = advice(&Sample { gpu_ms: 20.0, ..base });
-        assert!(cpu[1].starts_with("LIMIT: YOUR CPU") && cpu[1].contains("WAITS 30"), "{cpu:?}");
+        let cpu = advice(&Sample {
+            gpu_ms: 20.0,
+            ..base
+        });
+        assert!(
+            cpu[1].starts_with("LIMIT: YOUR CPU") && cpu[1].contains("WAITS 30"),
+            "{cpu:?}"
+        );
         // Waiting on an idle card (copying back) is not a busy card.
-        let copying = advice(&Sample { ms: 61.0, gpu_ms: 18.0, wait_ms: 16.0, ..base });
+        let copying = advice(&Sample {
+            ms: 61.0,
+            gpu_ms: 18.0,
+            wait_ms: 16.0,
+            ..base
+        });
         assert!(copying[1].starts_with("LIMIT: YOUR CPU"), "{copying:?}");
-        let waited = advice(&Sample { gpu_ms: 30.0, wait_ms: 15.0, ..base });
+        let waited = advice(&Sample {
+            gpu_ms: 30.0,
+            wait_ms: 15.0,
+            ..base
+        });
         assert!(waited[1].starts_with("LIMIT: YOUR GPU"), "{waited:?}");
-        let slow = advice(&Sample { gpu_ms: 20.0, ram_slow: Some((4800, 6000)), ..base });
-        assert!(slow[3].contains("RAM RUNS AT 4800 MT/S, ITS STICKS ARE MADE FOR 6000"), "{slow:?}");
+        let slow = advice(&Sample {
+            gpu_ms: 20.0,
+            ram_slow: Some((4800, 6000)),
+            ..base
+        });
+        assert!(
+            slow[3].contains("RAM RUNS AT 4800 MT/S, ITS STICKS ARE MADE FOR 6000"),
+            "{slow:?}"
+        );
         assert!(slow[4].contains("XMP OR EXPO"), "{slow:?}");
         // No longer than the box already shows (the frame generation help line).
-        assert!(slow[3..5].iter().all(|l| l.len() <= slow[2].len()), "{slow:?}");
-        let busy = advice(&Sample { making: 40, dropped: 12.0, vram: 10.0, ..base });
-        assert!(busy[1].starts_with("LIMIT: 40 SHADERS") && busy[3].starts_with("ALSO: YOUR GPU") && busy[5].starts_with("ALSO: WINDOWS VRAM BUDGET"), "{busy:?}");
+        assert!(
+            slow[3..5].iter().all(|l| l.len() <= slow[2].len()),
+            "{slow:?}"
+        );
+        let busy = advice(&Sample {
+            making: 40,
+            dropped: 12.0,
+            vram: 10.0,
+            ..base
+        });
+        assert!(
+            busy[1].starts_with("LIMIT: 40 SHADERS")
+                && busy[3].starts_with("ALSO: YOUR GPU")
+                && busy[5].starts_with("ALSO: WINDOWS VRAM BUDGET"),
+            "{busy:?}"
+        );
         assert_eq!(busy.len(), ADVICE_LINES);
-        let limited = advice(&Sample { vram: 6.0, budget: 6.0, windows_budget: 31.0, ..base });
-        assert!(limited[3].contains("DARNER'S VRAM LIMIT (6.0 OF 6.0 GB)"), "{limited:?}");
-        assert!(limited[4].contains("VIDEO MEMORY LIMIT IN F1"), "{limited:?}");
-        let pressed = advice(&Sample { vram: 7.9, budget: 6.0, windows_budget: 8.0, ..base });
-        assert!(pressed[3].contains("WINDOWS VRAM BUDGET NEARLY FULL (7.9 OF 8.0 GB)"), "{pressed:?}");
-        let unknown = advice(&Sample { vram: 6.0, budget: 6.0, windows_budget: 0.0, ..base });
-        assert!(!unknown.iter().any(|line| line.contains("VRAM")), "{unknown:?}");
-        let skipped = advice(&Sample { dropped: 47.0, ..base });
-        assert!(skipped[3].starts_with("NOTE: 47 DRAWS SKIPPED"), "{skipped:?}");
-        let capped = advice(&Sample { fps: 60.0, ms: 16.7, cap: 60.0, ..base });
+        let limited = advice(&Sample {
+            vram: 6.0,
+            budget: 6.0,
+            windows_budget: 31.0,
+            ..base
+        });
+        assert!(
+            limited[3].contains("DARNER'S VRAM LIMIT (6.0 OF 6.0 GB)"),
+            "{limited:?}"
+        );
+        assert!(
+            limited[4].contains("VIDEO MEMORY LIMIT IN F1"),
+            "{limited:?}"
+        );
+        let pressed = advice(&Sample {
+            vram: 7.9,
+            budget: 6.0,
+            windows_budget: 8.0,
+            ..base
+        });
+        assert!(
+            pressed[3].contains("WINDOWS VRAM BUDGET NEARLY FULL (7.9 OF 8.0 GB)"),
+            "{pressed:?}"
+        );
+        let unknown = advice(&Sample {
+            vram: 6.0,
+            budget: 6.0,
+            windows_budget: 0.0,
+            ..base
+        });
+        assert!(
+            !unknown.iter().any(|line| line.contains("VRAM")),
+            "{unknown:?}"
+        );
+        let skipped = advice(&Sample {
+            dropped: 47.0,
+            ..base
+        });
+        assert!(
+            skipped[3].starts_with("NOTE: 47 DRAWS SKIPPED"),
+            "{skipped:?}"
+        );
+        let capped = advice(&Sample {
+            fps: 60.0,
+            ms: 16.7,
+            cap: 60.0,
+            ..base
+        });
         assert!(capped[1].contains("CAP"), "{capped:?}");
-        let compiling = advice(&Sample { making: 247, gpu_ms: 39.0, ..base });
-        assert!(compiling[1].starts_with("LIMIT: 247 SHADERS") && !compiling.iter().any(|l| l.contains("CPU")), "{compiling:?}");
-        let commit = advice(&Sample { commit_left: Some(0.3), ..base });
-        assert!(commit[1].starts_with("WARNING: WINDOWS IS OUT OF MEMORY") && commit[2].contains("PAGE FILE"), "{commit:?}");
-        assert!(!advice(&Sample { commit_left: Some(12.0), ..base }).iter().any(|l| l.contains("PAGE FILE")));
-        let shared = advice(&Sample { shared: 7.4, shared_budget: 7.9, ..base });
-        assert!(shared[1].starts_with("WARNING: GPU SHARED MEMORY NEARLY FULL (7.4 OF 7.9 GB)"), "{shared:?}");
-        assert!(!advice(&Sample { shared: 4.0, shared_budget: 7.9, ..base }).iter().any(|l| l.contains("SHARED MEMORY")));
+        let compiling = advice(&Sample {
+            making: 247,
+            gpu_ms: 39.0,
+            ..base
+        });
+        assert!(
+            compiling[1].starts_with("LIMIT: 247 SHADERS")
+                && !compiling.iter().any(|l| l.contains("CPU")),
+            "{compiling:?}"
+        );
+        let commit = advice(&Sample {
+            commit_left: Some(0.3),
+            ..base
+        });
+        assert!(
+            commit[1].starts_with("WARNING: WINDOWS IS OUT OF MEMORY")
+                && commit[2].contains("PAGE FILE"),
+            "{commit:?}"
+        );
+        assert!(
+            !advice(&Sample {
+                commit_left: Some(12.0),
+                ..base
+            })
+            .iter()
+            .any(|l| l.contains("PAGE FILE"))
+        );
+        let shared = advice(&Sample {
+            shared: 7.4,
+            shared_budget: 7.9,
+            ..base
+        });
+        assert!(
+            shared[1].starts_with("WARNING: GPU SHARED MEMORY NEARLY FULL (7.4 OF 7.9 GB)"),
+            "{shared:?}"
+        );
+        assert!(
+            !advice(&Sample {
+                shared: 4.0,
+                shared_budget: 7.9,
+                ..base
+            })
+            .iter()
+            .any(|l| l.contains("SHARED MEMORY"))
+        );
         let first = FIRST_START.map(|line| tr(line).to_owned());
         // Every line fits the box across at every scale, in the weight it is drawn in.
         let mut measure = Canvas::new(8, 8).expect("a canvas");
         for pct in SCALES {
             let (w, _) = box_size(Kind::Advisor, pct);
             let (left, _, px, _) = advisor_measures(pct);
-            for (i, line) in lines.iter().chain(&cpu).chain(&busy).chain(&limited).chain(&pressed).chain(&skipped).chain(&capped).chain(&compiling).chain(&commit).chain(&first).enumerate() {
+            for (i, line) in lines
+                .iter()
+                .chain(&cpu)
+                .chain(&busy)
+                .chain(&limited)
+                .chain(&pressed)
+                .chain(&skipped)
+                .chain(&capped)
+                .chain(&compiling)
+                .chain(&commit)
+                .chain(&first)
+                .enumerate()
+            {
                 assert!(line.len() <= ADVICE_COLUMNS, "{line}");
                 let (_, bold) = advice_look(i, line);
                 let wide = measure.text_width(line, Face::mono(px, bold)) as u32;
-                assert!(left + wide + left <= w, "{line}: {wide} of {w} pixels at {pct}%");
+                assert!(
+                    left + wide + left <= w,
+                    "{line}: {wide} of {w} pixels at {pct}%"
+                );
             }
-            let widest = measure.text_width(&"W".repeat(ADVICE_COLUMNS), Face::mono(px, true)) as u32;
-            assert!(left + widest + left <= w, "{ADVICE_COLUMNS} columns at {pct}%");
+            let widest =
+                measure.text_width(&"W".repeat(ADVICE_COLUMNS), Face::mono(px, true)) as u32;
+            assert!(
+                left + widest + left <= w,
+                "{ADVICE_COLUMNS} columns at {pct}%"
+            );
         }
         // What limits is drawn as a warning, what helps as advice.
         assert_eq!(advice_look(0, &lines[0]), (theme::CYAN, true));
@@ -2499,16 +3706,25 @@ mod tests {
     /// first start's two lines) fits its buffers at every scale.
     #[test]
     fn the_advisor_is_as_high_as_its_lines() {
-        let lines: Vec<String> = (0..ADVICE_LINES + FIRST_START.len()).map(|i| format!("LINE {i}")).collect();
+        let lines: Vec<String> = (0..ADVICE_LINES + FIRST_START.len())
+            .map(|i| format!("LINE {i}"))
+            .collect();
         for pct in SCALES {
             let (w, most) = box_size(Kind::Advisor, pct);
             let (_, top, _, step) = advisor_measures(pct);
-            assert!(top + lines.len() as u32 * step + border(pct) <= most, "{} lines at {pct}%", lines.len());
+            assert!(
+                top + lines.len() as u32 * step + border(pct) <= most,
+                "{} lines at {pct}%",
+                lines.len()
+            );
             let (full, high) = render_advisor(&lines, pct).expect("a picture");
             let (_, low) = render_advisor(&lines[..3], pct).expect("a picture");
             assert_eq!((full.width, full.height), (w, most));
             assert!(low < high && high <= most);
-            assert_eq!((low, high), (advisor_height(3, pct), advisor_height(lines.len(), pct)));
+            assert_eq!(
+                (low, high),
+                (advisor_height(3, pct), advisor_height(lines.len(), pct))
+            );
             assert_eq!(full.pixel(w / 2, high - 1), theme::BORDER);
         }
     }
@@ -2519,17 +3735,27 @@ mod tests {
     #[test]
     #[ignore = "writes pictures; run with DARNER_PANEL_SHOT"]
     fn panel_pictures() {
-        let Some(dir) = std::env::var_os("DARNER_PANEL_SHOT") else { return };
+        let Some(dir) = std::env::var_os("DARNER_PANEL_SHOT") else {
+            return;
+        };
         let dir = std::path::Path::new(&dir);
-        let height = std::env::var("DARNER_PANEL_SHOT_HEIGHT").ok().and_then(|v| v.parse().ok()).unwrap_or(1080);
+        let height = std::env::var("DARNER_PANEL_SHOT_HEIGHT")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1080);
         let pct = ui_scale(height);
         let shot = |name: &str, canvas: &Canvas, h: u32| {
             let (w, pitch) = (canvas.width as usize, canvas.width as usize * 4);
-            let picture = canvas.pack(DXGI_FORMAT_R8G8B8A8_UNORM, pitch).expect("packed");
-            let mut ppm = format!("P6
+            let picture = canvas
+                .pack(DXGI_FORMAT_R8G8B8A8_UNORM, pitch)
+                .expect("packed");
+            let mut ppm = format!(
+                "P6
 {w} {h}
 255
-").into_bytes();
+"
+            )
+            .into_bytes();
             for y in 0..h as usize {
                 for x in 0..w {
                     ppm.extend_from_slice(&picture[y * pitch + x * 4..y * pitch + x * 4 + 3]);
@@ -2537,8 +3763,15 @@ mod tests {
             }
             std::fs::write(dir.join(format!("{name}.ppm")), ppm).unwrap();
         };
-        let history: Vec<Vec<f32>> = (0..GRAPHS).map(|g| (0..HISTORY).map(|i| 0.5 + 0.4 * ((i + g * 40) as f32 / 17.0).sin()).collect()).collect();
-        let (canvas, drawn) = render_stats(&rows(&fullest(), ALL), Some(&history), &[], pct).expect("a picture");
+        let history: Vec<Vec<f32>> = (0..GRAPHS)
+            .map(|g| {
+                (0..HISTORY)
+                    .map(|i| 0.5 + 0.4 * ((i + g * 40) as f32 / 17.0).sin())
+                    .collect()
+            })
+            .collect();
+        let (canvas, drawn) =
+            render_stats(&rows(&fullest(), ALL), Some(&history), &[], pct).expect("a picture");
         shot("panel-fullest", &canvas, drawn);
         let mut c = [0.0; COUNTERS];
         (c[1], c[3], c[10]) = (4000.0, 1200.0, 3120.0);
@@ -2546,7 +3779,13 @@ mod tests {
             ms: 36.4,
             worst: 52.0,
             c,
-            pc: Pc { cpu_game: 31.0, cpu_pc: 44.0, free: 14 << 30, total: 32 << 30, commit_left: 21 << 30 },
+            pc: Pc {
+                cpu_game: 31.0,
+                cpu_pc: 44.0,
+                free: 14 << 30,
+                total: 32 << 30,
+                commit_left: 21 << 30,
+            },
             private: 11 << 30,
             budget: 11 << 30,
             windows_budget: 11 << 30,
@@ -2557,19 +3796,56 @@ mod tests {
             output: [2560, 1440],
             upscaler: upscaler(Some(("quality", Some('K')))),
             framegen: generated(27.5, crate::streamline::FramegenReading::Dlss(Some(2))),
-            reflex: reflex_row(crate::streamline::ReflexReading::Active { mode: crate::streamline::ReflexMode::On, latency_us: Some(14_200) }),
+            reflex: reflex_row(crate::streamline::ReflexReading::Active {
+                mode: crate::streamline::ReflexMode::On,
+                latency_us: Some(14_200),
+            }),
             hdr: None,
             rays: ("panel.ray_tracing.off", false),
-            specs: ["CPU AMD RYZEN 7 7800X3D 8-CORE", "CPU 4.85 GHZ  16 THREADS", "RAM 32 GB  6000 MT/S  2 STICKS", "GPU GEFORCE RTX 5070  12 GB"].map(str::to_owned).to_vec(),
+            specs: [
+                "CPU AMD RYZEN 7 7800X3D 8-CORE",
+                "CPU 4.85 GHZ  16 THREADS",
+                "RAM 32 GB  6000 MT/S  2 STICKS",
+                "GPU GEFORCE RTX 5070  12 GB",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
             ..fullest()
         };
-        let (canvas, drawn) = render_stats(&rows(&usual, Parts { cost: false, ..ALL }), Some(&history), &[], pct).expect("a picture");
+        let (canvas, drawn) = render_stats(
+            &rows(&usual, Parts { cost: false, ..ALL }),
+            Some(&history),
+            &[],
+            pct,
+        )
+        .expect("a picture");
         shot("panel-usual", &canvas, drawn);
         let lines: Vec<String> = super::super::menu::warmup_notice(120);
-        let kind = Kind::Notice(lines.iter().map(|l| l.len() as u32).max().unwrap().min(NOTICE_COLUMNS), lines.len() as u32);
+        let kind = Kind::Notice(
+            lines
+                .iter()
+                .map(|l| l.len() as u32)
+                .max()
+                .unwrap()
+                .min(NOTICE_COLUMNS),
+            lines.len() as u32,
+        );
         let canvas = render_notice(&lines, kind, pct).expect("a picture");
         shot("notice", &canvas, canvas.height);
-        let sample = Sample { fps: 20.0, ms: 50.0, gpu_ms: 46.0, wait_ms: 1.0, budget: 10.0, windows_budget: 10.0, vram: 9.9, rays: true, dlss: Some("quality"), making: 40, dropped: 12.0, ..Sample::default() };
+        let sample = Sample {
+            fps: 20.0,
+            ms: 50.0,
+            gpu_ms: 46.0,
+            wait_ms: 1.0,
+            budget: 10.0,
+            windows_budget: 10.0,
+            vram: 9.9,
+            rays: true,
+            dlss: Some("quality"),
+            making: 40,
+            dropped: 12.0,
+            ..Sample::default()
+        };
         let mut lines = advice(&sample);
         lines.extend(FIRST_START.map(|line| tr(line).to_owned()));
         let (canvas, drawn) = render_advisor(&lines, pct).expect("a picture");
@@ -2579,17 +3855,35 @@ mod tests {
     /// A box in the corner keeps its margin, and stays in a picture smaller than it.
     #[test]
     fn a_corner_box_stays_in_the_picture() {
-        assert_eq!(corner(100, (264, 400), (1920, 1080), (false, false)), (10, 10));
-        assert_eq!(corner(275, (726, 1100), (3840, 2160), (false, false)), (28, 28));
+        assert_eq!(
+            corner(100, (264, 400), (1920, 1080), (false, false)),
+            (10, 10)
+        );
+        assert_eq!(
+            corner(275, (726, 1100), (3840, 2160), (false, false)),
+            (28, 28)
+        );
         assert_eq!(corner(100, (264, 400), (268, 300), (false, false)), (4, 0));
         // The top right corner: the same margin from the right edge.
-        assert_eq!(corner(100, (264, 400), (1920, 1080), (true, false)), (1920 - 264 - 10, 10));
-        assert_eq!(corner(275, (726, 1100), (3840, 2160), (true, false)), (3840 - 726 - 28, 28));
+        assert_eq!(
+            corner(100, (264, 400), (1920, 1080), (true, false)),
+            (1920 - 264 - 10, 10)
+        );
+        assert_eq!(
+            corner(275, (726, 1100), (3840, 2160), (true, false)),
+            (3840 - 726 - 28, 28)
+        );
         assert_eq!(corner(100, (264, 400), (268, 300), (true, false)), (0, 0));
         assert_eq!(corner(100, (264, 400), (200, 300), (true, false)), (0, 0));
         // The bottom corners: as far up from the bottom edge as the top ones are down.
-        assert_eq!(corner(100, (264, 400), (1920, 1080), (false, true)), (10, 1080 - 400 - 10));
-        assert_eq!(corner(100, (264, 400), (1920, 1080), (true, true)), (1920 - 264 - 10, 1080 - 400 - 10));
+        assert_eq!(
+            corner(100, (264, 400), (1920, 1080), (false, true)),
+            (10, 1080 - 400 - 10)
+        );
+        assert_eq!(
+            corner(100, (264, 400), (1920, 1080), (true, true)),
+            (1920 - 264 - 10, 1080 - 400 - 10)
+        );
         assert_eq!(corner(100, (264, 400), (268, 300), (true, true)), (0, 0));
     }
 }

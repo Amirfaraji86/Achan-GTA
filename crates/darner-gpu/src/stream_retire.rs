@@ -157,7 +157,14 @@ fn note_mapped(base: usize, len: usize, class: PoolClass, alloc_id: u64) {
     let mut g = ledger().write().unwrap_or_else(|e| e.into_inner());
     g.map_events += 1;
     for page in first..last {
-        if let Some(prev) = g.pages.insert(page, PageEntry { class, generation, alloc_id }) {
+        if let Some(prev) = g.pages.insert(
+            page,
+            PageEntry {
+                class,
+                generation,
+                alloc_id,
+            },
+        ) {
             let idx = prev.class as usize;
             g.live_by_class[idx] = g.live_by_class[idx].saturating_sub(1);
         }
@@ -278,7 +285,12 @@ pub(crate) fn ledger_snapshot_mib() -> ([f64; PoolClass::COUNT], f64, u64, u64) 
     for i in 0..PoolClass::COUNT {
         by_class[i] = to_mib(g.live_by_class[i]);
     }
-    (by_class, to_mib(g.peak_live_pages), g.map_events, g.unmap_events)
+    (
+        by_class,
+        to_mib(g.peak_live_pages),
+        g.map_events,
+        g.unmap_events,
+    )
 }
 
 /// Logs a concise telemetry line at most once every 5 seconds when active.
@@ -325,7 +337,10 @@ mod tests {
         assert_eq!(PoolClass::from_gdkx(0x21, 0x4), PoolClass::CpuOnly);
         assert_eq!(PoolClass::from_gdkx(0x03, 0x801), PoolClass::Unknown);
         assert_eq!(PoolClass::from_gdkx(0x183, 0x22004), PoolClass::Coherent);
-        assert_eq!(PoolClass::from_gdkx(0x283, 0x2404), PoolClass::WriteCombined);
+        assert_eq!(
+            PoolClass::from_gdkx(0x283, 0x2404),
+            PoolClass::WriteCombined
+        );
         assert_eq!(PoolClass::from_gdkx(0x23, 0x2004), PoolClass::GpuPrimary);
         assert_eq!(PoolClass::from_gdkx(0x27, 0x8404), PoolClass::WriteCombined);
         assert_eq!(PoolClass::from_gdkx(0x27, 0x1004), PoolClass::GpuPrimary);

@@ -835,7 +835,11 @@ pub(crate) mod tests {
                 color: [0.0, 1.0, 0.5, -0.25],
                 rects,
             },
-            Cmd::Predication { res: 42, at: 16, op: 1 },
+            Cmd::Predication {
+                res: 42,
+                at: 16,
+                op: 1,
+            },
         ]
     }
 

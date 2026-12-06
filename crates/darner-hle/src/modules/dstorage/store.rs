@@ -50,7 +50,8 @@ pub(crate) fn enabled() -> bool {
 /// well and the two compared (slow; for checking the store).
 pub(crate) fn check() -> bool {
     static CHECK: OnceLock<bool> = OnceLock::new();
-    *CHECK.get_or_init(|| std::env::var("DARNER_DSTORAGE_CACHE_CHECK").is_ok_and(|v| v.trim() == "1"))
+    *CHECK
+        .get_or_init(|| std::env::var("DARNER_DSTORAGE_CACHE_CHECK").is_ok_and(|v| v.trim() == "1"))
 }
 
 const MAGIC: &[u8; 16] = b"darner dstorage\0";
@@ -279,7 +280,14 @@ fn free_bytes(dir: &Path) -> Option<u64> {
     let wide: Vec<u16> = dir.as_os_str().encode_wide().chain([0]).collect();
     let mut free = 0u64;
     // SAFETY: a NUL-terminated path and an out value; the rest may be null.
-    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) };
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut free,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
     (ok != 0).then_some(free)
 }
 
@@ -299,7 +307,8 @@ fn index_record(key: &Key, loc: &Loc) -> [u8; INDEX_RECORD] {
 /// An index record read back, if its own CRC holds.
 fn parse_index_record(record: &[u8]) -> Option<(Key, Loc)> {
     let word = |at: usize| u32::from_le_bytes(record[at..at + 4].try_into().unwrap_or_default());
-    if record.len() != INDEX_RECORD || crc32(&record[..INDEX_RECORD - 4]) != word(INDEX_RECORD - 4) {
+    if record.len() != INDEX_RECORD || crc32(&record[..INDEX_RECORD - 4]) != word(INDEX_RECORD - 4)
+    {
         return None;
     }
     let loc = Loc {
@@ -430,7 +439,11 @@ impl Store {
                         break None;
                     }
                     let wait = std::time::Duration::from_secs(REPORT_EVERY);
-                    queue = self.wake.wait_timeout(queue, wait).unwrap_or_else(|e| e.into_inner()).0;
+                    queue = self
+                        .wake
+                        .wait_timeout(queue, wait)
+                        .unwrap_or_else(|e| e.into_inner())
+                        .0;
                 }
             };
             if reported.elapsed().as_secs() >= REPORT_EVERY {
@@ -442,7 +455,12 @@ impl Store {
                 continue;
             }
             let hash = entry.key.hash();
-            if self.index.read().unwrap_or_else(|e| e.into_inner()).contains_key(&hash) {
+            if self
+                .index
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains_key(&hash)
+            {
                 self.counts.duplicates.fetch_add(1, Relaxed);
                 continue;
             }
@@ -501,7 +519,9 @@ impl Store {
                 index.len()
             };
             self.counts.stored.fetch_add(1, Relaxed);
-            self.counts.stored_bytes.fetch_add(u64::from(loc.len), Relaxed);
+            self.counts
+                .stored_bytes
+                .fetch_add(u64::from(loc.len), Relaxed);
             self.entries.store(entries as u64, Relaxed);
             self.data_end.store(files.data_end, Relaxed);
         }
@@ -594,7 +614,9 @@ impl FileId {
 }
 
 fn fnv(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 /// What decides a request's decoded bytes.
@@ -605,12 +627,21 @@ impl Key {
     fn of(file: &FileId, request: &Request) -> Key {
         let mut key = [0u8; KEY];
         let decoding = request.options & (ZLIB | BCPACK);
-        let intermediate = if decoding & ZLIB != 0 { request.intermediate_size } else { 0 };
+        let intermediate = if decoding & ZLIB != 0 {
+            request.intermediate_size
+        } else {
+            0
+        };
         let words = [file.path_hash, file.size, file.time, request.offset];
         for (i, w) in words.iter().enumerate() {
             key[i * 8..i * 8 + 8].copy_from_slice(&w.to_le_bytes());
         }
-        let small = [request.source_size, intermediate, request.destination_size, decoding as u32];
+        let small = [
+            request.source_size,
+            intermediate,
+            request.destination_size,
+            decoding as u32,
+        ];
         for (i, w) in small.iter().enumerate() {
             key[32 + i * 4..36 + i * 4].copy_from_slice(&w.to_le_bytes());
         }
@@ -635,7 +666,11 @@ impl Store {
     /// zlib) from a file the store can tell apart, while the store is open.
     /// zlib alone is not stored: its inflate is a small part of the requests'
     /// time, and a hit would read more bytes than the source it saves.
-    pub(crate) fn wanted<'a>(&'static self, request: &Request, file: Option<&'a FileId>) -> Option<Wanted<'a>> {
+    pub(crate) fn wanted<'a>(
+        &'static self,
+        request: &Request,
+        file: Option<&'a FileId>,
+    ) -> Option<Wanted<'a>> {
         if request.options & BCPACK == 0 {
             return None;
         }
@@ -698,14 +733,23 @@ impl Wanted<'_> {
             return None;
         }
         let hash = self.key.hash();
-        let Some(loc) = store.index.read().unwrap_or_else(|e| e.into_inner()).get(&hash).copied() else {
+        let Some(loc) = store
+            .index
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&hash)
+            .copied()
+        else {
             store.counts.misses.fetch_add(1, Relaxed);
             return None;
         };
         match self.read(loc) {
             Ok(stored) => {
                 store.counts.hits.fetch_add(1, Relaxed);
-                store.counts.hit_bytes.fetch_add(u64::from(loc.len), Relaxed);
+                store
+                    .counts
+                    .hit_bytes
+                    .fetch_add(u64::from(loc.len), Relaxed);
                 Some(stored)
             }
             Err(Unread::NoReader) => {
@@ -762,7 +806,10 @@ impl Wanted<'_> {
                     readers.len() - 1
                 }
             };
-            readers[i].1.as_ref().map(|f| read_all_at(f, &mut record, loc.offset).is_ok())
+            readers[i]
+                .1
+                .as_ref()
+                .map(|f| read_all_at(f, &mut record, loc.offset).is_ok())
         });
         let Some(read) = read else {
             return Err(Unread::NoReader);
@@ -775,7 +822,11 @@ impl Wanted<'_> {
             && record[RECORD_HEAD..start] == *self.file.path.as_bytes()
             && record.len() - start == self.size as usize
             && crc32(&record[start..]) == loc.crc;
-        if ok { Ok(Stored { record, start }) } else { Err(Unread::Bad) }
+        if ok {
+            Ok(Stored { record, start })
+        } else {
+            Err(Unread::Bad)
+        }
     }
 
     /// A copy of `bytes` for the writer, if its queue has room for them.
@@ -808,7 +859,11 @@ impl Wanted<'_> {
             path: self.file.path.clone(),
             bytes,
         };
-        self.store.queue.lock().unwrap_or_else(|e| e.into_inner()).push_back(entry);
+        self.store
+            .queue
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push_back(entry);
         self.store.wake.notify_one();
     }
 
@@ -895,7 +950,11 @@ mod tests {
 
     fn lookup(store: &'static Store, id: &FileId, i: u64, size: u32) -> Option<Vec<u8>> {
         let r = request(2 << 1, i * 1000, size);
-        store.wanted(&r, Some(id)).unwrap().get().map(|s| s.bytes().to_vec())
+        store
+            .wanted(&r, Some(id))
+            .unwrap()
+            .get()
+            .map(|s| s.bytes().to_vec())
     }
 
     #[test]
@@ -912,7 +971,11 @@ mod tests {
         assert!(first.wanted(&zlib, Some(&id)).unwrap().get().is_none());
         // Not wanted at all: zlib alone, memory source, unknown file.
         assert!(first.wanted(&request(ZLIB, 0, 4096), Some(&id)).is_none());
-        assert!(first.wanted(&request(MEMORY_SOURCE | 2 << 1, 0, 4096), Some(&id)).is_none());
+        assert!(
+            first
+                .wanted(&request(MEMORY_SOURCE | 2 << 1, 0, 4096), Some(&id))
+                .is_none()
+        );
         assert!(first.wanted(&request(2 << 1, 0, 4096), None).is_none());
         // A later run.
         first.close();
@@ -922,10 +985,19 @@ mod tests {
         for i in 0..3 {
             let bytes = lookup(second, &id, i, 4096).unwrap();
             assert_eq!(bytes.len(), 4096);
-            assert!(bytes.iter().enumerate().all(|(b, &v)| v == (b as u64 + i) as u8));
+            assert!(
+                bytes
+                    .iter()
+                    .enumerate()
+                    .all(|(b, &v)| v == (b as u64 + i) as u8)
+            );
         }
         // Another file time or size is another file.
-        let other = FileId { time: id.time + 1, path: id.path.clone(), ..id };
+        let other = FileId {
+            time: id.time + 1,
+            path: id.path.clone(),
+            ..id
+        };
         assert!(lookup(second, &other, 0, 4096).is_none());
     }
 
@@ -977,7 +1049,10 @@ mod tests {
     #[test]
     fn a_truncated_data_file_drops_what_it_lost() {
         let (dir, id, store) = damaged(|dir| {
-            let file = OpenOptions::new().write(true).open(dir.join("data.bin")).unwrap();
+            let file = OpenOptions::new()
+                .write(true)
+                .open(dir.join("data.bin"))
+                .unwrap();
             file.set_len(data_start(2) + 10).unwrap();
         });
         assert_eq!(store.entries.load(Relaxed), 2);
@@ -991,7 +1066,10 @@ mod tests {
         let index = std::fs::metadata(cache.join("index.bin")).unwrap().len();
         assert_eq!(index, HEADER + 2 * INDEX_RECORD as u64);
         let data = std::fs::metadata(cache.join("data.bin")).unwrap().len();
-        assert_eq!(data, data_start(2) - (RECORD_HEAD + "d:\\title\\source.bin".len()) as u64);
+        assert_eq!(
+            data,
+            data_start(2) - (RECORD_HEAD + "d:\\title\\source.bin".len()) as u64
+        );
     }
 
     #[test]
@@ -1009,7 +1087,9 @@ mod tests {
         assert!(lookup(store, &id, 0, 4096).is_some());
         assert!(lookup(store, &id, 2, 4096).is_some());
         store.close();
-        let index = std::fs::metadata(dir.path().join("cache/index.bin")).unwrap().len();
+        let index = std::fs::metadata(dir.path().join("cache/index.bin"))
+            .unwrap()
+            .len();
         assert_eq!(index, HEADER + 2 * INDEX_RECORD as u64);
     }
 
@@ -1019,7 +1099,10 @@ mod tests {
         assert_eq!(store.entries.load(Relaxed), 0);
         assert!(lookup(store, &id, 0, 4096).is_none());
         let (_dir, id, store) = damaged(|dir| {
-            let file = OpenOptions::new().write(true).open(dir.join("index.bin")).unwrap();
+            let file = OpenOptions::new()
+                .write(true)
+                .open(dir.join("index.bin"))
+                .unwrap();
             file.set_len(10).unwrap();
         });
         assert_eq!(store.entries.load(Relaxed), 0);
@@ -1064,7 +1147,13 @@ mod tests {
         assert!(lookup(store, &id, 1, 4096).is_none());
         // Once full, nothing more is even copied for the writer.
         let r = request(2 << 1, 5000, 4096);
-        assert!(store.wanted(&r, Some(&id)).unwrap().keep(&[0; 4096]).is_none());
+        assert!(
+            store
+                .wanted(&r, Some(&id))
+                .unwrap()
+                .keep(&[0; 4096])
+                .is_none()
+        );
         wait(|| store.pending.load(Relaxed) == 0);
     }
 
@@ -1075,6 +1164,12 @@ mod tests {
         let store = Store::open(dir.path().join("cache"), 1 << 30);
         ready(store);
         let r = request(2 << 1, 0, 4096);
-        assert!(store.wanted(&r, Some(&id)).unwrap().keep(&[0; 100]).is_none());
+        assert!(
+            store
+                .wanted(&r, Some(&id))
+                .unwrap()
+                .keep(&[0; 100])
+                .is_none()
+        );
     }
 }

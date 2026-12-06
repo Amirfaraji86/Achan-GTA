@@ -14,11 +14,11 @@ use std::io;
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 
-use windows_sys::Win32::Foundation::CloseHandle;
 use crate::memcalls::sys::{
-    CreateFileMappingW, FILE_MAP_WRITE, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile,
-    PAGE_READWRITE, UnmapViewOfFile,
+    CreateFileMappingW, FILE_MAP_WRITE, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, PAGE_READWRITE,
+    UnmapViewOfFile,
 };
+use windows_sys::Win32::Foundation::CloseHandle;
 
 pub(crate) struct MappedStorage {
     at: MEMORY_MAPPED_VIEW_ADDRESS,
@@ -55,7 +55,12 @@ fn room_for(folder: &Path, len: u64, room: u64) -> io::Result<()> {
     }
     Err(io::Error::new(
         io::ErrorKind::StorageFull,
-        format!("{} MiB free on the drive: a {} MiB mirror file would leave less than {} MiB", free >> 20, len >> 20, room >> 20),
+        format!(
+            "{} MiB free on the drive: a {} MiB mirror file would leave less than {} MiB",
+            free >> 20,
+            len >> 20,
+            room >> 20
+        ),
     ))
 }
 
@@ -69,9 +74,16 @@ fn free_bytes(folder: &Path) -> Option<u64> {
     let wide = disk_space_path(folder);
     let mut free = 0u64;
     // SAFETY: a NUL-terminated path and one out value of ours; the others may be null.
-    (unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) } != 0).then_some(free)
+    (unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut free,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    } != 0)
+        .then_some(free)
 }
-
 
 /// Win32 requires a separator at the end of a UNC directory for the space query.
 fn disk_space_path(folder: &Path) -> Vec<u16> {
@@ -98,7 +110,10 @@ impl MappedStorage {
 
     fn leaving(folder: &Path, len: usize, room: u64) -> io::Result<Self> {
         if len == 0 {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty file-backed CPU storage"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "empty file-backed CPU storage",
+            ));
         }
         room_for(folder, len as u64, room)?;
         let file = tempfile::tempfile_in(folder)?;
@@ -106,7 +121,14 @@ impl MappedStorage {
         // SAFETY: our open, writable file has len zero-initialised bytes.
         // The view remains valid until Drop; the file stays open meanwhile.
         let at = unsafe {
-            let section = CreateFileMappingW(file.as_raw_handle(), std::ptr::null(), PAGE_READWRITE, 0, 0, std::ptr::null());
+            let section = CreateFileMappingW(
+                file.as_raw_handle(),
+                std::ptr::null(),
+                PAGE_READWRITE,
+                0,
+                0,
+                std::ptr::null(),
+            );
             if section.is_null() {
                 return Err(io::Error::last_os_error());
             }
@@ -150,7 +172,9 @@ pub(crate) fn remove_leftovers(folder: &Path) {
 impl Drop for MappedStorage {
     fn drop(&mut self) {
         // SAFETY: this is the live view created by new, owned by this value.
-        unsafe { UnmapViewOfFile(self.at); }
+        unsafe {
+            UnmapViewOfFile(self.at);
+        }
     }
 }
 
@@ -194,7 +218,10 @@ mod tests {
         for (folder, expected) in [
             (r"\\server\share\cache", r"\\server\share\cache\"),
             (r"\\server\share\cache\", r"\\server\share\cache\"),
-            (r"\\?\UNC\server\share\cache", r"\\?\UNC\server\share\cache\"),
+            (
+                r"\\?\UNC\server\share\cache",
+                r"\\?\UNC\server\share\cache\",
+            ),
             (r"\\?\C:\cache", r"\\?\C:\cache"),
         ] {
             let expected: Vec<u16> = expected.encode_utf16().chain([0]).collect();
@@ -217,9 +244,14 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let free = free_bytes(folder.path()).expect("free space of the temp folder's drive");
         // More room than the drive has, so refused whatever else writes or deletes meanwhile.
-        let error = MappedStorage::leaving(folder.path(), 4096, free.saturating_add(1 << 30)).err().expect("refused");
+        let error = MappedStorage::leaving(folder.path(), 4096, free.saturating_add(1 << 30))
+            .err()
+            .expect("refused");
         assert_eq!(error.kind(), io::ErrorKind::StorageFull);
-        assert!(error.raw_os_error().is_none(), "refused by the room check, not by the drive: {error}");
+        assert!(
+            error.raw_os_error().is_none(),
+            "refused by the room check, not by the drive: {error}"
+        );
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
         let made = MappedStorage::leaving(folder.path(), 4096, 0).unwrap();
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);

@@ -822,8 +822,14 @@ pub fn summary(rec: &Recommendation) -> String {
 /// The same as one short line for F1's box, without the reasons (`darner rig` has those):
 /// "Preset low for 7.2 GB video memory, RTX 20 series".
 pub fn short_summary(rec: &Recommendation) -> String {
-    let card = rec.rtx_series.map_or_else(String::new, |s| format!(", RTX {s} series"));
-    format!("Preset {} for {} video memory{card}", rec.preset, gb(rec.budget_mb))
+    let card = rec
+        .rtx_series
+        .map_or_else(String::new, |s| format!(", RTX {s} series"));
+    format!(
+        "Preset {} for {} video memory{card}",
+        rec.preset,
+        gb(rec.budget_mb)
+    )
 }
 
 /// What [`apply`] did.
@@ -1189,8 +1195,9 @@ fn hags_enabled(caps: u32) -> bool {
 #[cfg(windows)]
 fn kernel_hags() -> Option<bool> {
     use windows_sys::Wdk::Graphics::Direct3D::{
-        D3DKMT_CLOSEADAPTER, D3DKMT_OPENADAPTERFROMLUID, D3DKMT_QUERYADAPTERINFO, D3DKMT_WDDM_2_7_CAPS,
-        D3DKMTCloseAdapter, D3DKMTOpenAdapterFromLuid, D3DKMTQueryAdapterInfo, KMTQAITYPE_WDDM_2_7_CAPS,
+        D3DKMT_CLOSEADAPTER, D3DKMT_OPENADAPTERFROMLUID, D3DKMT_QUERYADAPTERINFO,
+        D3DKMT_WDDM_2_7_CAPS, D3DKMTCloseAdapter, D3DKMTOpenAdapterFromLuid,
+        D3DKMTQueryAdapterInfo, KMTQAITYPE_WDDM_2_7_CAPS,
     };
     use windows_sys::Win32::Foundation::LUID;
     // Wine's gdi32 has no D3DKMTQueryAdapterInfo before Wine 9: a call there faults.
@@ -1201,7 +1208,10 @@ fn kernel_hags() -> Option<bool> {
     // SAFETY: a plain DXGI query.
     let luid = unsafe { adapter.GetDesc1() }.ok()?.AdapterLuid;
     let mut open = D3DKMT_OPENADAPTERFROMLUID {
-        AdapterLuid: LUID { LowPart: luid.LowPart, HighPart: luid.HighPart },
+        AdapterLuid: LUID {
+            LowPart: luid.LowPart,
+            HighPart: luid.HighPart,
+        },
         hAdapter: 0,
     };
     // SAFETY: a structure of ours the call fills in.
@@ -1218,7 +1228,11 @@ fn kernel_hags() -> Option<bool> {
     // SAFETY: the adapter opened above and room for the caps asked for.
     let status = unsafe { D3DKMTQueryAdapterInfo(&mut query) };
     // SAFETY: the handle opened above, closed once.
-    unsafe { D3DKMTCloseAdapter(&D3DKMT_CLOSEADAPTER { hAdapter: open.hAdapter }) };
+    unsafe {
+        D3DKMTCloseAdapter(&D3DKMT_CLOSEADAPTER {
+            hAdapter: open.hAdapter,
+        })
+    };
     // SAFETY: the caps are one DWORD, and every bit pattern is one.
     (status == 0).then(|| hags_enabled(unsafe { caps.Anonymous.Value }))
 }
@@ -1727,7 +1741,13 @@ DARNER_PANEL=1
         assert!(summary(&rec).starts_with("Auto-detected base settings for your PC: tier 1"));
         assert!(summary(&rec).ends_with("You can change any of them, or run auto-detect again."));
         // F1's one line: no tier, no reasons, no jargon.
-        assert_eq!(short_summary(&rec), format!("Preset {} for 7.2 GB video memory, RTX 20 series", rec.preset));
+        assert_eq!(
+            short_summary(&rec),
+            format!(
+                "Preset {} for 7.2 GB video memory, RTX 20 series",
+                rec.preset
+            )
+        );
     }
 
     /// Resizable BAR from Vulkan's memory types: a CPU-writable video memory heap over 256 MB

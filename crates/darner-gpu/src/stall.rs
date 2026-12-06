@@ -31,7 +31,9 @@ pub(crate) fn presented() {
         return;
     }
     let start = *START.get_or_init(|| {
-        let _ = std::thread::Builder::new().name("darner stall report".into()).spawn(watch);
+        let _ = std::thread::Builder::new()
+            .name("darner stall report".into())
+            .spawn(watch);
         Instant::now()
     });
     LAST.store((start.elapsed().as_millis() as u64).max(1), Relaxed);
@@ -46,7 +48,9 @@ fn stalled(last_ms: u64, now_ms: u64) -> bool {
 }
 
 fn watch() {
-    let Some(start) = START.get().copied() else { return };
+    let Some(start) = START.get().copied() else {
+        return;
+    };
     loop {
         std::thread::sleep(Duration::from_secs(1));
         let last = LAST.load(Relaxed);
@@ -93,7 +97,12 @@ fn report(since_ms: u64, before: &[Thread], after: &[Thread]) {
     let named: Vec<String> = busy
         .iter()
         .take(8)
-        .map(|(id, name, ms)| format!("{} ({id}) {ms} ms", if name.is_empty() { "unnamed" } else { name }))
+        .map(|(id, name, ms)| {
+            format!(
+                "{} ({id}) {ms} ms",
+                if name.is_empty() { "unnamed" } else { name }
+            )
+        })
         .collect();
     tracing::warn!(
         "no frame shown for {:.1} s: over {:.1} s the process's {} threads used {} ms of CPU; the busiest: [{}] \
@@ -114,7 +123,8 @@ fn threads() -> Vec<Thread> {
         CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
     };
     use windows_sys::Win32::System::Threading::{
-        GetCurrentProcessId, GetThreadDescription, GetThreadTimes, OpenThread, THREAD_QUERY_LIMITED_INFORMATION,
+        GetCurrentProcessId, GetThreadDescription, GetThreadTimes, OpenThread,
+        THREAD_QUERY_LIMITED_INFORMATION,
     };
     let mut out = Vec::new();
     // SAFETY: a snapshot of our own, walked with a sized entry; handles opened here are closed,
@@ -125,7 +135,10 @@ fn threads() -> Vec<Thread> {
         if snapshot == INVALID_HANDLE_VALUE {
             return out;
         }
-        let mut entry = THREADENTRY32 { dwSize: size_of::<THREADENTRY32>() as u32, ..Default::default() };
+        let mut entry = THREADENTRY32 {
+            dwSize: size_of::<THREADENTRY32>() as u32,
+            ..Default::default()
+        };
         let mut more = Thread32First(snapshot, &mut entry) != 0;
         while more {
             if entry.th32OwnerProcessID == own {
@@ -138,11 +151,20 @@ fn threads() -> Vec<Thread> {
                         name = String::from_utf16_lossy(std::slice::from_raw_parts(text, len));
                         LocalFree(text.cast());
                     }
-                    let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+                    let zero = FILETIME {
+                        dwLowDateTime: 0,
+                        dwHighDateTime: 0,
+                    };
                     let (mut made, mut ended, mut kernel, mut user) = (zero, zero, zero, zero);
-                    let ft = |f: FILETIME| (u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime);
+                    let ft = |f: FILETIME| {
+                        (u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime)
+                    };
                     if GetThreadTimes(thread, &mut made, &mut ended, &mut kernel, &mut user) != 0 {
-                        out.push(Thread { id: entry.th32ThreadID, name, cpu: ft(kernel) + ft(user) });
+                        out.push(Thread {
+                            id: entry.th32ThreadID,
+                            name,
+                            cpu: ft(kernel) + ft(user),
+                        });
                     }
                     CloseHandle(thread);
                 }
@@ -172,10 +194,17 @@ mod tests {
 
     #[test]
     fn the_busiest_thread_comes_first() {
-        let t = |id, cpu| Thread { id, name: format!("t{id}"), cpu };
+        let t = |id, cpu| Thread {
+            id,
+            name: format!("t{id}"),
+            cpu,
+        };
         let before = [t(1, 0), t(2, 10_000_000), t(3, 5)];
         let after = [t(1, 30_000_000), t(2, 10_000_000), t(3, 5), t(4, 20_000)];
         let b = busy(&before, &after);
-        assert_eq!(b.iter().map(|x| (x.0, x.2)).collect::<Vec<_>>(), [(1, 3000), (4, 2)]);
+        assert_eq!(
+            b.iter().map(|x| (x.0, x.2)).collect::<Vec<_>>(),
+            [(1, 3000), (4, 2)]
+        );
     }
 }

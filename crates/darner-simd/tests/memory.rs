@@ -17,8 +17,20 @@ fn bytes(seed: u64, n: usize) -> Vec<u8> {
 }
 
 fn agree(k: &ByteKernels, a: &[u8], b: &[u8]) {
-    assert_eq!((k.common_prefix)(a, b), (SCALAR.common_prefix)(a, b), "common_prefix of {} and {} bytes", a.len(), b.len());
-    assert_eq!((k.differing_prefix)(a, b), (SCALAR.differing_prefix)(a, b), "differing_prefix of {} and {} bytes", a.len(), b.len());
+    assert_eq!(
+        (k.common_prefix)(a, b),
+        (SCALAR.common_prefix)(a, b),
+        "common_prefix of {} and {} bytes",
+        a.len(),
+        b.len()
+    );
+    assert_eq!(
+        (k.differing_prefix)(a, b),
+        (SCALAR.differing_prefix)(a, b),
+        "differing_prefix of {} and {} bytes",
+        a.len(),
+        b.len()
+    );
 }
 
 #[test]
@@ -57,7 +69,11 @@ fn a_differing_stretch_ends_at_the_first_equal_byte() {
     let a = bytes(3, 300);
     for end in 0..a.len() {
         // All different up to `end`, then equal.
-        let b: Vec<u8> = a.iter().enumerate().map(|(i, &x)| if i < end { !x } else { x }).collect();
+        let b: Vec<u8> = a
+            .iter()
+            .enumerate()
+            .map(|(i, &x)| if i < end { !x } else { x })
+            .collect();
         assert_eq!((k.differing_prefix)(&a, &b), end);
         agree(&k, &a, &b);
     }
@@ -105,7 +121,9 @@ fn random_pairs_agree_with_the_reference() {
 #[test]
 #[ignore = "benchmark"]
 fn scan_rate_scalar_against_vector() {
-    let Some(vector) = vector_kernels() else { return };
+    let Some(vector) = vector_kernels() else {
+        return;
+    };
     const LEN: usize = 64 << 10;
     const PASSES: usize = 2000;
     let a = bytes(1, LEN);
@@ -125,10 +143,23 @@ fn scan_rate_scalar_against_vector() {
         rounds[rounds.len() / 2]
     };
     for (name, scalar, vector, b) in [
-        ("common_prefix, unchanged", SCALAR.common_prefix, vector.common_prefix, &same),
-        ("differing_prefix, rewritten", SCALAR.differing_prefix, vector.differing_prefix, &other),
+        (
+            "common_prefix, unchanged",
+            SCALAR.common_prefix,
+            vector.common_prefix,
+            &same,
+        ),
+        (
+            "differing_prefix, rewritten",
+            SCALAR.differing_prefix,
+            vector.differing_prefix,
+            &other,
+        ),
     ] {
         let (before, after) = (rate(scalar, b), rate(vector, b));
-        println!("{name:<28}: scalar {before:6.2} GB/s, vector {after:6.2} GB/s ({:.1}x)", after / before);
+        println!(
+            "{name:<28}: scalar {before:6.2} GB/s, vector {after:6.2} GB/s ({:.1}x)",
+            after / before
+        );
     }
 }

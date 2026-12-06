@@ -99,7 +99,9 @@ impl Drop for Line {
         let bytes = std::mem::take(&mut self.bytes);
         // (Counted before the send: the writing thread may write it at once.)
         self.counters.queued.fetch_add(1, Ordering::Relaxed);
-        if let Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) = self.queue.try_send((self.to, bytes)) {
+        if let Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) =
+            self.queue.try_send((self.to, bytes))
+        {
             self.counters.queued.fetch_sub(1, Ordering::Relaxed);
             self.counters.dropped.fetch_add(1, Ordering::Relaxed);
         }
@@ -170,7 +172,11 @@ pub fn flush(most: std::time::Duration) {
     COUNTERS.flush(most);
 }
 
-fn resolve_filter(darner_log: Option<&str>, rust_log: Option<&str>, default_level: &str) -> EnvFilter {
+fn resolve_filter(
+    darner_log: Option<&str>,
+    rust_log: Option<&str>,
+    default_level: &str,
+) -> EnvFilter {
     darner_log
         .or(rust_log)
         .and_then(|v| EnvFilter::try_new(v).ok())
@@ -183,27 +189,39 @@ fn sync_enabled(value: Option<&std::ffi::OsStr>) -> bool {
 
 pub fn init(default_level: &str) {
     let darner_log = std::env::var("DARNER_LOG").ok();
-    let rust_log = darner_log.is_none().then(|| std::env::var("RUST_LOG").ok()).flatten();
+    let rust_log = darner_log
+        .is_none()
+        .then(|| std::env::var("RUST_LOG").ok())
+        .flatten();
     let filter = resolve_filter(darner_log.as_deref(), rust_log.as_deref(), default_level);
     // (Opened again right after it was made: a virus scanner may hold a new
     // file for a moment, so a refusal is tried again a few times.)
     let open = |path: &std::ffi::OsString| {
         let mut tries = 0;
         loop {
-            match std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            match std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+            {
                 Ok(file) => return Some(file),
                 Err(_) if tries < 20 => {
                     tries += 1;
                     std::thread::sleep(std::time::Duration::from_millis(50));
                 }
                 Err(e) => {
-                    let _ = writeln!(std::io::stderr().lock(), "DARNER_LOG_FILE: no log file ({e}); this run logs to this window only");
+                    let _ = writeln!(
+                        std::io::stderr().lock(),
+                        "DARNER_LOG_FILE: no log file ({e}); this run logs to this window only"
+                    );
                     return None;
                 }
             }
         }
     };
-    let file = std::env::var_os("DARNER_LOG_FILE").filter(|path| !path.is_empty()).and_then(|path| open(&path));
+    let file = std::env::var_os("DARNER_LOG_FILE")
+        .filter(|path| !path.is_empty())
+        .and_then(|path| open(&path));
     let sync = sync_enabled(std::env::var_os("DARNER_LOG_SYNC").as_deref());
     if !sync {
         let (queue, lines) = std::sync::mpsc::sync_channel::<(To, Vec<u8>)>(QUEUE);
@@ -218,19 +236,33 @@ pub fn init(default_level: &str) {
                 tracing_subscriber::fmt::layer()
                     .with_target(true)
                     .with_ansi(false)
-                    .with_writer(Queued { to: To::File, queue: queue.clone(), counters: &COUNTERS })
+                    .with_writer(Queued {
+                        to: To::File,
+                        queue: queue.clone(),
+                        counters: &COUNTERS,
+                    })
             });
             let _ = tracing_subscriber::registry()
                 .with(CAP)
                 .with(filter)
-                .with(tracing_subscriber::fmt::layer().with_target(true).with_writer(Queued { to: To::Console, queue, counters: &COUNTERS }))
+                .with(
+                    tracing_subscriber::fmt::layer()
+                        .with_target(true)
+                        .with_writer(Queued {
+                            to: To::Console,
+                            queue,
+                            counters: &COUNTERS,
+                        }),
+                )
                 .with(file_layer)
                 .try_init();
             return;
         }
         // No thread for the lines: written where they are logged after all
         // (the file was handed to the thread that did not start).
-        let file = std::env::var_os("DARNER_LOG_FILE").filter(|path| !path.is_empty()).and_then(|path| open(&path));
+        let file = std::env::var_os("DARNER_LOG_FILE")
+            .filter(|path| !path.is_empty())
+            .and_then(|path| open(&path));
         init_sync(filter, file);
         return;
     }
@@ -248,7 +280,11 @@ fn init_sync(filter: EnvFilter, file: Option<std::fs::File>) {
     let _ = tracing_subscriber::registry()
         .with(CAP)
         .with(filter)
-        .with(tracing_subscriber::fmt::layer().with_target(true).with_writer(std::io::stderr))
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_target(true)
+                .with_writer(std::io::stderr),
+        )
         .with(file)
         .try_init();
 }
@@ -264,8 +300,16 @@ mod tests {
     fn queued_lines_reach_console_and_file_in_order_and_empty_drops_send_nothing() {
         static C: Counters = Counters::new();
         let (tx, rx) = std::sync::mpsc::sync_channel(8);
-        let console_writer = Queued { to: To::Console, queue: tx.clone(), counters: &C };
-        let file_writer = Queued { to: To::File, queue: tx, counters: &C };
+        let console_writer = Queued {
+            to: To::Console,
+            queue: tx.clone(),
+            counters: &C,
+        };
+        let file_writer = Queued {
+            to: To::File,
+            queue: tx,
+            counters: &C,
+        };
 
         drop(console_writer.make_writer());
         assert_eq!(C.queued.load(Ordering::Relaxed), 0);
@@ -291,7 +335,11 @@ mod tests {
     fn full_queue_drops_without_blocking_and_reports_the_count_on_both_outputs() {
         static C: Counters = Counters::new();
         let (tx, rx) = std::sync::mpsc::sync_channel(2);
-        let writer = Queued { to: To::Console, queue: tx, counters: &C };
+        let writer = Queued {
+            to: To::Console,
+            queue: tx,
+            counters: &C,
+        };
 
         for n in 1..=5 {
             writeln!(writer.make_writer(), "line {n}").unwrap();
@@ -323,20 +371,31 @@ mod tests {
         static C: Counters = Counters::new();
         let (tx, rx) = std::sync::mpsc::sync_channel(4);
         drop(rx);
-        let writer = Queued { to: To::Console, queue: tx, counters: &C };
+        let writer = Queued {
+            to: To::Console,
+            queue: tx,
+            counters: &C,
+        };
         writeln!(writer.make_writer(), "lost").unwrap();
 
         assert_eq!(C.queued.load(Ordering::Relaxed), 0);
         assert_eq!(C.dropped.load(Ordering::Relaxed), 1);
         // flush waits only while written < queued; with the rollback both are 0, so it returns at once.
-        assert_eq!(C.written.load(Ordering::Acquire), C.queued.load(Ordering::Relaxed));
+        assert_eq!(
+            C.written.load(Ordering::Acquire),
+            C.queued.load(Ordering::Relaxed)
+        );
     }
 
     #[test]
     fn flush_waits_for_pending_lines_and_stops_at_the_timeout() {
         static C: Counters = Counters::new();
         let (tx, rx) = std::sync::mpsc::sync_channel(4);
-        let writer = Queued { to: To::Console, queue: tx, counters: &C };
+        let writer = Queued {
+            to: To::Console,
+            queue: tx,
+            counters: &C,
+        };
         writeln!(writer.make_writer(), "pending").unwrap();
 
         let start = Instant::now();
@@ -371,7 +430,12 @@ mod tests {
     #[test]
     fn sync_mode_is_on_only_for_one() {
         assert!(sync_enabled(Some(OsStr::new("1"))));
-        for off in [None, Some(OsStr::new("")), Some(OsStr::new("0")), Some(OsStr::new("true"))] {
+        for off in [
+            None,
+            Some(OsStr::new("")),
+            Some(OsStr::new("0")),
+            Some(OsStr::new("true")),
+        ] {
             assert!(!sync_enabled(off), "{off:?}");
         }
     }

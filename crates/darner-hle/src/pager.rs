@@ -96,7 +96,9 @@ pub fn open(base: usize, len: usize) {
 }
 
 fn title() -> &'static Title {
-    TITLE.get().expect("the arena is installed before the title runs")
+    TITLE
+        .get()
+        .expect("the arena is installed before the title runs")
 }
 
 /// The title's lock, held while this lives.
@@ -219,8 +221,9 @@ impl Buddy {
 
     /// A block of 2^`order` pages: the lowest free one that fits.
     fn take(&mut self, order: usize) -> Option<u32> {
-        let (mut k, at) =
-            (order..=MAX_ORDER).filter_map(|k| Some((k, *self.free[k].first()?))).min_by_key(|&(_, at)| at)?;
+        let (mut k, at) = (order..=MAX_ORDER)
+            .filter_map(|k| Some((k, *self.free[k].first()?)))
+            .min_by_key(|&(_, at)| at)?;
         self.free[k].remove(&at);
         while k > order {
             k -= 1;
@@ -388,15 +391,26 @@ impl State {
             self.buddy.give(page, order);
             return None;
         }
-        self.blocks.insert(page, Block { order: order as u8, kind, committed });
+        self.blocks.insert(
+            page,
+            Block {
+                order: order as u8,
+                kind,
+                committed,
+            },
+        );
         Some(self.address(page))
     }
 
     /// Gives back the block at `address` handed out as `kind` for `bytes`.
     fn unblock(&mut self, address: usize, bytes: u64, kind: Kind, what: &str) -> Option<Block> {
-        let page = self.page_of(address).filter(|&p| self.address(p) == address);
+        let page = self
+            .page_of(address)
+            .filter(|&p| self.address(p) == address);
         let Some((page, b)) = page.and_then(|p| Some((p, *self.blocks.get(&p)?))) else {
-            breach(format_args!("{what}: {address:#x}+{bytes:#x} is no block handed out; nothing is given back"));
+            breach(format_args!(
+                "{what}: {address:#x}+{bytes:#x} is no block handed out; nothing is given back"
+            ));
             return None;
         };
         if b.kind != kind || (PAGE << b.order) < round64k(bytes) as usize {
@@ -414,7 +428,11 @@ impl State {
     }
 
     fn index(&mut self, page: u32, s: Small, on: bool) {
-        let run = if s.used == u16::MAX { 0 } else { longest_free(s.used).1 } as usize;
+        let run = if s.used == u16::MAX {
+            0
+        } else {
+            longest_free(s.used).1
+        } as usize;
         if run == 0 {
             return;
         }
@@ -438,10 +456,13 @@ impl State {
     /// unless it stands at the budget.
     fn slots(&mut self, t: &Locked, n: u32, gpu: bool) -> Option<usize> {
         if n <= 15 {
-            let found = (n as usize..=16).filter_map(|run| self.runs[usize::from(gpu)][run].first().copied()).min();
+            let found = (n as usize..=16)
+                .filter_map(|run| self.runs[usize::from(gpu)][run].first().copied())
+                .min();
             if let Some(page) = found {
                 let mut s = self.small[&page];
-                let slot = first_fit(s.used, n).expect("a page indexed by its longest free run has it");
+                let slot =
+                    first_fit(s.used, n).expect("a page indexed by its longest free run has it");
                 s.used |= (((1u32 << n) - 1) as u16) << slot;
                 self.set_small(page, s);
                 return Some(self.address(page) + slot as usize * SLOT);
@@ -457,7 +478,13 @@ impl State {
             return None;
         }
         t.set_used(t.used() + PAGE as u64);
-        self.set_small(page, Small { gpu, used: ((1u32 << n) - 1) as u16 });
+        self.set_small(
+            page,
+            Small {
+                gpu,
+                used: ((1u32 << n) - 1) as u16,
+            },
+        );
         Some(self.address(page))
     }
 
@@ -466,12 +493,16 @@ impl State {
     /// and takes 64 KiB from the title's count.
     fn unslot(&mut self, t: &Locked, address: usize, n: u32, what: &str) {
         let Some(page) = self.page_of(address) else {
-            breach(format_args!("{what}: {address:#x} is outside the arena; nothing is given back"));
+            breach(format_args!(
+                "{what}: {address:#x} is outside the arena; nothing is given back"
+            ));
             return;
         };
         let slot = ((address - self.address(page)) / SLOT) as u32;
         if n == 0 || slot + n > 16 || address % SLOT != 0 {
-            breach(format_args!("{what}: {n} slots from {address:#x} do not lie in one small page; nothing is given back"));
+            breach(format_args!(
+                "{what}: {n} slots from {address:#x} do not lie in one small page; nothing is given back"
+            ));
             return;
         }
         if !self.small.contains_key(&page) {
@@ -480,10 +511,18 @@ impl State {
                     let gpu = b.kind == Kind::Gpu;
                     self.blocks.remove(&page);
                     // Its 64 KiB stay counted, as the small page's.
-                    self.set_small(page, Small { gpu, used: u16::MAX });
+                    self.set_small(
+                        page,
+                        Small {
+                            gpu,
+                            used: u16::MAX,
+                        },
+                    );
                 }
                 _ => {
-                    breach(format_args!("{what}: {n} slots from {address:#x}, a page that is no small page; nothing is given back"));
+                    breach(format_args!(
+                        "{what}: {n} slots from {address:#x}, a page that is no small page; nothing is given back"
+                    ));
                     return;
                 }
             }
@@ -533,7 +572,8 @@ fn slots_for(size: u64) -> u32 {
 pub unsafe fn alloc_map(map: *mut u8) -> bool {
     let t = Locked::take();
     // SAFETY: the map's header and chunks, by the contract.
-    let (virtuals, physicals) = unsafe { (usize::from(map.read()), usize::from(map.add(1).read())) };
+    let (virtuals, physicals) =
+        unsafe { (usize::from(map.read()), usize::from(map.add(1).read())) };
     let count = virtuals + physicals;
     // SAFETY: as above.
     let size = |i: usize| unsafe { chunk(map, i).add(2).read_unaligned() };
@@ -555,14 +595,20 @@ pub unsafe fn alloc_map(map: *mut u8) -> bool {
     }
     let mut g = state();
     let Some(st) = g.as_mut() else {
-        breach(format_args!("a resource map's hand-out before the arena was opened; it is refused"));
+        breach(format_args!(
+            "a resource map's hand-out before the arena was opened; it is refused"
+        ));
         return false;
     };
     let mut done = 0;
     for i in 0..count {
         let s = size(i);
         let gpu = i >= virtuals;
-        let at = if s < BIG { st.slots(&t, slots_for(s), gpu) } else { st.block(round64k(s), if gpu { Kind::Gpu } else { Kind::Cpu }) };
+        let at = if s < BIG {
+            st.slots(&t, slots_for(s), gpu)
+        } else {
+            st.block(round64k(s), if gpu { Kind::Gpu } else { Kind::Cpu })
+        };
         let Some(at) = at else { break };
         // SAFETY: as above.
         unsafe { chunk(map, i).add(1).write_unaligned(at as u64) };
@@ -591,7 +637,11 @@ pub unsafe fn alloc_map(map: *mut u8) -> bool {
     }
     t.peak();
     // SAFETY: as above; the map's base is its first chunk's address.
-    unsafe { map.add(8).cast::<u64>().write_unaligned(map.add(24).cast::<u64>().read_unaligned()) };
+    unsafe {
+        map.add(8)
+            .cast::<u64>()
+            .write_unaligned(map.add(24).cast::<u64>().read_unaligned())
+    };
     true
 }
 
@@ -604,13 +654,20 @@ pub unsafe fn alloc_map(map: *mut u8) -> bool {
 pub unsafe fn free_map(map: *mut u8) {
     let t = Locked::take();
     // SAFETY: the map's header, by the contract.
-    let (mut virtuals, physicals, kept) =
-        unsafe { (usize::from(map.read()), usize::from(map.add(1).read()), map.add(2).cast::<u16>().read_unaligned()) };
+    let (mut virtuals, physicals, kept) = unsafe {
+        (
+            usize::from(map.read()),
+            usize::from(map.add(1).read()),
+            map.add(2).cast::<u16>().read_unaligned(),
+        )
+    };
     // SAFETY: the map's chunks.
     let field = |i: usize, f: usize| unsafe { chunk(map, i).add(f).read_unaligned() };
     let mut g = state();
     let Some(st) = g.as_mut() else {
-        breach(format_args!("a resource map's release before the arena was opened; nothing is given back"));
+        breach(format_args!(
+            "a resource map's release before the arena was opened; nothing is given back"
+        ));
         return;
     };
     let first_physical = virtuals;
@@ -619,7 +676,9 @@ pub unsafe fn free_map(map: *mut u8) {
         trim(st, &t, field(i, 1) as usize, field(i, 2), kept);
         virtuals -= 1;
     } else if kept != 0 {
-        breach(format_args!("a map with a page count and no virtual chunk; the count is not read"));
+        breach(format_args!(
+            "a map with a page count and no virtual chunk; the count is not read"
+        ));
     }
     for i in 0..virtuals + physicals {
         let (at, size) = (field(i, 1) as usize, field(i, 2));
@@ -629,7 +688,15 @@ pub unsafe fn free_map(map: *mut u8) {
             continue;
         }
         let bytes = round64k(size);
-        if st.unblock(at, bytes, if gpu { Kind::Gpu } else { Kind::Cpu }, "a map's chunk").is_some() {
+        if st
+            .unblock(
+                at,
+                bytes,
+                if gpu { Kind::Gpu } else { Kind::Cpu },
+                "a map's chunk",
+            )
+            .is_some()
+        {
             t.set_used(t.used().wrapping_sub(bytes));
         }
     }
@@ -641,11 +708,15 @@ fn trim(st: &mut State, t: &Locked, at: usize, size: u64, kept: u16) {
     let gone = (size.wrapping_add(4095) & !0xFFFF).wrapping_sub(keep);
     if size >= BIG {
         let Some(page) = st.page_of(at).filter(|&p| st.address(p) == at) else {
-            breach(format_args!("a trim of {at:#x}+{size:#x}, which is no block; nothing is given back"));
+            breach(format_args!(
+                "a trim of {at:#x}+{size:#x}, which is no block; nothing is given back"
+            ));
             return;
         };
         let Some(b) = st.blocks.get(&page).copied() else {
-            breach(format_args!("a trim of {at:#x}+{size:#x}, which is no block; nothing is given back"));
+            breach(format_args!(
+                "a trim of {at:#x}+{size:#x}, which is no block; nothing is given back"
+            ));
             return;
         };
         if b.order != 0 || gone != 0 {
@@ -656,16 +727,28 @@ fn trim(st: &mut State, t: &Locked, at: usize, size: u64, kept: u16) {
             return;
         }
         if kept & 0xF != 0 {
-            st.unslot(t, at + (usize::from(kept) << 12), 16 - u32::from(kept & 0xF), "a trim");
+            st.unslot(
+                t,
+                at + (usize::from(kept) << 12),
+                16 - u32::from(kept & 0xF),
+                "a trim",
+            );
         }
         return;
     }
     if gone != 0 {
-        breach(format_args!("a trim of the small chunk {at:#x}+{size:#x} to {kept} slots; its slots past those go back"));
+        breach(format_args!(
+            "a trim of the small chunk {at:#x}+{size:#x} to {kept} slots; its slots past those go back"
+        ));
     }
     let n = slots_for(size);
     if u32::from(kept) < n {
-        st.unslot(t, at + (usize::from(kept) << 12), n - u32::from(kept), "a trim of a small chunk");
+        st.unslot(
+            t,
+            at + (usize::from(kept) << 12),
+            n - u32::from(kept),
+            "a trim of a small chunk",
+        );
     }
 }
 
@@ -674,7 +757,10 @@ fn trim(st: &mut State, t: &Locked, at: usize, size: u64, kept: u16) {
 fn breach(what: std::fmt::Arguments) {
     let n = BREACHES.fetch_add(1, Relaxed);
     if n < 64 {
-        tracing::error!("stream arena: {what} (an invariant broken; {} so far)", n + 1);
+        tracing::error!(
+            "stream arena: {what} (an invariant broken; {} so far)",
+            n + 1
+        );
     }
 }
 
@@ -762,22 +848,42 @@ pub unsafe fn replace(h: Hooks) -> Result<(), String> {
     ] {
         // SAFETY: the caller's mapped image.
         if unsafe { std::slice::from_raw_parts(at as *const u8, entry.len()) } != entry {
-            return Err(format!("{name} at {at:#x} is not the code the table names; the pager is the title's"));
+            return Err(format!(
+                "{name} at {at:#x} is not the code the table names; the pager is the title's"
+            ));
         }
     }
     let _ = HOOKS.set(h);
     install(h.title);
     for (name, (at, entry), to) in [
         ("xmem_pager_init", h.init, pager_init as *const () as usize),
-        ("xmem_pager_alloc_resource_map", h.alloc_map, pager_alloc_map as *const () as usize),
-        ("xmem_pager_free_resource_map", h.free_map, pager_free_map as *const () as usize),
-        ("xmem_pager_span_encode", h.span_encode, pager_span_encode as *const () as usize),
-        ("xmem_readback_item_alloc_dest_q", h.readback_dest, readback_dest as *const () as usize),
+        (
+            "xmem_pager_alloc_resource_map",
+            h.alloc_map,
+            pager_alloc_map as *const () as usize,
+        ),
+        (
+            "xmem_pager_free_resource_map",
+            h.free_map,
+            pager_free_map as *const () as usize,
+        ),
+        (
+            "xmem_pager_span_encode",
+            h.span_encode,
+            pager_span_encode as *const () as usize,
+        ),
+        (
+            "xmem_readback_item_alloc_dest_q",
+            h.readback_dest,
+            readback_dest as *const () as usize,
+        ),
     ] {
         // SAFETY: compared above; by the caller's promise nothing runs yet.
         if let Err(e) = unsafe { darner_loader::callhook::replace_function(at, entry, to) } {
             // Some replaced and not all: hand-outs and releases would go to two allocators.
-            panic!("stream arena: {name} at {at:#x} not replaced after its entry was compared: {e}");
+            panic!(
+                "stream arena: {name} at {at:#x} not replaced after its entry was compared: {e}"
+            );
         }
     }
     Ok(())
@@ -796,14 +902,27 @@ extern "system" fn pager_init(window_size: u64, _pool_size: u64) -> u64 {
         return 0;
     }
     let (pre, pre_size) = (read(h.prereserved), read(h.prereserved_size));
-    let size = if pre != 0 && pre_size != 0 { pre_size } else { window_size } as usize;
+    let size = if pre != 0 && pre_size != 0 {
+        pre_size
+    } else {
+        window_size
+    } as usize;
     const MEM_RESERVE: u32 = 0x2000;
     // As the title's pool is asked for: graphics memory (flags 0x23), read
     // and write for both processors (0x2004), so shader writes there are
     // treated as the pool's were.
-    let arena = crate::modules::xmem::XMemVirtualAlloc(std::ptr::null_mut(), size, MEM_RESERVE, 0x23, 0x2004);
+    let arena = crate::modules::xmem::XMemVirtualAlloc(
+        std::ptr::null_mut(),
+        size,
+        MEM_RESERVE,
+        0x23,
+        0x2004,
+    );
     if arena.is_null() {
-        tracing::error!(len = format_args!("{size:#x}"), "stream arena: the arena could not be reserved; the pager's windows stay unset");
+        tracing::error!(
+            len = format_args!("{size:#x}"),
+            "stream arena: the arena could not be reserved; the pager's windows stay unset"
+        );
         return 0;
     }
     open(arena as usize, size);
@@ -879,21 +998,43 @@ extern "system" fn readback_dest(item: *mut u8) -> u64 {
             || (format.wrapping_sub(0x5E) as u8) < 6
             || (format.wrapping_sub(0x79) as u8) < 4;
         let shift = u32::from(bc) * 2;
-        let width = blocks(u32::from(item.add(8).cast::<u16>().read_unaligned()), format, 0);
-        let height = blocks(u32::from(item.add(0xA).cast::<u16>().read_unaligned()), format, 0);
-        let row = (bits(format).wrapping_mul(width) >> ((shift ^ 3) & 31)).wrapping_add(0xFF) & 0xFFFF_FF00;
+        let width = blocks(
+            u32::from(item.add(8).cast::<u16>().read_unaligned()),
+            format,
+            0,
+        );
+        let height = blocks(
+            u32::from(item.add(0xA).cast::<u16>().read_unaligned()),
+            format,
+            0,
+        );
+        let row = (bits(format).wrapping_mul(width) >> ((shift ^ 3) & 31)).wrapping_add(0xFF)
+            & 0xFFFF_FF00;
         let pitch = if row >= 0x101 { row } else { 0x100 };
         item.add(0x58).cast::<u32>().write_unaligned(pitch);
-        let depth = if item.add(0xE).read() == 3 { u32::from(item.add(0xC).cast::<u16>().read_unaligned()) } else { 1 };
-        item.add(0x24).cast::<u32>().write_unaligned(depth.wrapping_mul(height).wrapping_mul(pitch >> shift));
+        let depth = if item.add(0xE).read() == 3 {
+            u32::from(item.add(0xC).cast::<u16>().read_unaligned())
+        } else {
+            1
+        };
+        item.add(0x24)
+            .cast::<u32>()
+            .write_unaligned(depth.wrapping_mul(height).wrapping_mul(pitch >> shift));
         item.add(0x50).cast::<u64>().write_unaligned(0);
         let mut block = [0u64; 4];
         let b = block.as_mut_ptr().cast::<u8>();
-        b.cast::<u64>().write_unaligned(texture.add(0x38).cast::<u64>().read_unaligned());
-        b.add(6).cast::<u64>().write_unaligned(texture.add(0x3E).cast::<u64>().read_unaligned());
+        b.cast::<u64>()
+            .write_unaligned(texture.add(0x38).cast::<u64>().read_unaligned());
+        b.add(6)
+            .cast::<u64>()
+            .write_unaligned(texture.add(0x3E).cast::<u64>().read_unaligned());
         b.add(0xE).write(texture.add(0x10).read() & 3);
-        b.add(0x10).cast::<u64>().write_unaligned(item.add(0x40).cast::<u64>().read_unaligned());
-        b.add(0x18).cast::<u32>().write_unaligned(u32::from(texture.add(0xE).cast::<u16>().read_unaligned()));
+        b.add(0x10)
+            .cast::<u64>()
+            .write_unaligned(item.add(0x40).cast::<u64>().read_unaligned());
+        b.add(0x18)
+            .cast::<u32>()
+            .write_unaligned(u32::from(texture.add(0xE).cast::<u16>().read_unaligned()));
         b.add(0x1C).write(item.add(0x48).read());
         set_getter(item, getter(b));
         let mut memory = texture.add(0x18).cast::<u64>().read_unaligned();
@@ -901,17 +1042,26 @@ extern "system" fn readback_dest(item: *mut u8) -> u64 {
             // The resource's GPU address (its vtable's +88).
             let resource = texture.add(0x20).cast::<*mut usize>().read_unaligned();
             let vtable = resource.read() as *const usize;
-            let gpu_address: extern "system" fn(*mut usize) -> u64 = std::mem::transmute(vtable.add(11).read());
+            let gpu_address: extern "system" fn(*mut usize) -> u64 =
+                std::mem::transmute(vtable.add(11).read());
             memory = gpu_address(resource);
         }
         let bytes = u32::from(texture.add(0xC).cast::<u16>().read_unaligned() & 0xFFF)
             .wrapping_mul(texture.add(8).cast::<u32>().read_unaligned());
-        if copy_wanted(texture.add(0x30).cast::<usize>().read_unaligned(), texture.add(0x44).read()) != 0 {
+        if copy_wanted(
+            texture.add(0x30).cast::<usize>().read_unaligned(),
+            texture.add(0x44).read(),
+        ) != 0
+        {
             memory = new16(u64::from(bytes));
             item.add(0x50).cast::<u64>().write_unaligned(memory);
         }
         item.add(0x18).cast::<u64>().write_unaligned(memory);
-        let size = if bytes != 0 { bytes } else { plain_size(item.add(8)) };
+        let size = if bytes != 0 {
+            bytes
+        } else {
+            plain_size(item.add(8))
+        };
         item.add(0x24).cast::<u32>().write_unaligned(size);
         u64::from(size)
     }
@@ -920,7 +1070,11 @@ extern "system" fn readback_dest(item: *mut u8) -> u64 {
 /// `DARNER_STREAM_BUDGET_MB`: the stream pool's budget asked for in place of
 /// the title's, in MB (0 or unset: the title's own).
 pub fn budget_wanted() -> u64 {
-    std::env::var("DARNER_STREAM_BUDGET_MB").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(0) << 20
+    std::env::var("DARNER_STREAM_BUDGET_MB")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .unwrap_or(0)
+        << 20
 }
 
 /// The title's budget globals for [`lower_budget`]: the pool's (eight
@@ -942,12 +1096,19 @@ const CATEGORIES: usize = 10;
 /// # Safety
 /// The addresses are this build's, in its mapped image, `prologue` the
 /// init's first whole instructions, and no title code runs yet.
-pub unsafe fn lower_budget(init: usize, prologue: &[u8], budget: usize, categories: usize, asked: u64) -> Result<(), String> {
+pub unsafe fn lower_budget(
+    init: usize,
+    prologue: &[u8],
+    budget: usize,
+    categories: usize,
+    asked: u64,
+) -> Result<(), String> {
     BUDGET_AT[0].store(budget, Relaxed);
     BUDGET_AT[1].store(categories, Relaxed);
     ASKED_BUDGET.store(asked & !0xFFFF, Relaxed);
     // SAFETY: by the caller's promise.
-    unsafe { darner_loader::callhook::hook_entry(init, prologue, budget_before_init) }.map_err(|e| e.to_string())
+    unsafe { darner_loader::callhook::hook_entry(init, prologue, budget_before_init) }
+        .map_err(|e| e.to_string())
 }
 
 unsafe extern "C" fn budget_before_init(regs: *mut darner_loader::callhook::Regs) {
@@ -960,8 +1121,12 @@ unsafe extern "C" fn budget_before_init(regs: *mut darner_loader::callhook::Regs
         let pool = r.rdx;
         let own = (budget as *const u64).read_volatile();
         if asked == 0 || own == 0 || asked >= own {
-            tracing::warn!(asked_mb = asked >> 20, title_mb = own >> 20, pool_mb = pool >> 20,
-                "stream budget: not below the title's, which stays (DARNER_STREAM_BUDGET_MB)");
+            tracing::warn!(
+                asked_mb = asked >> 20,
+                title_mb = own >> 20,
+                pool_mb = pool >> 20,
+                "stream budget: not below the title's, which stays (DARNER_STREAM_BUDGET_MB)"
+            );
             return;
         }
         let mut was = Vec::with_capacity(CATEGORIES);
@@ -980,7 +1145,12 @@ unsafe extern "C" fn budget_before_init(regs: *mut darner_loader::callhook::Regs
         }
         tracing::info!(
             "stream budget: the title's pool lowered from {} MB to {} MB (its pool {} MB -> {} MB), categories {:?} MB -> {:?} MB (DARNER_STREAM_BUDGET_MB)",
-            own >> 20, asked >> 20, pool >> 20, r.rdx >> 20, was, now
+            own >> 20,
+            asked >> 20,
+            pool >> 20,
+            r.rdx >> 20,
+            was,
+            now
         );
     }
 }

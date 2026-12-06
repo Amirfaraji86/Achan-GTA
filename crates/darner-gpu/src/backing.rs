@@ -73,7 +73,14 @@ pub(crate) enum Kind {
 }
 
 const KINDS: usize = 6;
-const NAMES: [&str; KINDS] = ["pool views", "xmem private", "other private", "other mapped", "image", "free or reserved"];
+const NAMES: [&str; KINDS] = [
+    "pool views",
+    "xmem private",
+    "other private",
+    "other mapped",
+    "image",
+    "free or reserved",
+];
 
 /// The allocation a byte belongs to: a section of the pool (by handle), a
 /// host allocation (by `AllocationBase`), or none.
@@ -103,14 +110,28 @@ pub(crate) fn kind_of(state: u32, kind: u32, xmem: bool) -> Kind {
 /// book (address -> bytes, section, offset): each share with the section its
 /// view shows, or `None` where no view is. Adjacent shares of one section
 /// are joined.
-pub(crate) fn shares_in(views: &BTreeMap<usize, (usize, usize, u64)>, at: usize, len: usize) -> Vec<(usize, usize, Option<usize>)> {
+pub(crate) fn shares_in(
+    views: &BTreeMap<usize, (usize, usize, u64)>,
+    at: usize,
+    len: usize,
+) -> Vec<(usize, usize, Option<usize>)> {
     let end = at.saturating_add(len);
     let mut out: Vec<(usize, usize, Option<usize>)> = Vec::new();
     let mut here = at;
     while here < end {
-        let (to, section) = match views.range(..=here).next_back().filter(|(base, view)| here < **base + view.0) {
+        let (to, section) = match views
+            .range(..=here)
+            .next_back()
+            .filter(|(base, view)| here < **base + view.0)
+        {
             Some((&base, &(bytes, section, _))) => ((base + bytes).min(end), Some(section)),
-            None => (views.range(here + 1..end).next().map_or(end, |(&base, _)| base), None),
+            None => (
+                views
+                    .range(here + 1..end)
+                    .next()
+                    .map_or(end, |(&base, _)| base),
+                None,
+            ),
         };
         match out.last_mut() {
             Some(last) if last.1 == here && last.2 == section => last.1 = to,
@@ -133,7 +154,11 @@ struct Region {
 
 /// The region of `cache` (start -> region) that holds `at`.
 fn cached(cache: &BTreeMap<usize, Region>, at: usize) -> Option<Region> {
-    cache.range(..=at).next_back().map(|(_, r)| *r).filter(|r| at < r.end)
+    cache
+        .range(..=at)
+        .next_back()
+        .map(|(_, r)| *r)
+        .filter(|r| at < r.end)
 }
 
 /// Regions asked of the host, by their start.
@@ -145,7 +170,10 @@ static XMEM: Mutex<BTreeMap<usize, usize>> = Mutex::new(BTreeMap::new());
 
 /// The `XMEM` allocation that holds `at`: its start and bytes.
 fn xmem_holding(book: &BTreeMap<usize, usize>, at: usize) -> Option<(usize, usize)> {
-    book.range(..=at).next_back().map(|(&a, &n)| (a, n)).filter(|&(a, n)| at < a + n)
+    book.range(..=at)
+        .next_back()
+        .map(|(&a, &n)| (a, n))
+        .filter(|&(a, n)| at < a + n)
 }
 
 fn query(at: usize) -> Option<MEMORY_BASIC_INFORMATION> {
@@ -162,7 +190,9 @@ fn allocation_bytes(base: usize) -> u64 {
     let mut at = base;
     for _ in 0..65_536 {
         match query(at) {
-            Some(info) if info.AllocationBase as usize == base && info.RegionSize != 0 => at = info.BaseAddress as usize + info.RegionSize,
+            Some(info) if info.AllocationBase as usize == base && info.RegionSize != 0 => {
+                at = info.BaseAddress as usize + info.RegionSize
+            }
             _ => break,
         }
     }
@@ -175,19 +205,38 @@ fn region(at: usize) -> Region {
         return r;
     }
     let Some(info) = query(at) else {
-        return Region { end: usize::MAX, kind: Kind::Unbacked, owner: Owner::Nothing, bytes: 0 };
+        return Region {
+            end: usize::MAX,
+            kind: Kind::Unbacked,
+            owner: Owner::Nothing,
+            bytes: 0,
+        };
     };
-    let (start, end) = (info.BaseAddress as usize, (info.BaseAddress as usize).saturating_add(info.RegionSize.max(1)));
+    let (start, end) = (
+        info.BaseAddress as usize,
+        (info.BaseAddress as usize).saturating_add(info.RegionSize.max(1)),
+    );
     let base = info.AllocationBase as usize;
-    let book = xmem_holding(&XMEM.lock().unwrap_or_else(|e| e.into_inner()), base.max(start));
+    let book = xmem_holding(
+        &XMEM.lock().unwrap_or_else(|e| e.into_inner()),
+        base.max(start),
+    );
     let kind = kind_of(info.State, info.Type, book.is_some());
     let (owner, bytes) = match (kind, book) {
         (Kind::Unbacked, _) => (Owner::Nothing, 0),
         (_, Some((a, n))) => (Owner::Allocation(a), n as u64),
         _ => (Owner::Allocation(base), allocation_bytes(base)),
     };
-    let r = Region { end, kind, owner, bytes };
-    CACHE.lock().unwrap_or_else(|e| e.into_inner()).insert(start, r);
+    let r = Region {
+        end,
+        kind,
+        owner,
+        bytes,
+    };
+    CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(start, r);
     r
 }
 
@@ -260,7 +309,10 @@ pub(crate) fn sent(at: usize, len: usize) {
 
 fn life(owner: Owner, f: impl FnOnce(&mut Life)) {
     let mut life = LIFE.lock().unwrap_or_else(|e| e.into_inner());
-    f(life.get_or_insert_with(HashMap::new).entry(owner).or_default());
+    f(life
+        .get_or_insert_with(HashMap::new)
+        .entry(owner)
+        .or_default());
 }
 
 /// `xmem` allocated `[at, at + len)` (`crate::title_memory_allocated`); a
@@ -360,16 +412,29 @@ fn text(totals: &[[u64; KINDS]; 2], frames: f64, hot: &[(Owner, Hot, Life)]) -> 
     let frames = frames.max(1.0);
     let flow = |f: usize| {
         let all: u64 = totals[f].iter().sum();
-        let kinds: Vec<String> = (0..KINDS).map(|k| format!("{} {:.2}", NAMES[k], totals[f][k] as f64 / MB / frames)).collect();
-        format!("{:.2} MB/frame [{}]", all as f64 / MB / frames, kinds.join(", "))
+        let kinds: Vec<String> = (0..KINDS)
+            .map(|k| format!("{} {:.2}", NAMES[k], totals[f][k] as f64 / MB / frames))
+            .collect();
+        format!(
+            "{:.2} MB/frame [{}]",
+            all as f64 / MB / frames,
+            kinds.join(", ")
+        )
     };
     let mut sizes = [0usize; 4];
     for (_, h, _) in hot {
         sizes[size_class(h.bytes)] += 1;
     }
     let mut hot: Vec<&(Owner, Hot, Life)> = hot.iter().collect();
-    hot.sort_by(|a, b| (b.1.flows[0] + b.1.flows[1]).cmp(&(a.1.flows[0] + a.1.flows[1])).then(a.0.cmp(&b.0)));
-    let each: Vec<u64> = hot.iter().map(|(_, h, _)| h.flows[0] + h.flows[1]).collect();
+    hot.sort_by(|a, b| {
+        (b.1.flows[0] + b.1.flows[1])
+            .cmp(&(a.1.flows[0] + a.1.flows[1]))
+            .then(a.0.cmp(&b.0))
+    });
+    let each: Vec<u64> = hot
+        .iter()
+        .map(|(_, h, _)| h.flows[0] + h.flows[1])
+        .collect();
     let most = holding(&each, 0.9);
     let listed: Vec<String> = hot
         .iter()
@@ -398,7 +463,11 @@ fn text(totals: &[[u64; KINDS]; 2], frames: f64, hot: &[(Owner, Hot, Life)]) -> 
         sizes[2],
         sizes[3],
         most,
-        if listed.is_empty() { "none".into() } else { listed.join("; ") },
+        if listed.is_empty() {
+            "none".into()
+        } else {
+            listed.join("; ")
+        },
     )
 }
 
@@ -422,11 +491,26 @@ pub(crate) fn line(frames: f64) {
         *since = Some((Instant::now(), 0.0));
         n
     };
-    let totals: [[u64; KINDS]; 2] = std::array::from_fn(|f| std::array::from_fn(|k| TOTALS[f][k].swap(0, Ordering::Relaxed)));
-    let hot = HOT.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_default();
+    let totals: [[u64; KINDS]; 2] =
+        std::array::from_fn(|f| std::array::from_fn(|k| TOTALS[f][k].swap(0, Ordering::Relaxed)));
+    let hot = HOT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+        .unwrap_or_default();
     let hot: Vec<(Owner, Hot, Life)> = {
         let life = LIFE.lock().unwrap_or_else(|e| e.into_inner());
-        hot.into_iter().map(|(o, h)| (o, h, life.as_ref().and_then(|l| l.get(&o).copied()).unwrap_or_default())).collect()
+        hot.into_iter()
+            .map(|(o, h)| {
+                (
+                    o,
+                    h,
+                    life.as_ref()
+                        .and_then(|l| l.get(&o).copied())
+                        .unwrap_or_default(),
+                )
+            })
+            .collect()
     };
     // Regions not told of may have changed (the title's own `VirtualAlloc`).
     forget_regions();
@@ -436,7 +520,9 @@ pub(crate) fn line(frames: f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memcalls::sys::{MEM_FREE, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc, VirtualFree};
+    use crate::memcalls::sys::{
+        MEM_FREE, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc, VirtualFree,
+    };
 
     #[test]
     fn host_regions_are_told_apart_by_state_and_type() {
@@ -459,9 +545,18 @@ mod tests {
         let shares = shares_in(&views, 9 * K + 100, 7 * K);
         assert_eq!(
             shares,
-            [(9 * K + 100, 10 * K, None), (10 * K, 13 * K, Some(7)), (13 * K, 15 * K, None), (15 * K, 16 * K, Some(9)), (16 * K, 16 * K + 100, None)]
+            [
+                (9 * K + 100, 10 * K, None),
+                (10 * K, 13 * K, Some(7)),
+                (13 * K, 15 * K, None),
+                (15 * K, 16 * K, Some(9)),
+                (16 * K, 16 * K + 100, None)
+            ]
         );
-        assert_eq!(shares_in(&views, 11 * K + 5, 10), [(11 * K + 5, 11 * K + 15, Some(7))]);
+        assert_eq!(
+            shares_in(&views, 11 * K + 5, 10),
+            [(11 * K + 5, 11 * K + 15, Some(7))]
+        );
         assert_eq!(shares_in(&BTreeMap::new(), 4, 8), [(4, 12, None)]);
         assert!(shares_in(&views, 4, 0).is_empty());
     }
@@ -469,7 +564,12 @@ mod tests {
     #[test]
     fn a_cached_region_answers_only_inside_it() {
         let mut cache = BTreeMap::new();
-        let r = Region { end: 200, kind: Kind::Private, owner: Owner::Allocation(100), bytes: 100 };
+        let r = Region {
+            end: 200,
+            kind: Kind::Private,
+            owner: Owner::Allocation(100),
+            bytes: 100,
+        };
         cache.insert(100, r);
         assert_eq!(cached(&cache, 100), Some(r));
         assert_eq!(cached(&cache, 199), Some(r));
@@ -483,7 +583,10 @@ mod tests {
         assert_eq!(holding(&[50, 30, 15, 5], 0.9), 3);
         assert_eq!(holding(&[], 0.9), 0);
         assert_eq!(holding(&[0, 0], 0.9), 0);
-        assert_eq!([0, 1 << 20, 16 << 20, 174 << 20, 3977 << 20].map(size_class), [0, 1, 2, 2, 3]);
+        assert_eq!(
+            [0, 1 << 20, 16 << 20, 174 << 20, 3977 << 20].map(size_class),
+            [0, 1, 2, 2, 3]
+        );
     }
 
     #[test]
@@ -493,13 +596,32 @@ mod tests {
         totals[0][Kind::Pool as usize] = 1 << 20;
         totals[1][Kind::Xmem as usize] = 4 << 20;
         let hot = [
-            (Owner::Allocation(0x1000_0000), Hot { kind: Some(Kind::Xmem), bytes: 174 << 20, flows: [9 << 20, 4 << 20] }, Life { frees: 0, views: 0 }),
-            (Owner::Section(0x5a8), Hot { kind: Some(Kind::Pool), bytes: 185 << 20, flows: [1 << 20, 0] }, Life { frees: 0, views: 5 }),
+            (
+                Owner::Allocation(0x1000_0000),
+                Hot {
+                    kind: Some(Kind::Xmem),
+                    bytes: 174 << 20,
+                    flows: [9 << 20, 4 << 20],
+                },
+                Life { frees: 0, views: 0 },
+            ),
+            (
+                Owner::Section(0x5a8),
+                Hot {
+                    kind: Some(Kind::Pool),
+                    bytes: 185 << 20,
+                    flows: [1 << 20, 0],
+                },
+                Life { frees: 0, views: 5 },
+            ),
         ];
         let line = text(&totals, 1.0, &hot);
         assert!(line.starts_with("refreshed bytes by backing: refreshed 10.00 MB/frame [pool views 1.00, xmem private 9.00,"), "{line}");
         assert!(line.contains("sent up 4.00 MB/frame"), "{line}");
-        assert!(line.contains("2 allocations (<1 MB 0, 1-16 MB 0, 16-256 MB 2, >=256 MB 0)"), "{line}");
+        assert!(
+            line.contains("2 allocations (<1 MB 0, 1-16 MB 0, 16-256 MB 2, >=256 MB 0)"),
+            "{line}"
+        );
         assert!(line.contains("90% of the bytes in 1: xmem private @0x10000000 174.0 MB: 9.00 + 4.00 MB/frame, freed 0, views made 0 ("), "{line}");
     }
 
@@ -509,15 +631,28 @@ mod tests {
     fn private_memory_is_xmem_s_once_told_of() {
         const LEN: usize = 3 << 16;
         // SAFETY: a fresh allocation, released below.
-        let at = unsafe { VirtualAlloc(std::ptr::null(), LEN, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) } as usize;
+        let at = unsafe {
+            VirtualAlloc(
+                std::ptr::null(),
+                LEN,
+                MEM_RESERVE | MEM_COMMIT,
+                PAGE_READWRITE,
+            )
+        } as usize;
         assert_ne!(at, 0);
         forget_regions();
         let before = classify(at + 10, 100);
-        assert_eq!(before, [(100, Kind::Private, Owner::Allocation(at), LEN as u64)]);
+        assert_eq!(
+            before,
+            [(100, Kind::Private, Owner::Allocation(at), LEN as u64)]
+        );
         // (`allocated` and `freed` are off without the switch: as they would do.)
         XMEM.lock().unwrap().insert(at, LEN);
         forget_regions();
-        assert_eq!(classify(at, LEN), [(LEN, Kind::Xmem, Owner::Allocation(at), LEN as u64)]);
+        assert_eq!(
+            classify(at, LEN),
+            [(LEN, Kind::Xmem, Owner::Allocation(at), LEN as u64)]
+        );
         XMEM.lock().unwrap().remove(&at);
         forget_regions();
         // SAFETY: allocated above, not used after.

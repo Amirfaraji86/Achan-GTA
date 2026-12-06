@@ -68,7 +68,10 @@ fn eligible(mode: u8, in_place: bool, over_bus: impl FnOnce() -> bool) -> bool {
 }
 
 fn number(name: &str, default: u64) -> u64 {
-    std::env::var(name).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(default)
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(default)
 }
 
 /// The most bytes of one copy.
@@ -106,7 +109,12 @@ pub(crate) fn shader(hash: &str) -> bool {
 }
 
 fn picks(picks: &[String], hash: &str) -> bool {
-    picks.iter().any(|p| p == "all" || hash.get(..p.len()).is_some_and(|h| h.eq_ignore_ascii_case(p)))
+    picks.iter().any(|p| {
+        p == "all"
+            || hash
+                .get(..p.len())
+                .is_some_and(|h| h.eq_ignore_ascii_case(p))
+    })
 }
 
 /// What becomes of a range asked for.
@@ -126,7 +134,15 @@ pub(crate) enum Take {
 
 /// A copy of `len` bytes lies on 256 bytes and on `align`; `used` bytes of
 /// the ring are taken.
-pub(crate) fn take(len: u64, align: u64, written: bool, seen: Option<u64>, copies: usize, used: u64, [most, n, ring]: [u64; 3]) -> Take {
+pub(crate) fn take(
+    len: u64,
+    align: u64,
+    written: bool,
+    seen: Option<u64>,
+    copies: usize,
+    used: u64,
+    [most, n, ring]: [u64; 3],
+) -> Take {
     if len == 0 || len > most || align == 0 {
         return Take::Big;
     }
@@ -156,7 +172,10 @@ pub(crate) fn log(frames: f64) {
     if !on() {
         return;
     }
-    let t: Vec<f64> = STATS.iter().map(|r| r.swap(0, Ordering::Relaxed) as f64 / frames).collect();
+    let t: Vec<f64> = STATS
+        .iter()
+        .map(|r| r.swap(0, Ordering::Relaxed) as f64 / frames)
+        .collect();
     tracing::info!(
         "small placed buffers of tables copied to the card ahead of their lists, per frame (DARNER_TABLE_COPY): {:.1} copies, \
          {:.1} KB; {:.1} viewed again from a copy; read in place: {:.1} written in the list, {:.1} over {} bytes, {:.1} past \
@@ -179,7 +198,13 @@ impl HostList {
     /// `shadow`) made by this list's prelude lies, on `align` bytes: the
     /// ring and the offset in it, if it is taken ([`take`]). `None`: the draw
     /// reads it in place.
-    pub(crate) fn card_copy(&self, shadow: &std::sync::Arc<crate::shadow::Shadow>, address: u64, len: u64, align: u64) -> Option<(ID3D12Resource, u64)> {
+    pub(crate) fn card_copy(
+        &self,
+        shadow: &std::sync::Arc<crate::shadow::Shadow>,
+        address: u64,
+        len: u64,
+        align: u64,
+    ) -> Option<(ID3D12Resource, u64)> {
         if !eligible(mode(), shadow.in_place(), || shadow.read_over_bus()) {
             return None;
         }
@@ -189,18 +214,33 @@ impl HostList {
         }
         if self.deferred().card_ring.is_none() {
             let ring = host()?.uav_buffer(ring_bytes())?;
-            name(&ring, || "small placed buffers of tables, on the card".into());
+            name(&ring, || {
+                "small placed buffers of tables, on the card".into()
+            });
             self.deferred().card_ring.get_or_insert(ring);
         }
         let mut deferred = self.deferred();
         let end = address + len;
         let written = deferred.card_written.touches(address, len)
-            || deferred.placed_written.iter().any(|(dst, to, _)| (*dst as u64) < end && address < *to as u64);
+            || deferred
+                .placed_written
+                .iter()
+                .any(|(dst, to, _)| (*dst as u64) < end && address < *to as u64);
         let seen = deferred.card_seen.get(&(address, len)).copied();
-        let at = match take(len, align, written, seen, deferred.card_copies.len(), deferred.card_used, [most_bytes(), most_copies() as u64, ring_bytes()]) {
+        let at = match take(
+            len,
+            align,
+            written,
+            seen,
+            deferred.card_copies.len(),
+            deferred.card_used,
+            [most_bytes(), most_copies() as u64, ring_bytes()],
+        ) {
             Take::Copy(at) => {
                 deferred.card_used = at + len;
-                deferred.card_copies.push((shadow.buffer.clone(), shadow.offset(address), at, len));
+                deferred
+                    .card_copies
+                    .push((shadow.buffer.clone(), shadow.offset(address), at, len));
                 if !shadow.in_place() {
                     deferred.card_copied.push(std::sync::Arc::clone(shadow));
                 }
@@ -235,7 +275,11 @@ impl HostList {
             return None;
         }
         let deferred = self.deferred();
-        deferred.card_ring.clone().filter(|_| !deferred.card_copies.is_empty()).map(|ring| (ring, deferred.card_copies.clone()))
+        deferred
+            .card_ring
+            .clone()
+            .filter(|_| !deferred.card_copies.is_empty())
+            .map(|ring| (ring, deferred.card_copies.clone()))
     }
 
     /// Whether a host copy the prelude copies from (mode 2) was declared
@@ -262,14 +306,25 @@ pub(super) fn wrote(deferred: &mut Deferred, address: u64, len: u64) {
 
 /// Records the copies into `ring`; with `wait` after every shader write ahead
 /// of them. The ring is as common between submissions (a buffer).
-pub(super) fn record(list: &ID3D12GraphicsCommandList, ring: &ID3D12Resource, copies: &[CardCopy], wait: bool) {
-    let mut first = vec![transition(ring, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST)];
+pub(super) fn record(
+    list: &ID3D12GraphicsCommandList,
+    ring: &ID3D12Resource,
+    copies: &[CardCopy],
+    wait: bool,
+) {
+    let mut first = vec![transition(
+        ring,
+        D3D12_RESOURCE_STATE_COMMON,
+        D3D12_RESOURCE_STATE_COPY_DEST,
+    )];
     if wait {
         first.push(D3D12_RESOURCE_BARRIER {
             Type: D3D12_RESOURCE_BARRIER_TYPE_UAV,
             Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
             Anonymous: D3D12_RESOURCE_BARRIER_0 {
-                UAV: std::mem::ManuallyDrop::new(D3D12_RESOURCE_UAV_BARRIER { pResource: std::mem::ManuallyDrop::new(None) }),
+                UAV: std::mem::ManuallyDrop::new(D3D12_RESOURCE_UAV_BARRIER {
+                    pResource: std::mem::ManuallyDrop::new(None),
+                }),
             },
         });
     }
@@ -280,7 +335,11 @@ pub(super) fn record(list: &ID3D12GraphicsCommandList, ring: &ID3D12Resource, co
         for (from, offset, at, len) in copies {
             list.CopyBufferRegion(ring, *at, from, *offset, *len);
         }
-        list.ResourceBarrier(&[transition(ring, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_GENERIC_READ)]);
+        list.ResourceBarrier(&[transition(
+            ring,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+            D3D12_RESOURCE_STATE_GENERIC_READ,
+        )]);
     }
 }
 
@@ -299,8 +358,14 @@ mod tests {
     #[test]
     fn copies_on_the_element_past_256() {
         assert_eq!(take(48, 24, false, None, 1, 100, CAPS), Take::Copy(768));
-        assert_eq!(take(48, 24, false, Some(256), 1, 100, CAPS), Take::Copy(768));
-        assert_eq!(take(48, 24, false, Some(768), 1, 900, CAPS), Take::Seen(768));
+        assert_eq!(
+            take(48, 24, false, Some(256), 1, 100, CAPS),
+            Take::Copy(768)
+        );
+        assert_eq!(
+            take(48, 24, false, Some(768), 1, 900, CAPS),
+            Take::Seen(768)
+        );
     }
 
     #[test]
@@ -321,7 +386,10 @@ mod tests {
 
     #[test]
     fn same_range_is_viewed_again() {
-        assert_eq!(take(64, 16, false, Some(256), 4, 1024, CAPS), Take::Seen(256));
+        assert_eq!(
+            take(64, 16, false, Some(256), 4, 1024, CAPS),
+            Take::Seen(256)
+        );
     }
 
     #[test]

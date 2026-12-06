@@ -104,7 +104,8 @@ impl Worker {
 
     pub(super) fn wait(&self, value: u64) -> Result<()> {
         let result = self.wait_for_fence(value);
-        if result.is_err() && self.wait_ms != INFINITE
+        if result.is_err()
+            && self.wait_ms != INFINITE
             && let Ok(device) = self.device.cast::<ID3D12Device5>()
         {
             // SAFETY: stop the replay device's pending work before the
@@ -126,14 +127,19 @@ impl Worker {
                         self.device.GetDeviceRemovedReason()?;
                         return Err(windows::core::Error::new(
                             windows::core::HRESULT::from_win32(WAIT_TIMEOUT.0),
-                            format!("replay fence {value} did not complete within {} ms (completed {})",
-                                self.wait_ms, self.fence.GetCompletedValue()),
+                            format!(
+                                "replay fence {value} did not complete within {} ms (completed {})",
+                                self.wait_ms,
+                                self.fence.GetCompletedValue()
+                            ),
                         ));
                     }
-                    status => return Err(windows::core::Error::new(
-                        windows::Win32::Foundation::E_FAIL,
-                        format!("unexpected replay fence wait status {:#x}", status.0),
-                    )),
+                    status => {
+                        return Err(windows::core::Error::new(
+                            windows::Win32::Foundation::E_FAIL,
+                            format!("unexpected replay fence wait status {:#x}", status.0),
+                        ));
+                    }
                 }
             }
             self.device.GetDeviceRemovedReason()
@@ -154,7 +160,9 @@ fn replay_fence_wait_distinguishes_timeout_from_completion() -> anyhow::Result<(
 
     let mut device: Option<ID3D12Device> = None;
     // SAFETY: plain creation on the default adapter.
-    unsafe { let _ = D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device); }
+    unsafe {
+        let _ = D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device);
+    }
     let Some(device) = device else { return Ok(()) };
     // SAFETY: a queue of the test's own.
     let queue = unsafe { device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC::default())? };
@@ -162,8 +170,13 @@ fn replay_fence_wait_distinguishes_timeout_from_completion() -> anyhow::Result<(
     worker.wait_ms = 20;
     // No work is submitted to the card. Test the wait itself without
     // invoking the replay error path that removes the device.
-    let error = worker.wait_for_fence(1).expect_err("an unsignalled fence must time out");
-    assert_eq!(error.code(), windows::core::HRESULT::from_win32(WAIT_TIMEOUT.0));
+    let error = worker
+        .wait_for_fence(1)
+        .expect_err("an unsignalled fence must time out");
+    assert_eq!(
+        error.code(),
+        windows::core::HRESULT::from_win32(WAIT_TIMEOUT.0)
+    );
     // SAFETY: completion of the test's private fence, on the CPU.
     unsafe { worker.fence.Signal(1)? };
     worker.wait_for_fence(1)?;

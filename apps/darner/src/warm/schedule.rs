@@ -30,8 +30,12 @@ pub fn recorded_ms(text: &str) -> HashMap<&str, f64> {
     let mut ms = HashMap::new();
     for line in text.lines() {
         let mut words = line.split_whitespace();
-        let (Some(key), Some(value)) = (words.next(), words.next()) else { continue };
-        let Ok(value) = value.parse::<f64>() else { continue };
+        let (Some(key), Some(value)) = (words.next(), words.next()) else {
+            continue;
+        };
+        let Ok(value) = value.parse::<f64>() else {
+            continue;
+        };
         if value.is_finite() {
             let at = ms.entry(key).or_insert(value);
             *at = at.max(value);
@@ -76,12 +80,17 @@ pub struct Queue {
 
 impl Queue {
     pub fn new(chunks: Vec<Range<usize>>) -> Queue {
-        Queue { chunks, next: AtomicUsize::new(0) }
+        Queue {
+            chunks,
+            next: AtomicUsize::new(0),
+        }
     }
 
     /// The next chunk, or none when all are taken.
     pub fn take(&self) -> Option<Range<usize>> {
-        self.chunks.get(self.next.fetch_add(1, Ordering::Relaxed)).cloned()
+        self.chunks
+            .get(self.next.fetch_add(1, Ordering::Relaxed))
+            .cloned()
     }
 }
 
@@ -101,7 +110,14 @@ mod tests {
     #[test]
     fn known_slow_go_first_longest_first_and_ties_and_unknown_keep_order() {
         // (name, recorded ms)
-        let mut items = [("a", None), ("b", Some(2000.0)), ("c", None), ("d", Some(9000.0)), ("e", Some(2000.0)), ("f", Some(1000.0))];
+        let mut items = [
+            ("a", None),
+            ("b", Some(2000.0)),
+            ("c", None),
+            ("d", Some(9000.0)),
+            ("e", Some(2000.0)),
+            ("f", Some(1000.0)),
+        ];
         let known = slow_first(&mut items, |i| i.1);
         assert_eq!(known, 4);
         let names: Vec<&str> = items.iter().map(|i| i.0).collect();
@@ -117,7 +133,16 @@ mod tests {
 
     #[test]
     fn chunks_cover_every_place_once() {
-        for (len, slow) in [(0, 0), (1, 0), (1, 1), (10, 3), (10, 10), (11, 0), (200, 7), (200, 500)] {
+        for (len, slow) in [
+            (0, 0),
+            (1, 0),
+            (1, 1),
+            (10, 3),
+            (10, 10),
+            (11, 0),
+            (200, 7),
+            (200, 500),
+        ] {
             let mut seen = vec![0u8; len];
             for range in chunks(len, slow, 4, 64) {
                 assert!(!range.is_empty());

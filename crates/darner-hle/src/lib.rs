@@ -33,12 +33,12 @@ macro_rules! assert_layout {
 mod host;
 mod image_watch;
 #[cfg(windows)]
+pub use darner_gpu::cpu_mirror_files;
+#[cfg(windows)]
 pub use darner_gpu::frame::decline_coupled_interval;
 #[cfg(all(windows, feature = "diagnostics"))]
 pub use darner_gpu::frame_phase;
 pub use darner_gpu::frames_begun;
-#[cfg(windows)]
-pub use darner_gpu::cpu_mirror_files;
 
 pub mod awake;
 pub mod modules;
@@ -46,53 +46,53 @@ pub mod modules;
 pub mod mousehook;
 pub mod pager;
 mod registry;
+pub mod runtime;
 #[cfg(windows)]
 pub mod tablefill;
-pub mod runtime;
 /// The title's write-combined heap committed as it is used (`DARNER_WC_ON_DEMAND=1`).
 #[cfg(windows)]
 pub mod wcdemand;
 
-pub use host::HostPolicy;
-pub use registry::{HleExport, HleModule, registry};
+/// `DARNER_CBV_ALIGN`'s level (0 without `DARNER_HEAP_TWIN=1`).
+#[cfg(windows)]
+pub use darner_gpu::cbv_align_level;
 pub use darner_gpu::console;
 /// The title's acceleration-structure builder, watched for sizes answered
 /// at its call (`DARNER_BVH_SIZE_ANSWER`).
 #[cfg(windows)]
 pub use darner_gpu::dxr;
-/// DLSS and frame generation (`DARNER_DLSS`, `DARNER_FRAMEGEN`).
-#[cfg(windows)]
-pub use darner_gpu::streamline;
-#[cfg(windows)]
-pub use darner_gpu::pipeline::running_calls_at_crash;
-/// The PC's card, memory and monitor, and the F1 settings picked from them (`darner rig`).
-#[cfg(windows)]
-pub use darner_gpu::rig;
-/// The F1 menu's rows, presets and settings file, for a launcher.
-#[cfg(windows)]
-pub use darner_gpu::settings;
-pub use darner_gpu::save_share;
-/// The logs for a report in one zip (`darner zip-logs`).
-pub use darner_gpu::log_zip;
-/// Lines the start adds to the notice at the top of the picture.
-#[cfg(windows)]
-pub use darner_gpu::start_notice;
-#[cfg(windows)]
-pub use darner_gpu::reserve_upload_space;
 /// The build's graphics heap for `DARNER_HEAP_TWIN` (experimental, off by
 /// default; `xmem` and `darner-gpu`'s `heap_twin`).
 #[cfg(windows)]
 pub use darner_gpu::heap_twin_layout;
-/// `DARNER_CBV_ALIGN`'s level (0 without `DARNER_HEAP_TWIN=1`).
+/// The logs for a report in one zip (`darner zip-logs`).
+pub use darner_gpu::log_zip;
 #[cfg(windows)]
-pub use darner_gpu::cbv_align_level;
+pub use darner_gpu::pipeline::running_calls_at_crash;
 #[cfg(all(windows, feature = "diagnostics"))]
 pub use darner_gpu::replay;
+#[cfg(windows)]
+pub use darner_gpu::reserve_upload_space;
+/// The PC's card, memory and monitor, and the F1 settings picked from them (`darner rig`).
+#[cfg(windows)]
+pub use darner_gpu::rig;
+pub use darner_gpu::save_share;
+/// The F1 menu's rows, presets and settings file, for a launcher.
+#[cfg(windows)]
+pub use darner_gpu::settings;
+/// Lines the start adds to the notice at the top of the picture.
+#[cfg(windows)]
+pub use darner_gpu::start_notice;
+/// DLSS and frame generation (`DARNER_DLSS`, `DARNER_FRAMEGEN`).
+#[cfg(windows)]
+pub use darner_gpu::streamline;
+pub use host::HostPolicy;
+pub use registry::{HleExport, HleModule, registry};
 
 #[cfg(windows)]
-pub use darner_gpu::pipeline::known as known_pipelines;
-#[cfg(windows)]
 pub use darner_gpu::heap_hooks;
+#[cfg(windows)]
+pub use darner_gpu::pipeline::known as known_pipelines;
 
 use darner_loader::{ImportResolver, Provenance, Resolution};
 use darner_pe::ImportSymbol;

@@ -328,8 +328,16 @@ pub extern "system" fn WSAConnectByList(
             return 0;
         }
     }
-    type ConnectByList =
-        extern "system" fn(Socket, *const u8, *mut u32, *mut c_void, *mut u32, *mut c_void, *const c_void, *mut c_void) -> i32;
+    type ConnectByList = extern "system" fn(
+        Socket,
+        *const u8,
+        *mut u32,
+        *mut c_void,
+        *mut u32,
+        *mut c_void,
+        *const c_void,
+        *mut c_void,
+    ) -> i32;
     // Wine's ws2_32.dll has no WSAConnectByList: the call fails as an
     // unsupported operation instead of ending the process.
     let Some(address) = crate::host::function("ws2_32.dll", "WSAConnectByList") else {
@@ -338,7 +346,9 @@ pub extern "system" fn WSAConnectByList(
     };
     // SAFETY: the host exports this function with this signature.
     let host = unsafe { std::mem::transmute::<usize, ConnectByList>(address) };
-    host(s, list, local_len, local, remote_len, remote, timeout, reserved)
+    host(
+        s, list, local_len, local, remote_len, remote, timeout, reserved,
+    )
 }
 
 pub extern "system" fn WSAJoinLeaf(
@@ -539,7 +549,14 @@ fn dual_stack(s: Socket) -> bool {
     const IPV6_V6ONLY: i32 = 27;
     let get = host!("ws2_32.dll", "getsockopt": extern "system" fn(Socket, i32, i32, *mut u8, *mut i32) -> i32);
     let (mut only, mut size) = (1u32, 4i32);
-    get(s, IPPROTO_IPV6, IPV6_V6ONLY, (&raw mut only).cast(), &mut size) == 0 && only == 0
+    get(
+        s,
+        IPPROTO_IPV6,
+        IPV6_V6ONLY,
+        (&raw mut only).cast(),
+        &mut size,
+    ) == 0
+        && only == 0
 }
 
 /// All interfaces become loopback, the only one an unplugged console has;
@@ -561,7 +578,8 @@ pub extern "system" fn bind(s: Socket, name: *const u8, len: i32) -> i32 {
                 SocketAddr::V4(_) => local[4..8].copy_from_slice(&[127, 0, 0, 1]),
                 // `sockaddr_in6`: the address is bytes 8 to 24.
                 SocketAddr::V6(_) if dual_stack(s) => {
-                    local[8..24].copy_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 127, 0, 0, 1]);
+                    local[8..24]
+                        .copy_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 127, 0, 0, 1]);
                 }
                 SocketAddr::V6(_) => local[23] = 1,
             }
@@ -629,8 +647,16 @@ pub extern "system" fn GetAddrInfoExA(
         return blocked_lookup(result);
     }
     type GetAddrInfoExA = extern "system" fn(
-        *const c_char, *const c_char, u32, *const c_void, *const c_void, *mut *mut c_void, *const c_void, *mut c_void,
-        *const c_void, *mut Handle,
+        *const c_char,
+        *const c_char,
+        u32,
+        *const c_void,
+        *const c_void,
+        *mut *mut c_void,
+        *const c_void,
+        *mut c_void,
+        *const c_void,
+        *mut Handle,
     ) -> i32;
     // Wine's ws2_32.dll has no GetAddrInfoExA: the lookup fails as an
     // unsupported operation instead of ending the process.
@@ -644,7 +670,9 @@ pub extern "system" fn GetAddrInfoExA(
     };
     // SAFETY: the host exports this function with this signature.
     let host = unsafe { std::mem::transmute::<usize, GetAddrInfoExA>(address) };
-    host(name, service, namespace, provider, hints, result, timeout, overlapped, completion, handle)
+    host(
+        name, service, namespace, provider, hints, result, timeout, overlapped, completion, handle,
+    )
 }
 
 pub extern "system" fn GetAddrInfoExW(
@@ -1028,13 +1056,23 @@ mod tests {
             (s, a)
         };
         let (s, a) = bound(false);
-        assert_eq!(&a[8..24], &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], "[::1]");
+        assert_eq!(
+            &a[8..24],
+            &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            "[::1]"
+        );
         close(s);
         let (s, a) = bound(true);
-        assert_eq!(&a[8..24], &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 127, 0, 0, 1]);
+        assert_eq!(
+            &a[8..24],
+            &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 127, 0, 0, 1]
+        );
         assert_eq!(listen(s, 1), 0);
         let port = u16::from_be_bytes([a[2], a[3]]);
-        assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_ok(), "IPv4 loopback reaches it");
+        assert!(
+            std::net::TcpStream::connect(("127.0.0.1", port)).is_ok(),
+            "IPv4 loopback reaches it"
+        );
         close(s);
     }
 

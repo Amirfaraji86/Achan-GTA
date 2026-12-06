@@ -27,7 +27,13 @@ pub(crate) const SIZE: u64 = 1 << 16;
 /// 1024 by default, at most 16384).
 fn kept() -> usize {
     static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *N.get_or_init(|| std::env::var("DARNER_BUFFERS_KEPT").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1024).min(16384))
+    *N.get_or_init(|| {
+        std::env::var("DARNER_BUFFERS_KEPT")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(1024)
+            .min(16384)
+    })
 }
 
 /// The share of the card's budget (hundredths) under which the store goes on
@@ -39,7 +45,13 @@ fn kept() -> usize {
 /// against 6 in the others). The title's own copies are let up to 97%.
 fn card_pct() -> u64 {
     static N: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    *N.get_or_init(|| std::env::var("DARNER_AHEAD_CARD_PCT").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(70).clamp(10, 97))
+    *N.get_or_init(|| {
+        std::env::var("DARNER_AHEAD_CARD_PCT")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(70)
+            .clamp(10, 97)
+    })
 }
 
 /// A buffer the CPU maps, and where.
@@ -68,7 +80,9 @@ fn first() -> usize {
         // 24 GiB of RAM the L0 caches of ours add up past the 8 GiB Windows
         // gives the card (issue #1520). A switch decides as before.
         crate::residency::scaled_default(
-            std::env::var("DARNER_BUFFERS_AHEAD").ok().and_then(|v| v.trim().parse::<u64>().ok()),
+            std::env::var("DARNER_BUFFERS_AHEAD")
+                .ok()
+                .and_then(|v| v.trim().parse::<u64>().ok()),
             512,
             4096,
         )
@@ -91,8 +105,14 @@ pub(crate) fn start() {
     }
     static STARTED: std::sync::Once = std::sync::Once::new();
     STARTED.call_once(|| {
-        if std::thread::Builder::new().name("darner-ahead".into()).spawn(fill).is_err() {
-            tracing::warn!("no thread for the buffers made ahead: each is made when it is asked for");
+        if std::thread::Builder::new()
+            .name("darner-ahead".into())
+            .spawn(fill)
+            .is_err()
+        {
+            tracing::warn!(
+                "no thread for the buffers made ahead: each is made when it is asked for"
+            );
         }
     });
 }
@@ -155,7 +175,10 @@ fn system_commit_free() -> Option<u64> {
     if unsafe { K32GetPerformanceInfo(&mut info, info.cb) } == 0 {
         return None;
     }
-    Some((info.CommitLimit.saturating_sub(info.CommitTotal) as u64).saturating_mul(info.PageSize as u64))
+    Some(
+        (info.CommitLimit.saturating_sub(info.CommitTotal) as u64)
+            .saturating_mul(info.PageSize as u64),
+    )
 }
 
 /// With `DARNER_AHEAD_CARD_KEEP=<n>` (unset: as before, the store refills
@@ -169,9 +192,14 @@ fn system_commit_free() -> Option<u64> {
 fn card_keep_floor() -> Option<usize> {
     static N: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
     *N.get_or_init(|| {
-        let n = std::env::var("DARNER_AHEAD_CARD_KEEP").ok().and_then(|v| v.trim().parse::<usize>().ok());
+        let n = std::env::var("DARNER_AHEAD_CARD_KEEP")
+            .ok()
+            .and_then(|v| v.trim().parse::<usize>().ok());
         if let Some(n) = n {
-            tracing::info!(floor = n, "buffers made ahead on the card are kept to what is taken (DARNER_AHEAD_CARD_KEEP)");
+            tracing::info!(
+                floor = n,
+                "buffers made ahead on the card are kept to what is taken (DARNER_AHEAD_CARD_KEEP)"
+            );
         }
         n
     })
@@ -221,7 +249,11 @@ impl RetryGate {
     }
 
     fn completed(&mut self, now: Instant, success: bool) {
-        self.0 = if success { None } else { Some(now + RETRY_DELAY) };
+        self.0 = if success {
+            None
+        } else {
+            Some(now + RETRY_DELAY)
+        };
     }
 }
 
@@ -229,7 +261,10 @@ fn fill() {
     crate::cores::keep_off_the_frames_cores("darner-ahead");
     #[cfg(windows)]
     {
-        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL};
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+            THREAD_PRIORITY_NORMAL,
+        };
         // Below normal by default; `DARNER_AHEAD_NORMAL=1`: normal, so a
         // busy frame's threads do not starve the refill while a scene streams.
         let priority = if std::env::var_os("DARNER_AHEAD_NORMAL").is_some_and(|v| v == "1") {
@@ -293,10 +328,17 @@ fn fill() {
                 (Some(p), Some(c)) => ram_pressure(ram_high, p, c),
                 _ => true,
             };
-            let next_card = memory.is_none_or(|[budget, used, ..]| card_pressure(card_high, budget, used));
+            let next_card =
+                memory.is_none_or(|[budget, used, ..]| card_pressure(card_high, budget, used));
             if sampled.is_none() || next_ram != ram_high || next_card != card_high {
-                tracing::info!(?physical, ?commit, ?memory, ram_pressure = next_ram, card_pressure = next_card,
-                    "lowspec ahead pool pressure (bytes)");
+                tracing::info!(
+                    ?physical,
+                    ?commit,
+                    ?memory,
+                    ram_pressure = next_ram,
+                    card_pressure = next_card,
+                    "lowspec ahead pool pressure (bytes)"
+                );
             }
             ram_high = next_ram;
             card_high = next_card;
@@ -314,7 +356,9 @@ fn fill() {
         // On the card only while it has room to spare: a store there must not take what
         // textures need (seven tenths of the budget; the title's own copies stop at eight).
         let card_room = card_wanted
-            && host.video_memory().is_none_or(|[budget, used, ..]| used + SIZE <= budget / 100 * card_pct());
+            && host
+                .video_memory()
+                .is_none_or(|[budget, used, ..]| used + SIZE <= budget / 100 * card_pct());
         let (more_shared, more_card) = (
             shared < want && !ram_high,
             card < card_want && card_room && !ram_high && !card_high,
@@ -353,7 +397,10 @@ fn fill() {
             let made = host.shared_buffer_now(SIZE);
             shared_retry.completed(Instant::now(), made.is_some());
             if let Some((buffer, data)) = made {
-                SHARED.lock().unwrap_or_else(|e| e.into_inner()).push(Shared(buffer, data as usize));
+                SHARED
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(Shared(buffer, data as usize));
             }
         }
         let try_card = card_retry.ready(more_card, Instant::now());
@@ -362,7 +409,9 @@ fn fill() {
             card_retry.completed(Instant::now(), made.is_some());
             if let Some(buffer) = made {
                 crate::cardledger::retag(&buffer, crate::cardledger::Kind::AheadStore);
-                CARD.lock().unwrap_or_else(|e| e.into_inner()).push(Card(buffer));
+                CARD.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(Card(buffer));
             }
         }
         if !try_shared && !try_card {

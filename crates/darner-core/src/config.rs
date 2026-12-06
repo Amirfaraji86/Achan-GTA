@@ -107,7 +107,11 @@ impl Config {
             Some(v) if !v.is_empty() => std::env::split_paths(&v)
                 .filter(|p| !p.as_os_str().is_empty())
                 .collect(),
-            _ => file.test_titles.into_iter().filter(|p| !p.as_os_str().is_empty()).collect(),
+            _ => file
+                .test_titles
+                .into_iter()
+                .filter(|p| !p.as_os_str().is_empty())
+                .collect(),
         };
         let cache_dir = env_path("DARNER_CACHE_DIR")
             .or_else(|| file_path(file.cache_dir))
@@ -117,7 +121,9 @@ impl Config {
             .map_or_else(|| default_dir("data", &env), Ok)?;
         let directory = file_path(file.physical_pages_dir);
         let physical_pages_dir = match env("DARNER_FILE_BACKED_PAGES").filter(|v| !v.is_empty()) {
-            Some(v) if v == "1" => Some(directory.unwrap_or_else(|| cache_dir.join("physical-pages"))),
+            Some(v) if v == "1" => {
+                Some(directory.unwrap_or_else(|| cache_dir.join("physical-pages")))
+            }
             Some(_) => None,
             None => directory,
         };
@@ -196,7 +202,9 @@ pub fn home_override() -> Option<PathBuf> {
 }
 
 fn home_override_from(env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
-    env("DARNER_HOME").filter(|v| !v.is_empty()).map(PathBuf::from)
+    env("DARNER_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
 }
 
 /// Whether `dir` can be made (or is there) and written in.
@@ -222,7 +230,8 @@ pub unsafe fn home_fallback() -> Option<PathBuf> {
     if home_override().is_some() {
         return None;
     }
-    let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty())?).join("darner");
+    let local =
+        PathBuf::from(std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty())?).join("darner");
     if writable(&local) {
         return None;
     }
@@ -240,10 +249,7 @@ pub unsafe fn home_fallback() -> Option<PathBuf> {
 
 /// `%LOCALAPPDATA%/darner/<name>` (elsewhere the XDG or home cache), or
 /// `DARNER_HOME/<name>`.
-fn default_dir(
-    name: &str,
-    env: impl Fn(&str) -> Option<std::ffi::OsString>,
-) -> Result<PathBuf> {
+fn default_dir(name: &str, env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Result<PathBuf> {
     if let Some(home) = home_override_from(&env) {
         return Ok(home.join(name));
     }

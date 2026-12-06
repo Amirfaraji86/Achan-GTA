@@ -47,7 +47,9 @@ fn fft() -> &'static Fft {
     static FFT: std::sync::OnceLock<Fft> = std::sync::OnceLock::new();
     FFT.get_or_init(|| {
         let bits = N.trailing_zeros();
-        let rev = (0..N).map(|i| (i.reverse_bits() >> (usize::BITS - bits)) as u16).collect();
+        let rev = (0..N)
+            .map(|i| (i.reverse_bits() >> (usize::BITS - bits)) as u16)
+            .collect();
         let (cos, sin) = (0..N / 2)
             .map(|k| {
                 let a = -2.0 * std::f64::consts::PI * k as f64 / N as f64;
@@ -67,7 +69,13 @@ fn fft() -> &'static Fft {
             }
             half *= 2;
         }
-        Fft { cos, sin, rev, stage_cos, stage_sin }
+        Fft {
+            cos,
+            sin,
+            rev,
+            stage_cos,
+            stage_sin,
+        }
     })
 }
 
@@ -92,7 +100,10 @@ impl Fft {
             let half = len / 2;
             let step = N / len;
             if kernels.vector && half >= WIDE_STAGE {
-                let (wr, wi) = (&self.stage_cos[half - 1..len - 1], &self.stage_sin[usize::from(inverse)][half - 1..len - 1]);
+                let (wr, wi) = (
+                    &self.stage_cos[half - 1..len - 1],
+                    &self.stage_sin[usize::from(inverse)][half - 1..len - 1],
+                );
                 for start in (0..N).step_by(len) {
                     let (ar, br) = re[start..start + len].split_at_mut(half);
                     let (ai, bi) = im[start..start + len].split_at_mut(half);
@@ -174,9 +185,19 @@ impl Convolver {
         self.process_with(input, output, gain, darner_simd::float::float_kernels());
     }
 
-    fn process_with(&mut self, input: &[f32], output: &mut [f32], gain: f32, kernels: FloatKernels) {
+    fn process_with(
+        &mut self,
+        input: &[f32],
+        output: &mut [f32],
+        gain: f32,
+        kernels: FloatKernels,
+    ) {
         let silent = input.iter().all(|&v| v == 0.0 || !v.is_finite());
-        self.quiet = if silent { self.quiet.saturating_add(1) } else { 0 };
+        self.quiet = if silent {
+            self.quiet.saturating_add(1)
+        } else {
+            0
+        };
         self.head = (self.head + 1) % self.parts;
         let slot = self.head * B;
         if silent {
@@ -251,35 +272,66 @@ mod tests {
 
     #[test]
     fn matches_a_direct_convolution_across_blocks() {
-        let ir: Vec<f32> = (0..2500).map(|i| ((i * 37 % 101) as f32 - 50.0) / 400.0 * (-(i as f32) / 900.0).exp()).collect();
+        let ir: Vec<f32> = (0..2500)
+            .map(|i| ((i * 37 % 101) as f32 - 50.0) / 400.0 * (-(i as f32) / 900.0).exp())
+            .collect();
         let mut c = Convolver::new(&layout(&ir)).unwrap();
-        let input: Vec<f32> = (0..B * 5).map(|i| ((i * 13 % 29) as f32 - 14.0) / 20.0).collect();
+        let input: Vec<f32> = (0..B * 5)
+            .map(|i| ((i * 13 % 29) as f32 - 14.0) / 20.0)
+            .collect();
         let mut got = vec![0f32; B * 5];
         for (i, o) in input.chunks(B).zip(got.chunks_mut(B)) {
             c.process(i, o, 1.0);
         }
         for n in 0..B * 5 {
-            let want: f32 = (0..=n).filter(|&m| n - m < ir.len()).map(|m| input[m] * ir[n - m]).sum();
-            assert!((got[n] - want).abs() < 2e-3, "sample {n}: {} vs {want}", got[n]);
+            let want: f32 = (0..=n)
+                .filter(|&m| n - m < ir.len())
+                .map(|m| input[m] * ir[n - m])
+                .sum();
+            assert!(
+                (got[n] - want).abs() < 2e-3,
+                "sample {n}: {} vs {want}",
+                got[n]
+            );
         }
     }
 
     #[test]
     fn the_vector_kernels_give_the_scalar_output_to_the_bit() {
-        let Some(vector) = darner_simd::float::vector_kernels(false) else { return };
+        let Some(vector) = darner_simd::float::vector_kernels(false) else {
+            return;
+        };
         let scalar = darner_simd::float::SCALAR;
         // Both FFT directions on their own, with values the arithmetic must carry exactly.
         for inverse in [false, true] {
-            let mut re: [f32; N] = std::array::from_fn(|i| ((i * 7919 % 257) as f32 - 128.0) / 37.0);
-            let mut im: [f32; N] = std::array::from_fn(|i| if i % 97 == 3 { f32::MIN_POSITIVE / 8.0 } else { (i % 13) as f32 * 0.25 });
+            let mut re: [f32; N] =
+                std::array::from_fn(|i| ((i * 7919 % 257) as f32 - 128.0) / 37.0);
+            let mut im: [f32; N] = std::array::from_fn(|i| {
+                if i % 97 == 3 {
+                    f32::MIN_POSITIVE / 8.0
+                } else {
+                    (i % 13) as f32 * 0.25
+                }
+            });
             let (mut re2, mut im2) = (re, im);
             fft().run_with(&mut re, &mut im, inverse, scalar);
             fft().run_with(&mut re2, &mut im2, inverse, vector);
-            assert!(re.iter().zip(&re2).chain(im.iter().zip(&im2)).all(|(a, b)| a.to_bits() == b.to_bits()), "inverse {inverse}");
+            assert!(
+                re.iter()
+                    .zip(&re2)
+                    .chain(im.iter().zip(&im2))
+                    .all(|(a, b)| a.to_bits() == b.to_bits()),
+                "inverse {inverse}"
+            );
         }
         // The convolution over several blocks, silence and non-finite input included.
-        let ir: Vec<f32> = (0..3100).map(|i| ((i * 53 % 89) as f32 - 44.0) / 300.0).collect();
-        let (mut a, mut b) = (Convolver::new(&layout(&ir)).unwrap(), Convolver::new(&layout(&ir)).unwrap());
+        let ir: Vec<f32> = (0..3100)
+            .map(|i| ((i * 53 % 89) as f32 - 44.0) / 300.0)
+            .collect();
+        let (mut a, mut b) = (
+            Convolver::new(&layout(&ir)).unwrap(),
+            Convolver::new(&layout(&ir)).unwrap(),
+        );
         for block in 0..8 {
             let input: Vec<f32> = (0..B)
                 .map(|i| match block {
@@ -291,7 +343,13 @@ mod tests {
             let (mut out_a, mut out_b) = (vec![0f32; B], vec![0f32; B]);
             a.process_with(&input, &mut out_a, 0.75, scalar);
             b.process_with(&input, &mut out_b, 0.75, vector);
-            assert!(out_a.iter().zip(&out_b).all(|(x, y)| x.to_bits() == y.to_bits()), "block {block}");
+            assert!(
+                out_a
+                    .iter()
+                    .zip(&out_b)
+                    .all(|(x, y)| x.to_bits() == y.to_bits()),
+                "block {block}"
+            );
         }
     }
 
@@ -312,7 +370,9 @@ mod tests {
     #[test]
     #[ignore = "benchmark"]
     fn block_time_scalar_against_vector() {
-        let Some(vector) = darner_simd::float::vector_kernels(false) else { return };
+        let Some(vector) = darner_simd::float::vector_kernels(false) else {
+            return;
+        };
         let scalar = darner_simd::float::SCALAR;
         let mut seed = 0x2545_f491u32;
         let mut noise = move || {
@@ -332,7 +392,12 @@ mod tests {
                         let start = std::time::Instant::now();
                         for i in 0..400 {
                             let at = (i % 16) * B;
-                            c.process_with(std::hint::black_box(&input[at..at + B]), &mut out, 0.75, kernels);
+                            c.process_with(
+                                std::hint::black_box(&input[at..at + B]),
+                                &mut out,
+                                0.75,
+                                kernels,
+                            );
                         }
                         std::hint::black_box(&out);
                         start.elapsed().as_secs_f64() * 1e6 / 400.0
@@ -343,7 +408,10 @@ mod tests {
             };
             let (parts, before) = time(scalar);
             let (_, after) = time(vector);
-            println!("{parts:>3} response blocks: scalar {before:6.1} us, vector {after:6.1} us a block ({:.2}x)", before / after);
+            println!(
+                "{parts:>3} response blocks: scalar {before:6.1} us, vector {after:6.1} us a block ({:.2}x)",
+                before / after
+            );
         }
     }
 }

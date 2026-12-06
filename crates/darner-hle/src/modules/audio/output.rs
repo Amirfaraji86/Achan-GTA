@@ -19,8 +19,8 @@ use windows::Win32::Media::Audio::{
     SpatialAudioObjectRenderStreamActivationParams, WAVEFORMATEX, eConsole, eRender,
 };
 use windows::Win32::System::Com::{
-    BLOB, CLSCTX_ALL, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
-    StructuredStorage::PROPVARIANT,
+    BLOB, CLSCTX_ALL, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+    CoUninitialize, StructuredStorage::PROPVARIANT,
 };
 use windows::Win32::System::{Threading::CreateEventW, Variant::VT_BLOB};
 use windows::core::{HRESULT, Owned};
@@ -67,18 +67,27 @@ fn notice(output: Option<Output>) -> Vec<String> {
     match output {
         Some(Output::Missing) => NO_OUTPUT_NOTICE.map(String::from).into(),
         Some(Output::Present(Err((stage, hr)))) => {
-            tracing::warn!(stage, hresult = format_args!("{:#010x}", hr.0 as u32),
-                "Windows spatial audio preflight failed on the default playback device");
+            tracing::warn!(
+                stage,
+                hresult = format_args!("{:#010x}", hr.0 as u32),
+                "Windows spatial audio preflight failed on the default playback device"
+            );
             let mut lines = vec![format!("{stage} FAILED: 0X{:08X}", hr.0 as u32)];
             let advice = if stage == EVENT {
-                ["DARNER COULD NOT COMPLETE THE AUDIO CHECK",
-                 "RESTART DARNER TO RETRY THE CHECK"]
+                [
+                    "DARNER COULD NOT COMPLETE THE AUDIO CHECK",
+                    "RESTART DARNER TO RETRY THE CHECK",
+                ]
             } else if hr == REGDB_E_CLASSNOTREG {
-                ["WINDOWS SPATIAL AUDIO CLASS IS NOT REGISTERED",
-                 "REPAIR WINDOWS SYSTEM FILES, THEN RESTART DARNER"]
+                [
+                    "WINDOWS SPATIAL AUDIO CLASS IS NOT REGISTERED",
+                    "REPAIR WINDOWS SYSTEM FILES, THEN RESTART DARNER",
+                ]
             } else {
-                ["CHECK YOUR OUTPUT DEVICE IN WINDOWS SOUND SETTINGS",
-                 "CHECK ITS AUDIO DRIVER, THEN RESTART DARNER"]
+                [
+                    "CHECK YOUR OUTPUT DEVICE IN WINDOWS SOUND SETTINGS",
+                    "CHECK ITS AUDIO DRIVER, THEN RESTART DARNER",
+                ]
             };
             lines.extend(advice.map(String::from));
             lines
@@ -95,17 +104,29 @@ fn ask(probe: fn(&IMMDevice) -> SpatialResult) -> Option<Output> {
             // and any stream opened by the probe are released before uninitializing.
             unsafe {
                 CoInitializeEx(None, COINIT_MULTITHREADED).ok().ok()?;
-                let answer = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
-                    .ok()
-                    .and_then(|devices| check_endpoint(devices.GetDefaultAudioEndpoint(eRender, eConsole), probe));
+                let answer = CoCreateInstance::<_, IMMDeviceEnumerator>(
+                    &MMDeviceEnumerator,
+                    None,
+                    CLSCTX_ALL,
+                )
+                .ok()
+                .and_then(|devices| {
+                    check_endpoint(devices.GetDefaultAudioEndpoint(eRender, eConsole), probe)
+                });
                 CoUninitialize();
                 answer
             }
         })
-        .ok()?.join().ok().flatten()
+        .ok()?
+        .join()
+        .ok()
+        .flatten()
 }
 
-fn check_endpoint<T>(endpoint: windows::core::Result<T>, probe: impl FnOnce(&T) -> SpatialResult) -> Option<Output> {
+fn check_endpoint<T>(
+    endpoint: windows::core::Result<T>,
+    probe: impl FnOnce(&T) -> SpatialResult,
+) -> Option<Output> {
     match endpoint {
         Ok(device) => Some(Output::Present(probe(&device))),
         Err(e) if e.code() == E_NOTFOUND => Some(Output::Missing),
@@ -113,25 +134,32 @@ fn check_endpoint<T>(endpoint: windows::core::Result<T>, probe: impl FnOnce(&T) 
     }
 }
 
-fn preferred_format(format: windows::core::Result<*mut WAVEFORMATEX>) -> SpatialResult<NonNull<WAVEFORMATEX>> {
+fn preferred_format(
+    format: windows::core::Result<*mut WAVEFORMATEX>,
+) -> SpatialResult<NonNull<WAVEFORMATEX>> {
     let ptr = format.map_err(|e| (FORMAT, e.code()))?;
     NonNull::new(ptr).ok_or((FORMAT, E_POINTER))
 }
 
-fn stream_params(format: NonNull<WAVEFORMATEX>, event: HANDLE) -> SpatialAudioObjectRenderStreamActivationParams {
+fn stream_params(
+    format: NonNull<WAVEFORMATEX>,
+    event: HANDLE,
+) -> SpatialAudioObjectRenderStreamActivationParams {
     SpatialAudioObjectRenderStreamActivationParams {
         ObjectFormat: format.as_ptr(),
         StaticObjectTypeMask: AudioObjectType_FrontLeft | AudioObjectType_FrontRight,
-        MinDynamicObjectCount: 0, MaxDynamicObjectCount: 0,
-        Category: AudioCategory_GameEffects, EventHandle: event,
+        MinDynamicObjectCount: 0,
+        MaxDynamicObjectCount: 0,
+        Category: AudioCategory_GameEffects,
+        EventHandle: event,
         NotifyObject: ManuallyDrop::new(None),
     }
 }
 
 fn spatial_stream(device: &IMMDevice) -> SpatialResult {
     // SAFETY: a live default endpoint in this worker's COM apartment.
-    let client: ISpatialAudioClient = unsafe { device.Activate(CLSCTX_INPROC_SERVER, None) }
-        .map_err(|e| (CLIENT, e.code()))?;
+    let client: ISpatialAudioClient =
+        unsafe { device.Activate(CLSCTX_INPROC_SERVER, None) }.map_err(|e| (CLIENT, e.code()))?;
     // SAFETY: the client and its enumerator stay live until after stream release.
     let formats = unsafe { client.GetSupportedAudioObjectFormatEnumerator() }
         .map_err(|e| (FORMATS, e.code()))?;
@@ -139,8 +167,9 @@ fn spatial_stream(device: &IMMDevice) -> SpatialResult {
     // audio sample, borrow the entire descriptor, including any extension.
     let format = preferred_format(unsafe { formats.GetFormat(0) })?;
     // SAFETY: the new, unnamed auto-reset event belongs to this scope.
-    let event = unsafe { Owned::new(CreateEventW(None, false, false, None)
-        .map_err(|e| (EVENT, e.code()))?) };
+    let event = unsafe {
+        Owned::new(CreateEventW(None, false, false, None).map_err(|e| (EVENT, e.code()))?)
+    };
     let params = stream_params(format, *event);
     // ActivateSpatialAudioStream takes a borrowed VT_BLOB. PROPVARIANT's
     // destructor would try to free the stack-backed params via PropVariantClear.
@@ -168,10 +197,17 @@ mod tests {
         use windows::Win32::Media::Audio::{WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0};
         let mut format = WAVEFORMATEXTENSIBLE {
             Format: WAVEFORMATEX {
-                wFormatTag: 0xfffe, nChannels: 1, nSamplesPerSec: 48_000,
-                nAvgBytesPerSec: 192_000, nBlockAlign: 4, wBitsPerSample: 32, cbSize: 22,
+                wFormatTag: 0xfffe,
+                nChannels: 1,
+                nSamplesPerSec: 48_000,
+                nAvgBytesPerSec: 192_000,
+                nBlockAlign: 4,
+                wBitsPerSample: 32,
+                cbSize: 22,
             },
-            Samples: WAVEFORMATEXTENSIBLE_0 { wValidBitsPerSample: 32 },
+            Samples: WAVEFORMATEXTENSIBLE_0 {
+                wValidBitsPerSample: 32,
+            },
             dwChannelMask: 4, // front centre, a mono object
             SubFormat: windows::core::GUID::from_u128(0x00000003_0000_0010_8000_00aa00389b71), // IEEE float
         };
@@ -180,8 +216,12 @@ mod tests {
         let params = stream_params(preferred_format(Ok(ptr)).unwrap(), event);
         // Copy packed fields before borrowing them in assertions.
         let (object_format, mask, min, max, category, handle) = (
-            params.ObjectFormat, params.StaticObjectTypeMask.0, params.MinDynamicObjectCount,
-            params.MaxDynamicObjectCount, params.Category.0, params.EventHandle,
+            params.ObjectFormat,
+            params.StaticObjectTypeMask.0,
+            params.MinDynamicObjectCount,
+            params.MaxDynamicObjectCount,
+            params.Category.0,
+            params.EventHandle,
         );
         assert_eq!(object_format, ptr.cast_const());
         assert_eq!((mask, min, max, category, handle), (0x6, 0, 0, 6, event));
@@ -191,17 +231,33 @@ mod tests {
     fn format_zero_reports_null_or_the_original_hresult() {
         use windows::core::Error;
         let other = HRESULT(0x8007_0057u32 as i32);
-        assert_eq!(preferred_format(Ok(std::ptr::null_mut())), Err((FORMAT, E_POINTER)));
-        assert_eq!(preferred_format(Err(Error::from_hresult(other))), Err((FORMAT, other)));
+        assert_eq!(
+            preferred_format(Ok(std::ptr::null_mut())),
+            Err((FORMAT, E_POINTER))
+        );
+        assert_eq!(
+            preferred_format(Err(Error::from_hresult(other))),
+            Err((FORMAT, other))
+        );
     }
 
     #[test]
     fn present_endpoint_can_fail_to_activate_a_spatial_stream() {
-        let lines = notice(check_endpoint(Ok(()), |_| Err((STREAM, REGDB_E_CLASSNOTREG))));
-        assert_eq!(lines[0], "SPATIAL AUDIO STREAM ACTIVATION FAILED: 0X80040154");
+        let lines = notice(check_endpoint(Ok(()), |_| {
+            Err((STREAM, REGDB_E_CLASSNOTREG))
+        }));
+        assert_eq!(
+            lines[0],
+            "SPATIAL AUDIO STREAM ACTIVATION FAILED: 0X80040154"
+        );
         assert!(lines[1].contains("NOT REGISTERED"));
-        let lines = notice(check_endpoint(Ok(()), |_| Err((STREAM, HRESULT(0x8889_0004u32 as i32)))));
-        assert_eq!(lines[0], "SPATIAL AUDIO STREAM ACTIVATION FAILED: 0X88890004");
+        let lines = notice(check_endpoint(Ok(()), |_| {
+            Err((STREAM, HRESULT(0x8889_0004u32 as i32)))
+        }));
+        assert_eq!(
+            lines[0],
+            "SPATIAL AUDIO STREAM ACTIVATION FAILED: 0X88890004"
+        );
         assert!(lines[1].contains("SOUND SETTINGS"));
     }
 
@@ -209,17 +265,28 @@ mod tests {
     fn local_event_failure_only_advises_retrying_the_check() {
         for hr in [HRESULT(0x8007_0008u32 as i32), REGDB_E_CLASSNOTREG] {
             let lines = notice(check_endpoint(Ok(()), |_| Err((EVENT, hr))));
-            assert_eq!(lines[0], format!("SPATIAL AUDIO EVENT CREATION FAILED: 0X{:08X}", hr.0 as u32));
-            assert_eq!(lines[1..], [
-                "DARNER COULD NOT COMPLETE THE AUDIO CHECK", "RESTART DARNER TO RETRY THE CHECK",
-            ]);
+            assert_eq!(
+                lines[0],
+                format!("SPATIAL AUDIO EVENT CREATION FAILED: 0X{:08X}", hr.0 as u32)
+            );
+            assert_eq!(
+                lines[1..],
+                [
+                    "DARNER COULD NOT COMPLETE THE AUDIO CHECK",
+                    "RESTART DARNER TO RETRY THE CHECK",
+                ]
+            );
         }
     }
 
     #[test]
     fn missing_healthy_and_unavailable_keep_their_existing_notices() {
         use windows::core::Error;
-        let absent = |hr| check_endpoint(Err::<(), _>(Error::from_hresult(hr)), |_| panic!("no endpoint to probe"));
+        let absent = |hr| {
+            check_endpoint(Err::<(), _>(Error::from_hresult(hr)), |_| {
+                panic!("no endpoint to probe")
+            })
+        };
         assert_eq!(notice(absent(E_NOTFOUND)), NO_OUTPUT_NOTICE);
         assert!(notice(absent(REGDB_E_CLASSNOTREG)).is_empty());
         assert!(notice(check_endpoint(Ok(()), |_| Ok(()))).is_empty());
@@ -237,7 +304,9 @@ mod tests {
         for line in lines {
             assert!(line.len() <= 52, "{line}");
             assert!(
-                line.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || " .,:()/-+".contains(c)),
+                line.chars().all(|c| c.is_ascii_uppercase()
+                    || c.is_ascii_digit()
+                    || " .,:()/-+".contains(c)),
                 "{line}"
             );
         }
@@ -248,7 +317,9 @@ mod tests {
         // Whatever this machine has, the question gets an answer or none, without a panic.
         let endpoint = has_playback_device();
         match ask(spatial_stream) {
-            Some(Output::Present(result)) => eprintln!("default playback: {endpoint:?}, spatial stream: {result:?}"),
+            Some(Output::Present(result)) => {
+                eprintln!("default playback: {endpoint:?}, spatial stream: {result:?}")
+            }
             Some(Output::Missing) => eprintln!("default playback: {endpoint:?}, missing endpoint"),
             None => eprintln!("default playback: {endpoint:?}, endpoint query unavailable"),
         }

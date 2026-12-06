@@ -76,7 +76,9 @@ fn parse(value: Option<&str>) -> Option<Mode> {
         "free" => Some(Mode::Free),
         "" => None,
         other => {
-            tracing::warn!("thread placement: DARNER_CORES={other} is none of fast, title and free; not used");
+            tracing::warn!(
+                "thread placement: DARNER_CORES={other} is none of fast, title and free; not used"
+            );
             None
         }
     }
@@ -88,7 +90,10 @@ pub(crate) fn mode() -> Option<Mode> {
     *MODE.get_or_init(|| {
         let mode = parse(std::env::var("DARNER_CORES").ok().as_deref());
         if let Some(mode) = mode {
-            tracing::info!(?mode, "thread placement: DARNER_CORES (DARNER_TITLE_AFFINITY is not used)");
+            tracing::info!(
+                ?mode,
+                "thread placement: DARNER_CORES (DARNER_TITLE_AFFINITY is not used)"
+            );
         }
         mode
     })
@@ -120,10 +125,18 @@ fn described(relation: u32) -> Option<Vec<Vec<u8>>> {
     // (In 8-byte words: the entries hold 8-byte masks.)
     let mut words = vec![0u64; (len as usize).div_ceil(8)];
     // SAFETY: the buffer holds `len` bytes.
-    if len == 0 || unsafe { GetLogicalProcessorInformationEx(relation as _, words.as_mut_ptr().cast(), &mut len) } == 0 {
+    if len == 0
+        || unsafe {
+            GetLogicalProcessorInformationEx(relation as _, words.as_mut_ptr().cast(), &mut len)
+        } == 0
+    {
         return None;
     }
-    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).take(len as usize).collect();
+    let bytes: Vec<u8> = words
+        .iter()
+        .flat_map(|w| w.to_le_bytes())
+        .take(len as usize)
+        .collect();
     entries(&bytes, relation)
 }
 
@@ -146,7 +159,10 @@ fn entries(bytes: &[u8], relation: u32) -> Option<Vec<Vec<u8>>> {
 
 /// The `n` bytes of `bytes` at `at` as a number.
 fn word(bytes: &[u8], at: usize, n: usize) -> u64 {
-    bytes[at..at + n].iter().rev().fold(0u64, |v, &b| v << 8 | u64::from(b))
+    bytes[at..at + n]
+        .iter()
+        .rev()
+        .fold(0u64, |v, &b| v << 8 | u64::from(b))
 }
 
 /// Of each core entry, its efficiency class and its processors.
@@ -186,11 +202,21 @@ fn third_level(entries: &[Vec<u8>]) -> Vec<(u64, u64)> {
 /// else all of that class.
 fn better_of(cores: &[(u8, u64)], caches: &[(u64, u64)]) -> Option<u64> {
     let fastest = cores.iter().map(|core| core.0).max()?;
-    let fast = cores.iter().filter(|core| core.0 == fastest).fold(0, |all, core| all | core.1);
+    let fast = cores
+        .iter()
+        .filter(|core| core.0 == fastest)
+        .fold(0, |all, core| all | core.1);
     let over: Vec<&(u64, u64)> = caches.iter().filter(|cache| cache.1 & fast != 0).collect();
     let largest = over.iter().map(|cache| cache.0).max();
-    let under = over.iter().filter(|cache| Some(cache.0) == largest).fold(0, |all, cache| all | cache.1);
-    Some(if under & fast != 0 { under & fast } else { fast })
+    let under = over
+        .iter()
+        .filter(|cache| Some(cache.0) == largest)
+        .fold(0, |all, cache| all | cache.1);
+    Some(if under & fast != 0 {
+        under & fast
+    } else {
+        fast
+    })
 }
 
 /// The host's better cores ([`better_of`]); `None` where the host does not
@@ -211,7 +237,13 @@ fn wanted(better: u64, allowed: u64) -> Option<u64> {
 /// [`Mode::Fast`]; `None` in the other modes, or where nothing is bound.
 fn bound_to() -> Option<usize> {
     static BOUND: OnceLock<Option<usize>> = OnceLock::new();
-    *BOUND.get_or_init(|| if mode() == Some(Mode::Fast) { chosen() } else { None })
+    *BOUND.get_or_init(|| {
+        if mode() == Some(Mode::Fast) {
+            chosen()
+        } else {
+            None
+        }
+    })
 }
 
 fn chosen() -> Option<usize> {
@@ -219,11 +251,15 @@ fn chosen() -> Option<usize> {
     let (mut allowed, mut system) = (0usize, 0usize);
     // SAFETY: our own process's masks, into locals.
     if unsafe { GetProcessAffinityMask(GetCurrentProcess(), &mut allowed, &mut system) } == 0 {
-        tracing::warn!("thread placement: the host would not say the process's processors; nothing is bound");
+        tracing::warn!(
+            "thread placement: the host would not say the process's processors; nothing is bound"
+        );
         return None;
     }
     let Some(better) = better() else {
-        tracing::info!("thread placement: the host does not describe its cores in one group; nothing is bound");
+        tracing::info!(
+            "thread placement: the host does not describe its cores in one group; nothing is bound"
+        );
         return None;
     };
     let Some(wanted) = wanted(better, allowed as u64) else {
@@ -335,7 +371,16 @@ pub extern "system" fn CreateThread(
         return unsafe { host_create(attributes.cast(), stack, start, parameter, flags, id) };
     }
     // SAFETY: as above, suspended.
-    let thread = unsafe { host_create(attributes.cast(), stack, start, parameter, flags | CREATE_SUSPENDED, id) };
+    let thread = unsafe {
+        host_create(
+            attributes.cast(),
+            stack,
+            start,
+            parameter,
+            flags | CREATE_SUSPENDED,
+            id,
+        )
+    };
     if thread.is_null() {
         return thread;
     }
@@ -364,7 +409,9 @@ pub extern "system" fn SetThreadAffinityMask(thread: *mut c_void, mask: usize) -
             bound
         }
         // SAFETY: the title's arguments, as given.
-        None => unsafe { windows_sys::Win32::System::Threading::SetThreadAffinityMask(thread, mask) },
+        None => unsafe {
+            windows_sys::Win32::System::Threading::SetThreadAffinityMask(thread, mask)
+        },
     }
 }
 
@@ -381,7 +428,11 @@ fn listed(mask: u64) -> String {
         while n < 64 && mask >> n & 1 == 1 {
             n += 1;
         }
-        out.push(if n - 1 == first { format!("{first}") } else { format!("{first}-{}", n - 1) });
+        out.push(if n - 1 == first {
+            format!("{first}")
+        } else {
+            format!("{first}-{}", n - 1)
+        });
     }
     out.join(", ")
 }
@@ -389,8 +440,16 @@ fn listed(mask: u64) -> String {
 /// Of `cores` (class, processors), the first [`CONSOLE_PROCESSORS`] of the
 /// fastest kind in the host's order, one for each console processor.
 fn console_cores(cores: &[(u8, u64)]) -> Result<[u64; CONSOLE_PROCESSORS], NoCores> {
-    let fastest = cores.iter().map(|core| core.0).max().ok_or(NoCores::NotTold)?;
-    let mut masks: Vec<u64> = cores.iter().filter(|core| core.0 == fastest && core.1 != 0).map(|core| core.1).collect();
+    let fastest = cores
+        .iter()
+        .map(|core| core.0)
+        .max()
+        .ok_or(NoCores::NotTold)?;
+    let mut masks: Vec<u64> = cores
+        .iter()
+        .filter(|core| core.0 == fastest && core.1 != 0)
+        .map(|core| core.1)
+        .collect();
     masks.sort_unstable_by_key(|mask| mask.trailing_zeros());
     if masks.len() < CONSOLE_PROCESSORS {
         return Err(NoCores::Few(masks.len()));
@@ -438,7 +497,11 @@ fn translated(mask: u64, cores: &Result<[u64; CONSOLE_PROCESSORS], NoCores>) -> 
         return Placed::AsItIs;
     }
     match cores {
-        Ok(cores) => Placed::Host((0..CONSOLE_PROCESSORS).filter(|k| mask >> k & 1 == 1).fold(0, |host, k| host | cores[k])),
+        Ok(cores) => Placed::Host(
+            (0..CONSOLE_PROCESSORS)
+                .filter(|k| mask >> k & 1 == 1)
+                .fold(0, |host, k| host | cores[k]),
+        ),
         Err(_) => Placed::Dropped,
     }
 }
@@ -473,7 +536,9 @@ pub(crate) fn set_thread_group_affinity(
     affinity: *const GROUP_AFFINITY,
     previous: *mut GROUP_AFFINITY,
 ) -> Option<i32> {
-    use windows_sys::Win32::System::Threading::{GetThreadGroupAffinity, SetThreadGroupAffinity as host_set};
+    use windows_sys::Win32::System::Threading::{
+        GetThreadGroupAffinity, SetThreadGroupAffinity as host_set,
+    };
     let mode = mode()?;
     if affinity.is_null() {
         // SAFETY: the title's arguments, as given.
@@ -481,13 +546,20 @@ pub(crate) fn set_thread_group_affinity(
     }
     // SAFETY: the title passes a `GROUP_AFFINITY`.
     let asked = unsafe { affinity.read_unaligned() };
-    let placed = if mode == Mode::Title { translated(asked.Mask as u64, cores()) } else { Placed::Dropped };
+    let placed = if mode == Mode::Title {
+        translated(asked.Mask as u64, cores())
+    } else {
+        Placed::Dropped
+    };
     Some(match placed {
         // SAFETY: the title's arguments, as given.
         Placed::AsItIs => unsafe { host_set(thread, affinity, previous) },
         Placed::Host(mask) => {
             // (The group as the title has it: the cores are all of group 0.)
-            let host = GROUP_AFFINITY { Mask: mask as usize, ..asked };
+            let host = GROUP_AFFINITY {
+                Mask: mask as usize,
+                ..asked
+            };
             // SAFETY: the title's thread handle and out pointer, our affinity.
             let done = unsafe { host_set(thread, &host, previous) };
             said(asked.Mask as u64, Some(mask), done != 0);
@@ -520,7 +592,10 @@ pub(crate) fn module() -> Option<HleModule> {
             "api-ms-win-core-processtopology-*",
             "api-ms-win-core-processthreads-*",
         ],
-        exports: vec![hle_export!(SetThreadAffinityMask), hle_export!(CreateThread)],
+        exports: vec![
+            hle_export!(SetThreadAffinityMask),
+            hle_export!(CreateThread),
+        ],
     })
 }
 
@@ -542,8 +617,9 @@ mod tests {
     #[test]
     fn hybrid_binds_the_fast_class() {
         let p = [0u64, 1, 6, 7, 8, 9, 18, 19];
-        let cores: Vec<(u8, u64)> =
-            (0..20u64).map(|n| (u8::from(p.contains(&n)), 1 << n)).collect();
+        let cores: Vec<(u8, u64)> = (0..20u64)
+            .map(|n| (u8::from(p.contains(&n)), 1 << n))
+            .collect();
         let fast = p.iter().fold(0, |m, n| m | 1 << n);
         // One L3 over all.
         let better = better_of(&cores, &[(36 << 20, (1 << 20) - 1)]).unwrap();
@@ -594,7 +670,11 @@ mod tests {
         let better = better_of(&cores, &caches).expect("a better set");
         let all = cores.iter().fold(0, |m, c| m | c.1);
         assert_eq!(better & !all, 0);
-        eprintln!("host cores {}, better {}, L3s {caches:?}", listed(all), listed(better));
+        eprintln!(
+            "host cores {}, better {}, L3s {caches:?}",
+            listed(all),
+            listed(better)
+        );
     }
 
     #[test]

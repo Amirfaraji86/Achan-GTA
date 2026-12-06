@@ -37,7 +37,10 @@ pub(crate) fn on() -> bool {
 }
 
 fn number(name: &str, default: u64) -> u64 {
-    std::env::var(name).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(default)
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(default)
 }
 
 /// Frames a block stays eager after its first touch.
@@ -92,7 +95,14 @@ impl Book {
 
     /// `block` (with `views`) was touched at `now`: it is eager from now on.
     /// Returns its window, and whether it was lazy before (a promotion).
-    pub(crate) fn touched(&mut self, block: usize, views: &[usize], now: u64, base: u64, most: u64) -> (u64, bool) {
+    pub(crate) fn touched(
+        &mut self,
+        block: usize,
+        views: &[usize],
+        now: u64,
+        base: u64,
+        most: u64,
+    ) -> (u64, bool) {
         let window = match self.blocks.get(&block) {
             // Eager already: touched through another view, or by ours.
             Some(p) if now < p.until => return (p.window, false),
@@ -100,7 +110,15 @@ impl Book {
             Some(p) if now - p.until < p.window => p.window.saturating_mul(2).min(most),
             _ => base,
         };
-        self.blocks.insert(block, Promo { until: now + window, window, views: views.to_vec(), lazy: false });
+        self.blocks.insert(
+            block,
+            Promo {
+                until: now + window,
+                window,
+                views: views.to_vec(),
+                lazy: false,
+            },
+        );
         (window, true)
     }
 
@@ -122,7 +140,11 @@ impl Book {
             now - p.until < p.window
         });
         // A view eager again under another record keeps its bit.
-        views.retain(|v| self.blocks.values().all(|p| now >= p.until || !p.views.contains(v)));
+        views.retain(|v| {
+            self.blocks
+                .values()
+                .all(|p| now >= p.until || !p.views.contains(v))
+        });
         (blocks, views)
     }
 
@@ -132,7 +154,9 @@ impl Book {
     }
 }
 
-static BOOK: Mutex<Book> = Mutex::new(Book { blocks: BTreeMap::new() });
+static BOOK: Mutex<Book> = Mutex::new(Book {
+    blocks: BTreeMap::new(),
+});
 
 fn book() -> MutexGuard<'static, Book> {
     BOOK.lock().unwrap_or_else(|e| e.into_inner())
@@ -194,7 +218,11 @@ pub(crate) fn tick() {
     static LAST: AtomicU64 = AtomicU64::new(0);
     let now = crate::frame::current();
     let last = LAST.load(Ordering::Relaxed);
-    if now == last || LAST.compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed).is_err() {
+    if now == last
+        || LAST
+            .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
+            .is_err()
+    {
         return;
     }
     let (blocks, views) = book().expire(now);
@@ -208,14 +236,21 @@ pub(crate) fn tick() {
         LOGGED.store(now.max(1), Ordering::Relaxed);
         return;
     }
-    if now < logged + LOG_EVERY || LOGGED.compare_exchange(logged, now, Ordering::Relaxed, Ordering::Relaxed).is_err() {
+    if now < logged + LOG_EVERY
+        || LOGGED
+            .compare_exchange(logged, now, Ordering::Relaxed, Ordering::Relaxed)
+            .is_err()
+    {
         return;
     }
     log((now - logged) as f64);
 }
 
 fn log(frames: f64) {
-    let c: Vec<u64> = COUNTS.iter().map(|c| c.swap(0, Ordering::Relaxed)).collect();
+    let c: Vec<u64> = COUNTS
+        .iter()
+        .map(|c| c.swap(0, Ordering::Relaxed))
+        .collect();
     let mb = |blocks: u64| blocks as f64 * BLOCK as f64 / (1 << 20) as f64 / frames;
     let now = crate::frame::current();
     let eager = book().eager(now);

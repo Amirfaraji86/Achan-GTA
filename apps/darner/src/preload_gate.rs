@@ -74,7 +74,10 @@ pub(crate) fn percent(text: &str) -> Option<usize> {
 
 /// The start preset, `DARNER_PRELOAD_LOAD`: 100 (no limit) when it is not set or not a percentage.
 pub(crate) fn start_percent() -> usize {
-    std::env::var("DARNER_PRELOAD_LOAD").ok().and_then(|v| percent(&v)).unwrap_or(100)
+    std::env::var("DARNER_PRELOAD_LOAD")
+        .ok()
+        .and_then(|v| percent(&v))
+        .unwrap_or(100)
 }
 
 /// How many of `threads` may work at `percent`: at least one, all at 100.
@@ -90,7 +93,10 @@ pub(crate) struct Gate {
 
 impl Gate {
     pub(crate) const fn new() -> Self {
-        Gate { percent: AtomicUsize::new(100), paused: AtomicBool::new(false) }
+        Gate {
+            percent: AtomicUsize::new(100),
+            paused: AtomicBool::new(false),
+        }
     }
 
     pub(crate) fn apply(&self, control: Control) {
@@ -103,7 +109,8 @@ impl Gate {
 
     /// Whether thread number `slot` (from 0) of `threads` may not take new work now.
     pub(crate) fn parked(&self, slot: usize, threads: usize) -> bool {
-        self.paused.load(Ordering::Relaxed) || slot >= slots(self.percent.load(Ordering::Relaxed), threads)
+        self.paused.load(Ordering::Relaxed)
+            || slot >= slots(self.percent.load(Ordering::Relaxed), threads)
     }
 
     /// Returns when thread `slot` of `threads` may take its next piece of work.
@@ -147,9 +154,11 @@ pub(crate) fn start() {
         return;
     }
     GATE.apply(Control::Limit(start_percent()));
-    let spawned = std::thread::Builder::new().name("darner-preload-controls".into()).spawn(|| {
-        listen_to(&GATE, std::io::stdin().lock());
-    });
+    let spawned = std::thread::Builder::new()
+        .name("darner-preload-controls".into())
+        .spawn(|| {
+            listen_to(&GATE, std::io::stdin().lock());
+        });
     if let Err(e) = spawned {
         println!("(The preload's controls could not start: {e}. It runs without them.)");
     }
@@ -166,7 +175,16 @@ mod tests {
         assert_eq!(Control::parse("limit 500"), Some(Control::Limit(100)));
         assert_eq!(Control::parse("pause"), Some(Control::Pause));
         assert_eq!(Control::parse("go"), Some(Control::Go));
-        for bad in ["", "limit", "limit 0", "limit x", "limit 5 6", "pause now", "stop", "LIMIT 5"] {
+        for bad in [
+            "",
+            "limit",
+            "limit 0",
+            "limit x",
+            "limit 5 6",
+            "pause now",
+            "stop",
+            "LIMIT 5",
+        ] {
             assert_eq!(Control::parse(bad), None, "{bad:?}");
         }
         for c in [Control::Limit(80), Control::Pause, Control::Go] {

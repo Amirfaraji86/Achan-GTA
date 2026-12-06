@@ -121,12 +121,22 @@ fn no_hit() -> bool {
 #[derive(Clone, Copy)]
 enum NodeAt {
     /// At this byte of a raw buffer of the host.
-    Buffer { handle: V, byte: V, bounds: Option<(V, V)> },
+    Buffer {
+        handle: V,
+        byte: V,
+        bounds: Option<(V, V)>,
+    },
     /// In title memory: the raw view of the host copy holding the node's
     /// first 64 bytes and the node's byte in it ([`Lower::bvh_memory`]),
     /// the node's address, for the second half of a 128-byte node, and
     /// whether there is a copy.
-    Memory { handle: V, byte: V, low: V, high: V, mapped: V },
+    Memory {
+        handle: V,
+        byte: V,
+        low: V,
+        high: V,
+        mapped: V,
+    },
 }
 
 /// The ray operands, as floats.
@@ -304,7 +314,11 @@ impl<'a> Lower<'a> {
                 let byte = self.s.m.bin(c, Bin::And, pointer, kind_bits);
                 let byte = self.s.m.bin(c, Bin::Shl, byte, k3);
                 let bounds = self.view_bounds(handle, src);
-                NodeAt::Buffer { handle, byte, bounds }
+                NodeAt::Buffer {
+                    handle,
+                    byte,
+                    bounds,
+                }
             }
             BvhNodes::Memory { .. } => {
                 let Operand::Scalar { code, .. } = *rsrc else {
@@ -435,32 +449,71 @@ impl<'a> Lower<'a> {
     /// test and a second view picked by index, with every step of every ray.
     fn bvh_second_words(&mut self, at: NodeAt) -> (Vec<V>, Option<V>) {
         match at {
-            NodeAt::Buffer { handle, byte, bounds } => {
+            NodeAt::Buffer {
+                handle,
+                byte,
+                bounds,
+            } => {
                 let size = self.s.m.i32(64);
                 let byte = self.s.m.bin(self.cur, Bin::Add, byte, size);
-                (self.bvh_node_words(NodeAt::Buffer { handle, byte, bounds }, None, 0, 12), None)
+                (
+                    self.bvh_node_words(
+                        NodeAt::Buffer {
+                            handle,
+                            byte,
+                            bounds,
+                        },
+                        None,
+                        0,
+                        12,
+                    ),
+                    None,
+                )
             }
             NodeAt::Memory { low, high, .. } if !crate::emit::memory_near() => {
                 // (As it was: `DARNER_MEMORY_NEAR=0`.)
                 let (low, high) = self.address_plus(low, high, 64);
                 let (handle, byte, mapped) = self.bvh_memory(low, high, None, false);
-                let second = NodeAt::Memory { handle, byte, low, high, mapped };
+                let second = NodeAt::Memory {
+                    handle,
+                    byte,
+                    low,
+                    high,
+                    mapped,
+                };
                 (self.bvh_node_words(second, None, 0, 12), Some(mapped))
             }
-            NodeAt::Memory { handle, byte, low, high, mapped } => {
+            NodeAt::Memory {
+                handle,
+                byte,
+                low,
+                high,
+                mapped,
+            } => {
                 let head = self.cur;
-                let (in_page, last_whole, size) = (self.s.m.i32(0xFFFF), self.s.m.i32(0xFF80), self.s.m.i32(64));
+                let (in_page, last_whole, size) =
+                    (self.s.m.i32(0xFFFF), self.s.m.i32(0xFF80), self.s.m.i32(64));
                 let within = self.s.m.bin(head, Bin::And, low, in_page);
                 // The second half ends at `within` + 127: inside the page up
                 // to 0xFF80, whether the address is on 64 bytes (a node's
                 // always is, [`Lower::bvh_address`]) or not.
                 let leaves = self.s.m.cmp(head, pred::IUGT, within, last_whole);
-                let (far, near, join) = (self.s.m.new_block(), self.s.m.new_block(), self.s.m.new_block());
+                let (far, near, join) = (
+                    self.s.m.new_block(),
+                    self.s.m.new_block(),
+                    self.s.m.new_block(),
+                );
                 self.s.m.terminate(head, Term::CondBr(leaves, far, near));
                 // The same page: the same copy, 64 bytes on.
                 self.cur = near;
                 let near_byte = self.s.m.bin(near, Bin::Add, byte, size);
-                let near_at = NodeAt::Memory { handle, byte: near_byte, low, high, mapped };
+                let near_at = NodeAt::Memory {
+                    handle,
+                    byte: near_byte,
+                    low,
+                    high,
+                    mapped,
+                };
                 let near_words = self.bvh_node_words(near_at, None, 0, 12);
                 let near_end = self.cur;
                 self.s.m.terminate(near_end, Term::Br(join));
@@ -468,7 +521,8 @@ impl<'a> Lower<'a> {
                 self.cur = far;
                 let (far_low, far_high) = self.address_plus(low, high, 64);
                 // Every lane in this block runs the instruction.
-                let (far_handle, far_byte, far_mapped) = self.bvh_memory(far_low, far_high, None, false);
+                let (far_handle, far_byte, far_mapped) =
+                    self.bvh_memory(far_low, far_high, None, false);
                 let far_at = NodeAt::Memory {
                     handle: far_handle,
                     byte: far_byte,
@@ -492,7 +546,9 @@ impl<'a> Lower<'a> {
                     .collect();
                 let i1t = self.s.m.type_of(mapped);
                 let there = self.s.m.phi(join, i1t);
-                self.s.m.set_phi(there, vec![(mapped, near_end), (far_mapped, far_end)]);
+                self.s
+                    .m
+                    .set_phi(there, vec![(mapped, near_end), (far_mapped, far_end)]);
                 (words, Some(there))
             }
         }
@@ -503,7 +559,11 @@ impl<'a> Lower<'a> {
     fn bvh_node_words(&mut self, at: NodeAt, base: Option<V>, offset: u32, count: u32) -> Vec<V> {
         let (undef, align) = (self.s.m.undef(self.s.t.i32), self.s.m.i32(4));
         let (handle, start_byte, bounds) = match at {
-            NodeAt::Buffer { handle, byte, bounds } => (handle, byte, bounds),
+            NodeAt::Buffer {
+                handle,
+                byte,
+                bounds,
+            } => (handle, byte, bounds),
             NodeAt::Memory { handle, byte, .. } => (handle, byte, None),
         };
         let mut out = Vec::with_capacity(count as usize);

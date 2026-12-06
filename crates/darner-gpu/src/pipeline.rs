@@ -88,7 +88,8 @@ static SHADERS: Mutex<Option<HashMap<[u8; 32], Arc<Shader>>>> = Mutex::new(None)
 
 /// For the memory lines: containers kept and their bytes, translations
 /// kept and the bytes of their host code. None of them is ever let go.
-static KEPT: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
+static KEPT: [std::sync::atomic::AtomicU64; 4] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 4];
 
 /// What the shader table and the pipeline library keep in memory:
 /// containers and their bytes, translations and their bytes, the bytes of
@@ -126,9 +127,13 @@ fn shader(stage: &'static str, bytes: &[u8]) -> Arc<Shader> {
                 hash: full.to_hex()[..16].to_owned(),
                 container: bytes.to_vec(),
                 #[cfg(windows)]
-                ambient: (stage == "compute").then(|| crate::ambient::role(bytes)).flatten(),
+                ambient: (stage == "compute")
+                    .then(|| crate::ambient::role(bytes))
+                    .flatten(),
                 #[cfg(windows)]
-                mirror: (stage == "pixel").then(|| crate::mirror::part(bytes)).flatten(),
+                mirror: (stage == "pixel")
+                    .then(|| crate::mirror::part(bytes))
+                    .flatten(),
                 #[cfg(windows)]
                 translated: OnceLock::new(),
                 #[cfg(windows)]
@@ -188,10 +193,15 @@ impl Shader {
                 }
                 if let Ok(t) = &done {
                     KEPT[2].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    KEPT[3].fetch_add(t.host.dxil.len() as u64, std::sync::atomic::Ordering::Relaxed);
+                    KEPT[3].fetch_add(
+                        t.host.dxil.len() as u64,
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
                 }
                 if let Ok(t) = &done
-                    && t.host.root_uavs.contains(&darner_shader::emit::SLOT_PAIR_MISSES)
+                    && t.host
+                        .root_uavs
+                        .contains(&darner_shader::emit::SLOT_PAIR_MISSES)
                 {
                     crate::pairmiss::name(&self.container, &self.hash);
                 }
@@ -269,7 +279,9 @@ fn translate(container: &[u8], masked: bool) -> Result<Translated, String> {
     };
     let write_kind = shader_writes(&programs);
     let threads = programs.iter().find_map(|p| match &p.io {
-        darner_shader::native::StageIo::Cs(cs) if cs.threads.iter().all(|&n| n > 0) => Some(cs.threads),
+        darner_shader::native::StageIo::Cs(cs) if cs.threads.iter().all(|&n| n > 0) => {
+            Some(cs.threads)
+        }
         _ => None,
     });
     let used = programs
@@ -369,7 +381,8 @@ fn of_builder(shaders: &[Arc<Shader>]) -> bool {
 #[cfg(windows)]
 pub(crate) fn builder_quarantined(this: This) -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    is_builder(this) && *ON.get_or_init(|| std::env::var_os("DARNER_BVH_QUARANTINE").is_some_and(|v| v == "1"))
+    is_builder(this)
+        && *ON.get_or_init(|| std::env::var_os("DARNER_BVH_QUARANTINE").is_some_and(|v| v == "1"))
 }
 
 /// Whether the title's pipeline `this` is one of the structure builder's.
@@ -386,7 +399,10 @@ pub(crate) fn builder_rests(why: &'static str) {
     b.rests = crate::frame::current() + 2;
     static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     if SAID.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 20 {
-        tracing::warn!(why, "the ray-tracing structure builder rests for this frame and the next: its stages run all or none");
+        tracing::warn!(
+            why,
+            "the ray-tracing structure builder rests for this frame and the next: its stages run all or none"
+        );
     }
 }
 
@@ -420,7 +436,12 @@ pub(crate) fn builder_runs() -> bool {
     if b.whole {
         return true;
     }
-    let missing: Vec<String> = b.pipelines.iter().filter(|p| !make::now(p)).map(|p| make::hashes(p)).collect();
+    let missing: Vec<String> = b
+        .pipelines
+        .iter()
+        .filter(|p| !make::now(p))
+        .map(|p| make::hashes(p))
+        .collect();
     if !missing.is_empty() {
         b.off = b.pipelines.len();
         tracing::warn!(
@@ -466,7 +487,11 @@ fn shader_writes(programs: &[darner_shader::NativeProgram]) -> ShaderWrites {
         };
         for inst in code {
             match inst.encoding {
-                Encoding::Mubuf | Encoding::Mtbuf | Encoding::Smem | Encoding::Flat | Encoding::Global
+                Encoding::Mubuf
+                | Encoding::Mtbuf
+                | Encoding::Smem
+                | Encoding::Flat
+                | Encoding::Global
                     if inst.name().is_none_or(|n| {
                         (n.contains("store") || n.contains("atomic")) && !n.contains("scratch")
                     }) =>
@@ -477,13 +502,17 @@ fn shader_writes(programs: &[darner_shader::NativeProgram]) -> ShaderWrites {
                     kind = ShaderWrites::Buffer;
                 }
                 Encoding::Sop1
-                    if inst.name().is_none_or(|n| matches!(n, "s_setpc_b64" | "s_swappc_b64")) =>
+                    if inst
+                        .name()
+                        .is_none_or(|n| matches!(n, "s_setpc_b64" | "s_swappc_b64")) =>
                 {
                     kind = ShaderWrites::Buffer;
                 }
                 Encoding::Mimg
                     if kind == ShaderWrites::None
-                        && inst.name().is_none_or(|n| n.contains("store") || n.contains("atomic")) =>
+                        && inst
+                            .name()
+                            .is_none_or(|n| n.contains("store") || n.contains("atomic")) =>
                 {
                     kind = ShaderWrites::Texture;
                 }
@@ -549,7 +578,11 @@ pub(crate) fn bound(this: This) {
     // is the first suspect (#297: two mesh shaders first bound 13 s before it).
     #[cfg(windows)]
     crate::host::trail(|| {
-        let shaders: Vec<String> = p.shaders.iter().map(|s| format!("{} {}", s.stage, s.hash)).collect();
+        let shaders: Vec<String> = p
+            .shaders
+            .iter()
+            .map(|s| format!("{} {}", s.stage, s.hash))
+            .collect();
         format!("first bind, frame {frame}: [{}]", shaders.join(", "))
     });
     #[cfg(windows)]
@@ -602,7 +635,12 @@ impl Pipeline {
                 Some(Arc::new(make::Pending::new(shaders, graphics)))
             })
             .as_ref();
-        if drawn && masked.is_some() && !self.masked_noted.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        if drawn
+            && masked.is_some()
+            && !self
+                .masked_noted
+                .swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
             make::masked_drawn(&self.host);
         }
         masked
@@ -652,8 +690,13 @@ pub(crate) fn driver_busy() -> bool {
 #[cfg(windows)]
 pub(crate) fn library_counts() -> [u64; 4] {
     use std::sync::atomic::Ordering::Relaxed;
-    [&library::MADE, &library::MAKE_US, &library::LOADED, &library::LOAD_US]
-        .map(|c| c.load(Relaxed))
+    [
+        &library::MADE,
+        &library::MAKE_US,
+        &library::LOADED,
+        &library::LOAD_US,
+    ]
+    .map(|c| c.load(Relaxed))
 }
 
 /// Draws and dispatches asked of pipelines left out on purpose since the last
@@ -679,10 +722,7 @@ fn parse_skip_hashes(value: &str) -> Vec<String> {
             if hash.len() == 16 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
                 Some(hash.to_ascii_lowercase())
             } else {
-                tracing::warn!(
-                    hash,
-                    "DARNER_SKIP_PIPELINES expects 16-digit shader hashes"
-                );
+                tracing::warn!(hash, "DARNER_SKIP_PIPELINES expects 16-digit shader hashes");
                 None
             }
         })
@@ -732,7 +772,10 @@ pub(crate) fn note_drop(this: This) {
 pub(crate) fn note_why(why: String) {
     crate::capture::op(0, || format!("DROPPED {why}"));
     let mut drops = DROPS.lock().unwrap_or_else(|e| e.into_inner());
-    *drops.get_or_insert_with(HashMap::new).entry(why).or_default() += 1;
+    *drops
+        .get_or_insert_with(HashMap::new)
+        .entry(why)
+        .or_default() += 1;
 }
 
 /// The drops counted since the last call, most first (diagnostics).
@@ -808,7 +851,14 @@ fn hand_out(
     let result = object::hand_out(PIPELINE, pipeline, iid, &PIPELINE_IIDS, out);
     #[cfg(windows)]
     if let Some(trace) = trace {
-        trace.record(if result == crate::object::S_OK { pointer } else { 0 }, result);
+        trace.record(
+            if result == crate::object::S_OK {
+                pointer
+            } else {
+                0
+            },
+            result,
+        );
     }
     result
 }
@@ -1173,9 +1223,7 @@ pub(crate) extern "system" fn create_stream(
         #[cfg(windows)]
         {
             // SAFETY: a whole subobject of this kind lies at `at`.
-            unsafe {
-                graphics.read(kind, desc.stream.add(at))
-            };
+            unsafe { graphics.read(kind, desc.stream.add(at)) };
             has_depth_stencil |= matches!(kind, 11 | 21);
         }
         at += size;
@@ -1202,7 +1250,10 @@ pub(super) fn read_stream_graphics(stream: &[u8]) -> host::GraphicsState {
         stream: stream.as_ptr(),
     };
     let mut out = std::ptr::null();
-    assert_eq!(create_stream(std::ptr::null(), &desc, &PIPELINE_IIDS[0], &mut out), object::S_OK);
+    assert_eq!(
+        create_stream(std::ptr::null(), &desc, &PIPELINE_IIDS[0], &mut out),
+        object::S_OK
+    );
     // SAFETY: `create_stream` returned one of our `Pipeline` objects.
     let g = unsafe { &*out.cast::<Pipeline>() }
         .host
@@ -1279,9 +1330,9 @@ pub(crate) mod loose_trace;
 #[cfg(windows)]
 mod make;
 #[cfg(windows)]
-pub(crate) mod samplers;
-#[cfg(windows)]
 pub(crate) mod refused;
+#[cfg(windows)]
+pub(crate) mod samplers;
 
 /// Lets the pipeline library's mapped file go from memory when no pipeline
 /// has loaded for a while (`library::trim`); called by the host's sweep.
@@ -1316,7 +1367,9 @@ pub fn use_pipeline_cache(dir: std::path::PathBuf) {
 #[cfg(windows)]
 pub(crate) fn cache_root() -> Option<std::path::PathBuf> {
     let dir = library::folder()?;
-    dir.parent().filter(|root| root.is_absolute()).map(std::path::Path::to_path_buf)
+    dir.parent()
+        .filter(|root| root.is_absolute())
+        .map(std::path::Path::to_path_buf)
 }
 
 /// Saves the pipeline cache now if anything was added (at the end of a
@@ -1386,19 +1439,38 @@ mod tests {
         let single = |words: &[u32]| shader_writes(&[program(words)]);
         assert_eq!(single(&[END]), None);
         assert_eq!(single(&[0xE070_0000, 0, END]), Buffer, "buffer_store_dword");
-        assert_eq!(single(&[0xDC70_0000, 0, END]), RawAddress, "flat_store_dword");
-        assert_eq!(single(&[0xDC70_8000, 0, END]), RawAddress, "global_store_dword");
+        assert_eq!(
+            single(&[0xDC70_0000, 0, END]),
+            RawAddress,
+            "flat_store_dword"
+        );
+        assert_eq!(
+            single(&[0xDC70_8000, 0, END]),
+            RawAddress,
+            "global_store_dword"
+        );
         assert_eq!(single(&[0xDC70_4000, 0, END]), None, "scratch_store_dword");
         assert_eq!(single(&[0xF000_3F08, 0x0002_0206, END]), None, "image_load");
-        assert_eq!(single(&[0xF020_3F08, 0x0002_0206, END]), Texture, "image_store");
-        assert_eq!(single(&[0xF044_3108, 0x0002_0206, END]), Texture, "image_atomic_add");
+        assert_eq!(
+            single(&[0xF020_3F08, 0x0002_0206, END]),
+            Texture,
+            "image_store"
+        );
+        assert_eq!(
+            single(&[0xF044_3108, 0x0002_0206, END]),
+            Texture,
+            "image_atomic_add"
+        );
         assert_eq!(single(&[0xBE80_2000, END]), Buffer, "s_setpc_b64");
         assert_eq!(shader_writes(&[]), RawAddress);
         let image = || program(&[0xF020_3F08, 0x0002_0206, END]);
         let buffer = || program(&[0xE070_0000, 0, END]);
         assert_eq!(shader_writes(&[image(), buffer()]), Buffer);
         assert_eq!(shader_writes(&[buffer(), image()]), Buffer);
-        assert_eq!(shader_writes(&[buffer(), program(&[END]), program(&[0xDC70_0000, 0, END])]), RawAddress);
+        assert_eq!(
+            shader_writes(&[buffer(), program(&[END]), program(&[0xDC70_0000, 0, END])]),
+            RawAddress
+        );
         let mut undecodable = program(&[END]);
         undecodable.code.push(0);
         assert_eq!(shader_writes(&[image(), undecodable]), RawAddress);
@@ -1441,7 +1513,9 @@ mod tests {
         let c = darner_shader::Container::parse(&container).expect("a container");
         let part = c.part(darner_shader::FourCC::ACCC).expect("the ACCC part");
         let programs = darner_shader::native_programs(part.data).expect("reads as native programs");
-        let [program] = programs.as_slice() else { panic!("{} programs", programs.len()) };
+        let [program] = programs.as_slice() else {
+            panic!("{} programs", programs.len())
+        };
         assert_eq!(program.stage, darner_shader::HwStage::Cs);
         assert_eq!(program.code, code);
         // The same parts give the same container; another code another one.
@@ -1457,7 +1531,9 @@ mod tests {
     #[test]
     #[ignore = "needs DARNER_TEST_PSO_DIR"]
     fn loose_compute_dumps_translate() {
-        let Some(dir) = std::env::var_os("DARNER_TEST_PSO_DIR") else { return };
+        let Some(dir) = std::env::var_os("DARNER_TEST_PSO_DIR") else {
+            return;
+        };
         // A host with 32 lanes in a wave, as the run's GPU says.
         darner_shader::emit::set_host_max_wave(32);
         let (mut seen, mut read, mut translated) = (0, 0, 0);
@@ -1468,7 +1544,9 @@ mod tests {
             }
             let file = std::fs::read(entry.path()).unwrap();
             let parts = dumped_parts(&file);
-            let [packet, hash, code, meta, ..] = parts.as_slice() else { continue };
+            let [packet, hash, code, meta, ..] = parts.as_slice() else {
+                continue;
+            };
             seen += 1;
             let container = fspx_container(&[(0, packet), (1, hash), (6, code), (7, meta)]);
             let c = darner_shader::Container::parse(&container).unwrap();
@@ -1476,7 +1554,9 @@ mod tests {
             match darner_shader::native_programs(part.data) {
                 Ok(programs) if programs.len() == 1 => read += 1,
                 other => {
-                    *errors.entry(format!("read: {:?}", other.err())).or_default() += 1;
+                    *errors
+                        .entry(format!("read: {:?}", other.err()))
+                        .or_default() += 1;
                     continue;
                 }
             }
@@ -1570,10 +1650,7 @@ mod tests {
         };
         let mut p = std::ptr::dangling();
         let whole = desc(stage(&parts[2], &parts[3]));
-        assert_eq!(
-            load_compute(&whole, &PIPELINE_IIDS[0], &mut p),
-            S_OK
-        );
+        assert_eq!(load_compute(&whole, &PIPELINE_IIDS[0], &mut p), S_OK);
         let expected = fspx_container_parts([&parts[0], &parts[1], &parts[2], &parts[3]]);
         assert_eq!(shaders(p), [("compute", expected)]);
         assert_eq!(slot::<extern "system" fn(This) -> u32>(p, 0x10)(p), 0);

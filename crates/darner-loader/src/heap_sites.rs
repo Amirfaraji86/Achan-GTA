@@ -243,7 +243,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "frame allocator node pushed on its page's list",
         window: 0x18848f,
-        len: 33, digest: 0x3968367a553edc70, tls: &[],
+        len: 33,
+        digest: 0x3968367a553edc70,
+        tls: &[],
         span: 4,
         insns: &[
             Insn::Store(4, Note::Other),
@@ -257,7 +259,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "frame allocator node pushed on its page's list (copy)",
         window: 0x2474aef,
-        len: 33, digest: 0x3968367a553edc70, tls: &[],
+        len: 33,
+        digest: 0x3968367a553edc70,
+        tls: &[],
         span: 4,
         insns: &[
             Insn::Store(4, Note::Other),
@@ -271,7 +275,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "frame allocator node: its object",
         window: 0x1884fe,
-        len: 17, digest: 0xfe98c4f1cd697e6a, tls: &[],
+        len: 17,
+        digest: 0xfe98c4f1cd697e6a,
+        tls: &[],
         span: 3,
         insns: &[Insn::Plain(3), Insn::Store(4, Note::Other)],
         flags_live: false,
@@ -280,7 +286,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "frame allocator node: its object (copy)",
         window: 0x2474b5e,
-        len: 17, digest: 0x00f0eb99a8bee67c, tls: &[],
+        len: 17,
+        digest: 0x00f0eb99a8bee67c,
+        tls: &[],
         span: 3,
         insns: &[Insn::Plain(3), Insn::Store(4, Note::Other)],
         flags_live: false,
@@ -289,7 +297,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "frame allocator node: its value",
         window: 0x18850d,
-        len: 7, digest: 0x577fd2a4ebb25fba, tls: &[],
+        len: 7,
+        digest: 0x577fd2a4ebb25fba,
+        tls: &[],
         span: 0,
         insns: &[Insn::Store(3, Note::Other), Insn::Store(4, Note::Other)],
         flags_live: false,
@@ -298,7 +308,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "frame allocator node: its value (copy)",
         window: 0x2474b6d,
-        len: 7, digest: 0x577fd2a4ebb25fba, tls: &[],
+        len: 7,
+        digest: 0x577fd2a4ebb25fba,
+        tls: &[],
         span: 0,
         insns: &[Insn::Store(3, Note::Other), Insn::Store(4, Note::Other)],
         flags_live: false,
@@ -307,7 +319,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "frame allocator user noted",
         window: 0x18853e,
-        len: 21, digest: 0x4fa3e2d367296710, tls: &[],
+        len: 21,
+        digest: 0x4fa3e2d367296710,
+        tls: &[],
         span: 5,
         insns: &[
             Insn::Plain(3),
@@ -321,7 +335,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "frame allocator user noted (copy)",
         window: 0x2474b9e,
-        len: 21, digest: 0xcc2fc61c5f31d946, tls: &[],
+        len: 21,
+        digest: 0xcc2fc61c5f31d946,
+        tls: &[],
         span: 5,
         insns: &[
             Insn::Plain(3),
@@ -335,7 +351,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "frame allocator record filled",
         window: 0x188554,
-        len: 29, digest: 0x332512198c13c683, tls: &[],
+        len: 29,
+        digest: 0x332512198c13c683,
+        tls: &[],
         span: 5,
         insns: &[
             Insn::Plain(2),
@@ -351,7 +369,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "frame allocator record filled (copy)",
         window: 0x2474bb4,
-        len: 29, digest: 0x0beb99769d1c7117, tls: &[],
+        len: 29,
+        digest: 0x0beb99769d1c7117,
+        tls: &[],
         span: 5,
         insns: &[
             Insn::Plain(2),
@@ -367,7 +387,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "frame allocator objects linked",
         window: 0x2474a42,
-        len: 34, digest: 0x6827685c1c7c0bb1, tls: &[],
+        len: 34,
+        digest: 0x6827685c1c7c0bb1,
+        tls: &[],
         span: 0,
         insns: &[
             Insn::Plain(3),
@@ -384,7 +406,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "frame allocator objects' list ended",
         window: 0x2474a62,
-        len: 29, digest: 0x37a0f0ca42b45663, tls: &[],
+        len: 29,
+        digest: 0x37a0f0ca42b45663,
+        tls: &[],
         span: 0,
         insns: &[
             Insn::Relative(7, 3),
@@ -397,7 +421,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "frame allocator user's index",
         window: 0x2474c88,
-        len: 9, digest: 0xee48ee3ac3926b32, tls: &[],
+        len: 9,
+        digest: 0xee48ee3ac3926b32,
+        tls: &[],
         span: 3,
         insns: &[Insn::Plain(3), Insn::Store(3, Note::Other)],
         flags_live: false,
@@ -406,7 +432,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "frame allocator page's head handed out",
         window: 0x4e9b4cb,
-        len: 18, digest: 0x6b801a11a0b92580, tls: &[],
+        len: 18,
+        digest: 0x6b801a11a0b92580,
+        tls: &[],
         span: 7,
         insns: &[Insn::Store(3, Note::Other), Insn::Plain(3)],
         flags_live: false,
@@ -415,7 +443,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "frame allocator page's node noted",
         window: 0x4e9b4fa,
-        len: 18, digest: 0x767d5849a6c28ce9, tls: &[],
+        len: 18,
+        digest: 0x767d5849a6c28ce9,
+        tls: &[],
         span: 5,
         insns: &[Insn::Store(4, Note::Other), Insn::Store(3, Note::Other)],
         flags_live: false,
@@ -424,7 +454,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "frame allocator object's count",
         window: 0x4e9b580,
-        len: 18, digest: 0x6e701cbb1a07d9e4, tls: &[],
+        len: 18,
+        digest: 0x6e701cbb1a07d9e4,
+        tls: &[],
         span: 5,
         insns: &[Insn::Store(3, Note::Other), Insn::Plain(3)],
         flags_live: false,
@@ -432,7 +464,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "persistent slot given back to its pool",
         window: 0x4fb05b5,
-        len: 13, digest: 0x47803eed5cda4493, tls: &[],
+        len: 13,
+        digest: 0x47803eed5cda4493,
+        tls: &[],
         span: 3,
         insns: &[Insn::Store(2, Note::Freed), Insn::Plain(3)],
         flags_live: false,
@@ -440,7 +474,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "frame allocator node filled, first two words",
         window: 0x4e9b4df,
-        len: 21, digest: 0x5f1caf01e7f4926f, tls: &[],
+        len: 21,
+        digest: 0x5f1caf01e7f4926f,
+        tls: &[],
         span: 3,
         insns: &[Insn::Store(7, Note::Other), Insn::Store(4, Note::Other)],
         flags_live: false,
@@ -448,7 +484,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "frame allocator node filled, third word",
         window: 0x4e9b4f2,
-        len: 10, digest: 0x249c6ee6a4c7dfc6, tls: &[],
+        len: 10,
+        digest: 0x249c6ee6a4c7dfc6,
+        tls: &[],
         span: 0,
         insns: &[Insn::Plain(4), Insn::Store(4, Note::Other)],
         flags_live: true,
@@ -459,7 +497,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "records, graphics, four at once",
         window: 0x4d9f258,
-        len: 37, digest: 0xade59691b91ea467, tls: &[],
+        len: 37,
+        digest: 0xade59691b91ea467,
+        tls: &[],
         span: 7,
         insns: &[
             Insn::Store(5, Note::Record),
@@ -475,7 +515,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "object filled after +0x555e570",
         window: 0x1228e4,
-        len: 199, digest: 0x9eec84ed96a10080, tls: &[],
+        len: 199,
+        digest: 0x9eec84ed96a10080,
+        tls: &[],
         span: 5,
         insns: &[
             Insn::Relative(8, 4),
@@ -524,7 +566,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "matrix rows",
         window: 0x325bbf3,
-        len: 25, digest: 0xf4b4e569ad380912, tls: &[],
+        len: 25,
+        digest: 0xf4b4e569ad380912,
+        tls: &[],
         span: 6,
         insns: &[
             Insn::Store(4, Note::Other),
@@ -538,7 +582,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "entry of 12 bytes",
         window: 0x325bd69,
-        len: 30, digest: 0x1169209db9d79132, tls: &[],
+        len: 30,
+        digest: 0x1169209db9d79132,
+        tls: &[],
         span: 3,
         insns: &[
             Insn::Store(4, Note::Other),
@@ -552,7 +598,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "words of a loop",
         window: 0x325be0c,
-        len: 22, digest: 0x5b48da1c84deec80, tls: &[],
+        len: 22,
+        digest: 0x5b48da1c84deec80,
+        tls: &[],
         span: 6,
         insns: &[Insn::Store(4, Note::Other), Insn::Plain(3)],
         flags_live: false,
@@ -562,7 +610,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "entries of 24 bytes",
         window: 0x325bef5,
-        len: 31, digest: 0xadd54ff805561dc7, tls: &[],
+        len: 31,
+        digest: 0xadd54ff805561dc7,
+        tls: &[],
         span: 2,
         insns: &[
             Insn::Store(3, Note::Other),
@@ -579,7 +629,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "entry at r15",
         window: 0x399c96,
-        len: 34, digest: 0x8d8ee598a60be55e, tls: &[],
+        len: 34,
+        digest: 0x8d8ee598a60be55e,
+        tls: &[],
         span: 10,
         insns: &[
             Insn::Store(3, Note::Other),
@@ -595,7 +647,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "block after +0x517a440 zeroed",
         window: 0x5574df1,
-        len: 25, digest: 0xafbfddef190d0202, tls: &[],
+        len: 25,
+        digest: 0xafbfddef190d0202,
+        tls: &[],
         span: 5,
         insns: &[
             Insn::Store(4, Note::Other),
@@ -611,7 +665,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "object of 48h bytes, from +0x126380",
         window: 0x12639f,
-        len: 83, digest: 0x769409dc808f2a0e, tls: &[],
+        len: 83,
+        digest: 0x769409dc808f2a0e,
+        tls: &[],
         span: 14,
         insns: &[
             Insn::Store(3, Note::Other),
@@ -637,7 +693,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "object of 48h bytes, from +0x13b3dc0",
         window: 0x13b3def,
-        len: 112, digest: 0x61119196c478e2ab, tls: &[],
+        len: 112,
+        digest: 0x61119196c478e2ab,
+        tls: &[],
         span: 4,
         insns: &[
             Insn::Store(4, Note::Other),
@@ -670,7 +728,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "persistent slots chained into their pool",
         window: 0x555e3ad,
-        len: 18, digest: 0xa30b2de104063922, tls: &[],
+        len: 18,
+        digest: 0xa30b2de104063922,
+        tls: &[],
         span: 4,
         insns: &[Insn::Store(3, Note::Freed), Insn::Plain(3)],
         flags_live: false,
@@ -680,7 +740,9 @@ const OWN: [Site; 31] = [
     Site {
         name: "persistent slots' chain ended",
         window: 0x555e3c0,
-        len: 14, digest: 0xaa666f8c4c4c1c1b, tls: &[],
+        len: 14,
+        digest: 0xaa666f8c4c4c1c1b,
+        tls: &[],
         span: 2,
         insns: &[Insn::Store(6, Note::Freed)],
         flags_live: false,
@@ -1380,7 +1442,14 @@ pub unsafe fn apply(
     // it is the place that says which store is meant.)
     let mut spans: Vec<(usize, usize, &str, usize)> = sites
         .iter()
-        .map(|s| (s.window + s.span, s.window + s.span + s.span_len(), s.name, s.window))
+        .map(|s| {
+            (
+                s.window + s.span,
+                s.window + s.span + s.span_len(),
+                s.name,
+                s.window,
+            )
+        })
         .collect();
     spans.sort_unstable();
     if let Some(w) = spans.windows(2).find(|w| w[1].0 < w[0].1) {
@@ -1591,8 +1660,8 @@ mod tests {
         // [rbx+10h] ; cmp eax, [rbp]  — a record store, flags set again by the cmp.
         put(
             &[
-                0x81, 0xe1, 0xe0, 0x7f, 0x00, 0x00, 0xc5, 0xfc, 0x10, 0x02, 0xc5, 0xfc, 0x11,
-                0x04, 0x31, 0x0f, 0xb6, 0x43, 0x10, 0x3b, 0x45, 0x00,
+                0x81, 0xe1, 0xe0, 0x7f, 0x00, 0x00, 0xc5, 0xfc, 0x10, 0x02, 0xc5, 0xfc, 0x11, 0x04,
+                0x31, 0x0f, 0xb6, 0x43, 0x10, 0x3b, 0x45, 0x00,
             ],
             &[],
             10,
@@ -1604,8 +1673,8 @@ mod tests {
         // mov [rcx+rax+48h], rbx — the allocator's own lists, not records.
         put(
             &[
-                0x48, 0x8d, 0x14, 0x01, 0x48, 0x89, 0x57, 0x10, 0x48, 0x8b, 0x54, 0x01, 0x48,
-                0x48, 0x89, 0x13, 0x48, 0x89, 0x5c, 0x01, 0x48,
+                0x48, 0x8d, 0x14, 0x01, 0x48, 0x89, 0x57, 0x10, 0x48, 0x8b, 0x54, 0x01, 0x48, 0x48,
+                0x89, 0x13, 0x48, 0x89, 0x5c, 0x01, 0x48,
             ],
             &[],
             4,
@@ -1621,7 +1690,9 @@ mod tests {
         // mov r11, rdx ; mov [rcx], edx ; mov rax, rdx ; and r11, r13 — a slot back to the pool
         // of persistent ones: its first word is the pool's link.
         put(
-            &[0x49, 0x89, 0xd3, 0x89, 0x11, 0x48, 0x89, 0xd0, 0x4d, 0x21, 0xcb],
+            &[
+                0x49, 0x89, 0xd3, 0x89, 0x11, 0x48, 0x89, 0xd0, 0x4d, 0x21, 0xcb,
+            ],
             &[],
             3,
             &[Insn::Store(2, Note::Freed), Insn::Plain(3)],
@@ -1631,7 +1702,9 @@ mod tests {
         // mov [r14], ebp ; lea rdx, [r12+r*8+200h] — a free list's link, and the flags the title
         // reads after it.
         put(
-            &[0x41, 0x89, 0x2e, 0x49, 0x8d, 0x94, 0x14, 0x00, 0x00, 0x02, 0x00],
+            &[
+                0x41, 0x89, 0x2e, 0x49, 0x8d, 0x94, 0x14, 0x00, 0x00, 0x02, 0x00,
+            ],
             &[],
             0,
             &[Insn::Store(3, Note::Link), Insn::Plain(8)],
@@ -1651,8 +1724,8 @@ mod tests {
         // read, which `crate::tls` may have made a call of its thunk, and two stores after it.
         put(
             &[
-                0x65, 0x48, 0x8b, 0x04, 0x25, 0x58, 0x00, 0x00, 0x00, 0x48, 0x89, 0x13, 0x48,
-                0x89, 0x4b, 0x08,
+                0x65, 0x48, 0x8b, 0x04, 0x25, 0x58, 0x00, 0x00, 0x00, 0x48, 0x89, 0x13, 0x48, 0x89,
+                0x4b, 0x08,
             ],
             &[Tls { at: 0, reg: 0 }],
             0,
@@ -1676,7 +1749,9 @@ mod tests {
         );
         // mov qword ptr [r14], 0 ; mov [r14+8], rbx — a node's first two words, filled.
         put(
-            &[0x49, 0xc7, 0x06, 0x00, 0x00, 0x00, 0x00, 0x49, 0x89, 0x5e, 0x08],
+            &[
+                0x49, 0xc7, 0x06, 0x00, 0x00, 0x00, 0x00, 0x49, 0x89, 0x5e, 0x08,
+            ],
             &[],
             0,
             &[Insn::Store(7, Note::Other), Insn::Store(4, Note::Other)],
@@ -1996,7 +2071,10 @@ mod tests {
         let (base, place) = (0x1_4000_0000usize, 0x1_3ff0_0000usize);
         for site in sites() {
             let window = windows.get(&site.window).unwrap_or_else(|| {
-                panic!("{}: no window of the title's at {:#x}", site.name, site.window)
+                panic!(
+                    "{}: no window of the title's at {:#x}",
+                    site.name, site.window
+                )
             });
             assert_eq!(window.len(), usize::from(site.len), "{}", site.name);
             assert_eq!(&site.window(window).unwrap(), window, "{}", site.name);
@@ -2006,8 +2084,16 @@ mod tests {
                 assert!(site.window(&other).is_none(), "{}: byte {at}", site.name);
             }
             let at = base + site.window + site.span;
-            let code = stub(&site, window, at, place + 0x100, 0x7ff6_1234_5678, place, place + 0x80)
-                .unwrap_or_else(|| panic!("{}", site.name));
+            let code = stub(
+                &site,
+                window,
+                at,
+                place + 0x100,
+                0x7ff6_1234_5678,
+                place,
+                place + 0x80,
+            )
+            .unwrap_or_else(|| panic!("{}", site.name));
             let back = i32::from_le_bytes(code[code.len() - 4..].try_into().unwrap()) as i64;
             assert_eq!(
                 (place + 0x100 + code.len()) as i64 + back,
@@ -2702,6 +2788,9 @@ mod stub_tests {
                 );
             }
         }
-        assert_eq!(missing, 0, "windows of the tables the private copy does not have");
+        assert_eq!(
+            missing, 0,
+            "windows of the tables the private copy does not have"
+        );
     }
 }

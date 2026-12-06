@@ -47,7 +47,10 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
 
-use darner_gpu::memcalls::sys::{MEM_COMMIT, MEM_DECOMMIT, MEM_RESERVE, MEMORY_BASIC_INFORMATION, VirtualAlloc, VirtualFree, VirtualQuery};
+use darner_gpu::memcalls::sys::{
+    MEM_COMMIT, MEM_DECOMMIT, MEM_RESERVE, MEMORY_BASIC_INFORMATION, VirtualAlloc, VirtualFree,
+    VirtualQuery,
+};
 use darner_loader::callhook::{self, Regs};
 
 /// The host's page.
@@ -104,8 +107,15 @@ thread_local! {
 /// # Safety
 /// The addresses are in the mapped title image, whose build the table is
 /// for, and no title code runs yet.
-pub unsafe fn install(allocator: usize, alloc: (usize, &[u8]), free: (usize, &[u8])) -> Result<(), String> {
-    for (name, (at, entry)) in [("xmem_extheap_alloc_vfn", alloc), ("xmem_extheap_free_vfn", free)] {
+pub unsafe fn install(
+    allocator: usize,
+    alloc: (usize, &[u8]),
+    free: (usize, &[u8]),
+) -> Result<(), String> {
+    for (name, (at, entry)) in [
+        ("xmem_extheap_alloc_vfn", alloc),
+        ("xmem_extheap_free_vfn", free),
+    ] {
         // SAFETY: the caller's mapped image.
         if unsafe { std::slice::from_raw_parts(at as *const u8, entry.len()) } != entry {
             return Err(format!("{name} at {at:#x} is not the code the table names"));
@@ -115,9 +125,11 @@ pub unsafe fn install(allocator: usize, alloc: (usize, &[u8]), free: (usize, &[u
     AFTER.store(stub, Relaxed);
     // SAFETY: compared above; by the caller's promise nothing runs yet. The
     // allocation's hook goes first: alone (not armed) it does nothing.
-    unsafe { callhook::hook_entry(alloc.0, alloc.1, alloc_entered) }.map_err(|e| format!("xmem_extheap_alloc_vfn: {e}"))?;
+    unsafe { callhook::hook_entry(alloc.0, alloc.1, alloc_entered) }
+        .map_err(|e| format!("xmem_extheap_alloc_vfn: {e}"))?;
     // SAFETY: as above.
-    unsafe { callhook::hook_entry(free.0, free.1, free_entered) }.map_err(|e| format!("xmem_extheap_free_vfn: {e} (the heap stays committed whole)"))?;
+    unsafe { callhook::hook_entry(free.0, free.1, free_entered) }
+        .map_err(|e| format!("xmem_extheap_free_vfn: {e} (the heap stays committed whole)"))?;
     ALLOCATOR.store(allocator, Relaxed);
     Ok(())
 }
@@ -156,7 +168,10 @@ unsafe extern "C" fn free_entered(regs: *mut Regs) {
 /// reservation, to be made without its commit: the first such call once
 /// the hooks are in.
 pub(crate) fn on_demand(base_null: bool, kind: u32, flags: u64, protect: u32) -> bool {
-    base_null && ALLOCATOR.load(Relaxed) != 0 && RANGE[0].load(Relaxed) == 0 && (kind, flags, protect) == HEAP_ASK
+    base_null
+        && ALLOCATOR.load(Relaxed) != 0
+        && RANGE[0].load(Relaxed) == 0
+        && (kind, flags, protect) == HEAP_ASK
 }
 
 /// The heap was reserved at `[base, base + len)`, its pages to be committed
@@ -201,10 +216,19 @@ fn reserved_runs(from: usize, to: usize) -> Vec<(usize, usize)> {
         // SAFETY: plain data, filled by the call.
         let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
         // SAFETY: `info` is an out-parameter of the right size.
-        if unsafe { VirtualQuery(at as *const _, &mut info, size_of::<MEMORY_BASIC_INFORMATION>()) } == 0 {
+        if unsafe {
+            VirtualQuery(
+                at as *const _,
+                &mut info,
+                size_of::<MEMORY_BASIC_INFORMATION>(),
+            )
+        } == 0
+        {
             break;
         }
-        let end = (info.BaseAddress as usize).saturating_add(info.RegionSize).min(to);
+        let end = (info.BaseAddress as usize)
+            .saturating_add(info.RegionSize)
+            .min(to);
         if end <= at {
             break;
         }
@@ -224,7 +248,12 @@ pub fn allocated(allocator: usize, at: usize, len: usize) {
     }
     tell_pending();
     let len = len.max(1);
-    let (from, to) = (at & !(PAGE - 1), (at + len).next_multiple_of(PAGE).min(RANGE[1].load(Relaxed)));
+    let (from, to) = (
+        at & !(PAGE - 1),
+        (at + len)
+            .next_multiple_of(PAGE)
+            .min(RANGE[1].load(Relaxed)),
+    );
     let mut live = live();
     live.insert(at, len);
     for (run, n) in reserved_runs(from, to) {
@@ -262,11 +291,17 @@ pub fn freeing(allocator: usize, at: usize) {
     let below = live.range(..at).next_back().map_or(0, |(&a, &n)| a + n);
     let above = live.range(at..).next().map_or(usize::MAX, |(&a, _)| a);
     let from = (at & !(PAGE - 1)).max(below.next_multiple_of(PAGE));
-    let to = (at + len).next_multiple_of(PAGE).min(above & !(PAGE - 1)).min(RANGE[1].load(Relaxed));
+    let to = (at + len)
+        .next_multiple_of(PAGE)
+        .min(above & !(PAGE - 1))
+        .min(RANGE[1].load(Relaxed));
     // What the commit counted and this does not give back stays counted with
     // the neighbours that share it: the figure is pages, a page two
     // allocations share counted by each.
-    let counted = ((at + len).next_multiple_of(PAGE).min(RANGE[1].load(Relaxed)) - (at & !(PAGE - 1))) as u64;
+    let counted = ((at + len)
+        .next_multiple_of(PAGE)
+        .min(RANGE[1].load(Relaxed))
+        - (at & !(PAGE - 1))) as u64;
     let _ = COUNTS[NOW].fetch_update(Relaxed, Relaxed, |n| Some(n.saturating_sub(counted)));
     if from >= to {
         return;
@@ -311,7 +346,8 @@ fn say(what: &str) {
 fn install_handler() {
     use windows_sys::Win32::Foundation::{EXCEPTION_ACCESS_VIOLATION, NTSTATUS};
     use windows_sys::Win32::System::Diagnostics::Debug::{
-        AddVectoredExceptionHandler, EXCEPTION_CONTINUE_EXECUTION, EXCEPTION_CONTINUE_SEARCH, EXCEPTION_POINTERS,
+        AddVectoredExceptionHandler, EXCEPTION_CONTINUE_EXECUTION, EXCEPTION_CONTINUE_SEARCH,
+        EXCEPTION_POINTERS,
     };
     use windows_sys::Win32::System::Memory as m;
     unsafe extern "system" fn outside(info: *mut EXCEPTION_POINTERS) -> i32 {
@@ -330,7 +366,13 @@ fn install_handler() {
         // SAFETY: plain data, filled by the call.
         let mut q: m::MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
         // SAFETY: `q` is an out-parameter of the right size.
-        if unsafe { m::VirtualQuery(page as *const _, &mut q, size_of::<m::MEMORY_BASIC_INFORMATION>()) } == 0
+        if unsafe {
+            m::VirtualQuery(
+                page as *const _,
+                &mut q,
+                size_of::<m::MEMORY_BASIC_INFORMATION>(),
+            )
+        } == 0
             || q.State != m::MEM_RESERVE
         {
             return EXCEPTION_CONTINUE_SEARCH;
@@ -338,7 +380,9 @@ fn install_handler() {
         // SAFETY: a reserved page of the heap's reservation. No lock is
         // taken: a free giving the same page back at this moment leaves it
         // to fault once more.
-        if unsafe { m::VirtualAlloc(page as *const _, PAGE, m::MEM_COMMIT, PROTECT.load(Relaxed)) }.is_null() {
+        if unsafe { m::VirtualAlloc(page as *const _, PAGE, m::MEM_COMMIT, PROTECT.load(Relaxed)) }
+            .is_null()
+        {
             return EXCEPTION_CONTINUE_SEARCH;
         }
         // Told to the GPU side later ([`tell_pending`]); a full list leaves
@@ -386,7 +430,13 @@ mod tests {
             // SAFETY: plain data, filled by the call.
             let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
             // SAFETY: an out-parameter of the right size.
-            unsafe { VirtualQuery(at as *const _, &mut info, size_of::<MEMORY_BASIC_INFORMATION>()) };
+            unsafe {
+                VirtualQuery(
+                    at as *const _,
+                    &mut info,
+                    size_of::<MEMORY_BASIC_INFORMATION>(),
+                )
+            };
             info.State
         };
         // Another allocator's hand-out changes nothing.

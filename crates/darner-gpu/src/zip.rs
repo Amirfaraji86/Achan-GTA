@@ -20,7 +20,10 @@ pub type Entry = (String, Vec<u8>);
 
 fn deflate(data: &[u8], level: i32) -> Option<Vec<u8>> {
     let mut buf = vec![0u8; zlib_rs::compress_bound(data.len())];
-    let config = zlib_rs::DeflateConfig { window_bits: -15, ..zlib_rs::DeflateConfig::new(level) };
+    let config = zlib_rs::DeflateConfig {
+        window_bits: -15,
+        ..zlib_rs::DeflateConfig::new(level)
+    };
     let (packed, rc) = zlib_rs::compress_slice(&mut buf, data, config);
     (rc == zlib_rs::ReturnCode::Ok && packed.len() < data.len()).then(|| packed.to_vec())
 }
@@ -30,7 +33,11 @@ fn inflate(packed: &[u8], size: usize) -> Option<Vec<u8>> {
         return Some(Vec::new());
     }
     let mut out = vec![0u8; size];
-    let (got, rc) = zlib_rs::decompress_slice(&mut out, packed, zlib_rs::InflateConfig { window_bits: -15 });
+    let (got, rc) = zlib_rs::decompress_slice(
+        &mut out,
+        packed,
+        zlib_rs::InflateConfig { window_bits: -15 },
+    );
     let n = got.len();
     (rc == zlib_rs::ReturnCode::Ok && n == size).then_some(out)
 }
@@ -41,13 +48,21 @@ pub fn write(entries: &[Entry], when: (u16, u16)) -> io::Result<Vec<u8>> {
 }
 
 /// [`write`] at deflate's `level` (0 to 9): 9 for logs, which shrink most and are read once.
-pub fn write_packed(entries: &[Entry], (time, date): (u16, u16), level: i32) -> io::Result<Vec<u8>> {
+pub fn write_packed(
+    entries: &[Entry],
+    (time, date): (u16, u16),
+    level: i32,
+) -> io::Result<Vec<u8>> {
     if entries.len() >= 0xffff {
         return Err(bad("too many files for a zip"));
     }
     let (mut out, mut central) = (Vec::new(), Vec::new());
     for (name, data) in entries {
-        let packed = if name.ends_with('/') { None } else { deflate(data, level) };
+        let packed = if name.ends_with('/') {
+            None
+        } else {
+            deflate(data, level)
+        };
         let (method, body): (u16, &[u8]) = match &packed {
             Some(p) => (8, p),
             None => (0, data),
@@ -96,11 +111,15 @@ pub fn write_packed(entries: &[Entry], (time, date): (u16, u16), level: i32) -> 
 }
 
 fn u16_at(b: &[u8], at: usize) -> io::Result<u16> {
-    b.get(at..at + 2).map(|s| u16::from_le_bytes([s[0], s[1]])).ok_or_else(|| bad("the zip is cut short"))
+    b.get(at..at + 2)
+        .map(|s| u16::from_le_bytes([s[0], s[1]]))
+        .ok_or_else(|| bad("the zip is cut short"))
 }
 
 fn u32_at(b: &[u8], at: usize) -> io::Result<u32> {
-    b.get(at..at + 4).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]])).ok_or_else(|| bad("the zip is cut short"))
+    b.get(at..at + 4)
+        .map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+        .ok_or_else(|| bad("the zip is cut short"))
 }
 
 /// The entries of the zip `b`, unpacked and checked.
@@ -120,9 +139,15 @@ pub fn read(b: &[u8]) -> io::Result<Vec<Entry>> {
         let (flags, method) = (u16_at(b, at + 8)?, u16_at(b, at + 10)?);
         let crc = u32_at(b, at + 16)?;
         let (packed, size) = (u32_at(b, at + 20)? as usize, u32_at(b, at + 24)? as usize);
-        let (name_len, extra, comment) = (u16_at(b, at + 28)? as usize, u16_at(b, at + 30)? as usize, u16_at(b, at + 32)? as usize);
+        let (name_len, extra, comment) = (
+            u16_at(b, at + 28)? as usize,
+            u16_at(b, at + 30)? as usize,
+            u16_at(b, at + 32)? as usize,
+        );
         let local = u32_at(b, at + 42)? as usize;
-        let name = b.get(at + 46..at + 46 + name_len).ok_or_else(|| bad("the zip is cut short"))?;
+        let name = b
+            .get(at + 46..at + 46 + name_len)
+            .ok_or_else(|| bad("the zip is cut short"))?;
         let name = String::from_utf8_lossy(name).replace('\\', "/");
         at += 46 + name_len + extra + comment;
         if flags & 1 != 0 {
@@ -139,11 +164,17 @@ pub fn read(b: &[u8]) -> io::Result<Vec<Entry>> {
             return Err(bad("the zip is damaged"));
         }
         let start = local + 30 + u16_at(b, local + 26)? as usize + u16_at(b, local + 28)? as usize;
-        let body = b.get(start..start + packed).ok_or_else(|| bad("the zip is cut short"))?;
+        let body = b
+            .get(start..start + packed)
+            .ok_or_else(|| bad("the zip is cut short"))?;
         let data = match method {
             0 if packed == size => body.to_vec(),
             8 => inflate(body, size).ok_or_else(|| bad(format!("{name}: damaged in the zip")))?,
-            _ => return Err(bad(format!("{name}: packed in a way that is not read (method {method})"))),
+            _ => {
+                return Err(bad(format!(
+                    "{name}: packed in a way that is not read (method {method})"
+                )));
+            }
         };
         if zlib_rs::crc32::crc32(0, &data) != crc {
             return Err(bad(format!("{name}: damaged in the zip")));

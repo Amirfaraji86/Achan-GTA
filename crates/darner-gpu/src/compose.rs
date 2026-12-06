@@ -74,7 +74,10 @@ pub(crate) struct Placement {
 }
 
 impl Placement {
-    pub const WHOLE: Placement = Placement { source: None, dest: None };
+    pub const WHOLE: Placement = Placement {
+        source: None,
+        dest: None,
+    };
 
     /// The texture shown whole over the whole screen.
     pub(crate) fn is_whole(&self, width: u64, height: u32) -> bool {
@@ -95,17 +98,26 @@ impl Placement {
         if self.dest.is_some_and(|dest| dest != [0.0, 0.0, 1.0, 1.0]) {
             return None;
         }
-        let (source_width, source_height) = self.source.map_or(surface, |[l, t, r, b]| {
-            ((r - l) as u64, (b - t) as u32)
-        });
-        if source_height == 0 || source_width * 9 != u64::from(source_height) * 16 || width == 0 || height == 0 {
+        let (source_width, source_height) = self
+            .source
+            .map_or(surface, |[l, t, r, b]| ((r - l) as u64, (b - t) as u32));
+        if source_height == 0
+            || source_width * 9 != u64::from(source_height) * 16
+            || width == 0
+            || height == 0
+        {
             return None;
         }
         let band = (u64::from(height) * 16 + 4) / 9;
         if band < u64::from(width) {
             let left = (u64::from(width) - band) / 2;
             return Some(Self {
-                dest: Some([left as f32 / width as f32, 0.0, (left + band) as f32 / width as f32, 1.0]),
+                dest: Some([
+                    left as f32 / width as f32,
+                    0.0,
+                    (left + band) as f32 / width as f32,
+                    1.0,
+                ]),
                 ..self
             });
         }
@@ -115,7 +127,12 @@ impl Placement {
         }
         let top = (u64::from(height) - band) / 2;
         Some(Self {
-            dest: Some([0.0, top as f32 / height as f32, 1.0, (top + band) as f32 / height as f32]),
+            dest: Some([
+                0.0,
+                top as f32 / height as f32,
+                1.0,
+                (top + band) as f32 / height as f32,
+            ]),
             ..self
         })
     }
@@ -128,7 +145,9 @@ impl Placement {
             [l as f32 / w, t as f32 / h, r as f32 / w, b as f32 / h]
         });
         let dest = self.dest.unwrap_or([0.0, 0.0, 1.0, 1.0]);
-        [source[0], source[1], source[2], source[3], dest[0], dest[1], dest[2], dest[3]]
+        [
+            source[0], source[1], source[2], source[3], dest[0], dest[1], dest[2], dest[3],
+        ]
     }
 }
 
@@ -412,8 +431,15 @@ fn compile(entry: PCSTR, target: PCSTR) -> windows::core::Result<ID3DBlob> {
     let source = format!("#define CLEAN {}\n{SOURCE}", u8::from(clean()));
     // The system's compiler, then DXC (`crate::hlsl::compile_for`).
     // SAFETY: both are NUL-terminated literals of our own.
-    let (entry, target) = unsafe { (entry.to_string().unwrap_or_default(), target.to_string().unwrap_or_default()) };
-    crate::hlsl::blob(&crate::hlsl::compile_for("compose", &source, &entry, &target)?)
+    let (entry, target) = unsafe {
+        (
+            entry.to_string().unwrap_or_default(),
+            target.to_string().unwrap_or_default(),
+        )
+    };
+    crate::hlsl::blob(&crate::hlsl::compile_for(
+        "compose", &source, &entry, &target,
+    )?)
 }
 
 impl Composer {
@@ -433,10 +459,7 @@ impl Composer {
         self.format
     }
 
-    fn for_device(
-        device: &ID3D12Device,
-        format: DXGI_FORMAT,
-    ) -> windows::core::Result<Self> {
+    fn for_device(device: &ID3D12Device, format: DXGI_FORMAT) -> windows::core::Result<Self> {
         Self::with_entry(device, format, s!("ps"))
     }
 
@@ -524,8 +547,12 @@ impl Composer {
             Some(ref mut ui) => ui,
             None => {
                 let vs = compile(s!("vs"), s!("vs_5_1"))?;
-                let pso = Self::pipeline(device, &self.root, &vs, self.format, s!("ps_with_ui"), true)?;
-                self.ui.insert(UiTargets { pso, colors: Vec::new() })
+                let pso =
+                    Self::pipeline(device, &self.root, &vs, self.format, s!("ps_with_ui"), true)?;
+                self.ui.insert(UiTargets {
+                    pso,
+                    colors: Vec::new(),
+                })
             }
         };
         if ui.colors.len() <= slot {
@@ -543,7 +570,10 @@ impl Composer {
         // SAFETY: a fresh single-sample RGBA render target.
         unsafe {
             device.CreateCommittedResource(
-                &D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
+                &D3D12_HEAP_PROPERTIES {
+                    Type: D3D12_HEAP_TYPE_DEFAULT,
+                    ..Default::default()
+                },
                 D3D12_HEAP_FLAG_NONE,
                 &D3D12_RESOURCE_DESC {
                     Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
@@ -552,7 +582,10 @@ impl Composer {
                     DepthOrArraySize: 1,
                     MipLevels: 1,
                     Format: UI_COLOR_FORMAT,
-                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: 1,
+                        Quality: 0,
+                    },
                     Flags: D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
                     ..Default::default()
                 },
@@ -596,16 +629,23 @@ impl Composer {
         let mut constants = [0u32; CONSTANTS as usize];
         let planes = [Some(base), overlay];
         for (i, plane) in planes.iter().enumerate() {
-            let Some((resource, _, placement)) = plane else { continue };
+            let Some((resource, _, placement)) = plane else {
+                continue;
+            };
             // SAFETY: a live resource.
             let desc = unsafe { resource.GetDesc() };
-            for (k, v) in placement.uv(desc.Width, desc.Height).into_iter().enumerate() {
+            for (k, v) in placement
+                .uv(desc.Width, desc.Height)
+                .into_iter()
+                .enumerate()
+            {
                 constants[i * 8 + k] = v.to_bits();
             }
         }
         constants[16] = u32::from(overlay.is_some());
         constants[17] = shadow_lift().to_bits();
-        constants[18] = u32::from(self.format == DXGI_FORMAT_R10G10B10A2_UNORM && crate::host::hdr_active());
+        constants[18] =
+            u32::from(self.format == DXGI_FORMAT_R10G10B10A2_UNORM && crate::host::hdr_active());
         constants[19] = crate::host::paper_white().to_bits();
         constants[20] = exposure_scale(exposure_ev()).to_bits();
         constants[21] = u32::from(clear_cinematic_bars);
@@ -636,7 +676,8 @@ impl Composer {
                     ptr: cpu.ptr + (i * self.step as usize),
                 };
                 // No second plane: an empty view (the shader does not read it).
-                let (resource, format) = plane.map_or((None, DXGI_FORMAT_R8G8B8A8_UNORM), |(r, f, _)| (Some(r), f));
+                let (resource, format) =
+                    plane.map_or((None, DXGI_FORMAT_R8G8B8A8_UNORM), |(r, f, _)| (Some(r), f));
                 let desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
                     Format: format,
                     ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
@@ -649,12 +690,15 @@ impl Composer {
                     },
                 };
                 crate::host::settle();
-                host.device.CreateShaderResourceView(resource, Some(&desc), at);
+                host.device
+                    .CreateShaderResourceView(resource, Some(&desc), at);
             }
             let rtv = host.rtv(Some(back), None);
             if let Some((target, pso)) = &ui {
                 list.ResourceBarrier(&[crate::host::transition(
-                    target, UI_COLOR_STATE, D3D12_RESOURCE_STATE_RENDER_TARGET,
+                    target,
+                    UI_COLOR_STATE,
+                    D3D12_RESOURCE_STATE_RENDER_TARGET,
                 )]);
                 let rtvs = [rtv, host.rtv(Some(target), None)];
                 list.OMSetRenderTargets(2, Some(rtvs.as_ptr()), false, None);
@@ -685,7 +729,9 @@ impl Composer {
             list.DrawInstanced(3, 1, 0, 0);
             if let Some((target, _)) = &ui {
                 list.ResourceBarrier(&[crate::host::transition(
-                    target, D3D12_RESOURCE_STATE_RENDER_TARGET, UI_COLOR_STATE,
+                    target,
+                    D3D12_RESOURCE_STATE_RENDER_TARGET,
+                    UI_COLOR_STATE,
                 )]);
             }
         }
@@ -777,7 +823,12 @@ mod tests {
 
     /// Renders a `W`x1 output from a uniform scene and a uniform overlay
     /// placed at `dest` (uv), with the menu-sides switch, on WARP.
-    fn menu_sides_on_warp(scene_color: [f32; 4], overlay_color: [f32; 4], dest: [f32; 4], sides: bool) -> Vec<[u8; 4]> {
+    fn menu_sides_on_warp(
+        scene_color: [f32; 4],
+        overlay_color: [f32; 4],
+        dest: [f32; 4],
+        sides: bool,
+    ) -> Vec<[u8; 4]> {
         menu_sides_grid_on_warp(scene_color, overlay_color, dest, sides, 1, 0, false)
     }
 
@@ -806,7 +857,10 @@ mod tests {
                 let mut texture = None;
                 gpu.device
                     .CreateCommittedResource(
-                        &D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
+                        &D3D12_HEAP_PROPERTIES {
+                            Type: D3D12_HEAP_TYPE_DEFAULT,
+                            ..Default::default()
+                        },
                         D3D12_HEAP_FLAG_NONE,
                         &D3D12_RESOURCE_DESC {
                             Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
@@ -815,7 +869,10 @@ mod tests {
                             DepthOrArraySize: 1,
                             MipLevels: 1,
                             Format: format,
-                            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                            SampleDesc: DXGI_SAMPLE_DESC {
+                                Count: 1,
+                                Quality: 0,
+                            },
                             Flags: D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
                             ..Default::default()
                         },
@@ -846,8 +903,13 @@ mod tests {
                     ..Default::default()
                 })
                 .unwrap();
-            let rtv_step = gpu.device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV) as usize;
-            let rtv = |i| D3D12_CPU_DESCRIPTOR_HANDLE { ptr: rtvs.GetCPUDescriptorHandleForHeapStart().ptr + i * rtv_step };
+            let rtv_step = gpu
+                .device
+                .GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV)
+                as usize;
+            let rtv = |i| D3D12_CPU_DESCRIPTOR_HANDLE {
+                ptr: rtvs.GetCPUDescriptorHandleForHeapStart().ptr + i * rtv_step,
+            };
             let l = &gpu.list;
             for (i, resource) in [&base, &overlay, &output].iter().enumerate() {
                 gpu.device.CreateRenderTargetView(*resource, None, rtv(i));
@@ -856,31 +918,60 @@ mod tests {
             if bars > 0 {
                 l.ClearRenderTargetView(rtv(1), &[0.0; 4], None);
                 let edges = [
-                    windows::Win32::Foundation::RECT { left: 0, right: W as i32, top: 0, bottom: bars },
-                    windows::Win32::Foundation::RECT { left: 0, right: W as i32, top: rows as i32 - bars, bottom: rows as i32 },
+                    windows::Win32::Foundation::RECT {
+                        left: 0,
+                        right: W as i32,
+                        top: 0,
+                        bottom: bars,
+                    },
+                    windows::Win32::Foundation::RECT {
+                        left: 0,
+                        right: W as i32,
+                        top: rows as i32 - bars,
+                        bottom: rows as i32,
+                    },
                 ];
                 l.ClearRenderTargetView(rtv(1), &overlay_color, Some(&edges));
             } else {
                 l.ClearRenderTargetView(rtv(1), &overlay_color, None);
             }
-            let srv_step = gpu.device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) as usize;
+            let srv_step = gpu
+                .device
+                .GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV)
+                as usize;
             for (i, resource) in [&base, &overlay].iter().enumerate() {
                 gpu.device.CreateShaderResourceView(
                     *resource,
                     None,
-                    D3D12_CPU_DESCRIPTOR_HANDLE { ptr: views.GetCPUDescriptorHandleForHeapStart().ptr + i * srv_step },
+                    D3D12_CPU_DESCRIPTOR_HANDLE {
+                        ptr: views.GetCPUDescriptorHandleForHeapStart().ptr + i * srv_step,
+                    },
                 );
             }
-            crate::barstat::rb(l, &[
-                crate::host::transition(&base, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE),
-                crate::host::transition(&overlay, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE),
-            ]);
+            crate::barstat::rb(
+                l,
+                &[
+                    crate::host::transition(
+                        &base,
+                        D3D12_RESOURCE_STATE_RENDER_TARGET,
+                        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                    ),
+                    crate::host::transition(
+                        &overlay,
+                        D3D12_RESOURCE_STATE_RENDER_TARGET,
+                        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                    ),
+                ],
+            );
             l.OMSetRenderTargets(1, Some(&rtv(2)), false, None);
             l.SetDescriptorHeaps(&[Some(views.clone())]);
             l.SetGraphicsRootSignature(&composer.root);
             l.SetPipelineState(&composer.pso);
             let mut constants = [0u32; CONSTANTS as usize];
-            for (i, v) in [0.0f32, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0].into_iter().enumerate() {
+            for (i, v) in [0.0f32, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0]
+                .into_iter()
+                .enumerate()
+            {
                 constants[i] = v.to_bits();
             }
             for (i, v) in [0.0f32, 0.0, 1.0, 1.0].into_iter().chain(dest).enumerate() {
@@ -892,35 +983,62 @@ mod tests {
             constants[22] = u32::from(sides);
             l.SetGraphicsRoot32BitConstants(0, CONSTANTS, constants.as_ptr().cast(), 0);
             l.SetGraphicsRootDescriptorTable(1, views.GetGPUDescriptorHandleForHeapStart());
-            l.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            l.RSSetViewports(&[D3D12_VIEWPORT { Width: W as f32, Height: rows as f32, MaxDepth: 1.0, ..Default::default() }]);
-            l.RSSetScissorRects(&[windows::Win32::Foundation::RECT { left: 0, right: W as i32, top: 0, bottom: rows as i32 }]);
+            l.IASetPrimitiveTopology(
+                windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
+            );
+            l.RSSetViewports(&[D3D12_VIEWPORT {
+                Width: W as f32,
+                Height: rows as f32,
+                MaxDepth: 1.0,
+                ..Default::default()
+            }]);
+            l.RSSetScissorRects(&[windows::Win32::Foundation::RECT {
+                left: 0,
+                right: W as i32,
+                top: 0,
+                bottom: rows as i32,
+            }]);
             l.DrawInstanced(3, 1, 0, 0);
-            crate::barstat::rb(l, &[crate::host::transition(
-                &output,
-                D3D12_RESOURCE_STATE_RENDER_TARGET,
-                D3D12_RESOURCE_STATE_COPY_SOURCE,
-            )]);
+            crate::barstat::rb(
+                l,
+                &[crate::host::transition(
+                    &output,
+                    D3D12_RESOURCE_STATE_RENDER_TARGET,
+                    D3D12_RESOURCE_STATE_COPY_SOURCE,
+                )],
+            );
             let destination = D3D12_TEXTURE_COPY_LOCATION {
                 pResource: std::mem::transmute_copy(&readback),
                 Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
                 Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
                     PlacedFootprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
                         Offset: 0,
-                        Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Format: format, Width: W, Height: rows, Depth: 1, RowPitch: 256 },
+                        Footprint: D3D12_SUBRESOURCE_FOOTPRINT {
+                            Format: format,
+                            Width: W,
+                            Height: rows,
+                            Depth: 1,
+                            RowPitch: 256,
+                        },
                     },
                 },
             };
             let source = D3D12_TEXTURE_COPY_LOCATION {
                 pResource: std::mem::transmute_copy(&output),
                 Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
-                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                    SubresourceIndex: 0,
+                },
             };
             l.CopyTextureRegion(&destination, 0, 0, 0, &source, None);
             gpu.submit_and_wait();
             std::slice::from_raw_parts(mapped, 256 * rows as usize)
                 .chunks(256)
-                .flat_map(|row| row[..W as usize * 4].chunks(4).map(|p| [p[0], p[1], p[2], p[3]]))
+                .flat_map(|row| {
+                    row[..W as usize * 4]
+                        .chunks(4)
+                        .map(|p| [p[0], p[1], p[2], p[3]])
+                })
                 .collect()
         }
     }
@@ -928,15 +1046,24 @@ mod tests {
     #[test]
     fn a_full_screen_menu_softens_the_picture_beside_it_on_warp() {
         let scene = [0.5, 0.25, 0.75, 1.0];
-        let near = |a: [u8; 4], b: [f32; 3]| (0..3).all(|c| (f32::from(a[c]) - b[c] * 255.0).abs() <= 3.0);
+        let near =
+            |a: [u8; 4], b: [f32; 3]| (0..3).all(|c| (f32::from(a[c]) - b[c] * 255.0).abs() <= 3.0);
         // The interface centred over the middle half of a wider output.
         let dest = [0.25, 0.0, 0.75, 1.0];
         // A full-screen menu: opaque edge to edge. Beside it the (uniform)
         // scene is darkened to 40%, the menu's middle is the menu.
         let menu = [0.1, 0.2, 0.3, 1.0];
         let out = menu_sides_on_warp(scene, menu, dest, true);
-        assert!(near(out[2], [0.2, 0.1, 0.3]), "beside the menu: {:?}", out[2]);
-        assert!(near(out[37], [0.2, 0.1, 0.3]), "beside the menu: {:?}", out[37]);
+        assert!(
+            near(out[2], [0.2, 0.1, 0.3]),
+            "beside the menu: {:?}",
+            out[2]
+        );
+        assert!(
+            near(out[37], [0.2, 0.1, 0.3]),
+            "beside the menu: {:?}",
+            out[37]
+        );
         assert!(near(out[20], [0.1, 0.2, 0.3]), "the menu: {:?}", out[20]);
         // Switched off: the scene beside it as it is.
         let out = menu_sides_on_warp(scene, menu, dest, false);
@@ -953,7 +1080,8 @@ mod tests {
     #[test]
     fn a_cutscenes_letterbox_reaches_the_output_edges_on_warp() {
         let scene = [0.5, 0.25, 0.75, 1.0];
-        let near = |a: [u8; 4], b: [f32; 3]| (0..3).all(|c| (f32::from(a[c]) - b[c] * 255.0).abs() <= 3.0);
+        let near =
+            |a: [u8; 4], b: [f32; 3]| (0..3).all(|c| (f32::from(a[c]) - b[c] * 255.0).abs() <= 3.0);
         // A taller output (4:3): the interface centred over the middle 3/4,
         // its free edges the top and bottom. Row 1 is above it, row 20 its middle.
         let dest = [0.0, 0.125, 1.0, 0.875];
@@ -962,17 +1090,41 @@ mod tests {
         // menu (no softened picture), the bars reach the output's edges, the
         // picture between them is the scene.
         let out = menu_sides_grid_on_warp(scene, [0.0, 0.0, 0.0, 1.0], dest, true, 40, 6, false);
-        assert!(near(at(&out, 1), [0.0, 0.0, 0.0]), "above a letterbox: {:?}", at(&out, 1));
-        assert!(near(at(&out, 38), [0.0, 0.0, 0.0]), "below a letterbox: {:?}", at(&out, 38));
-        assert!(near(at(&out, 20), [0.5, 0.25, 0.75]), "between the bars: {:?}", at(&out, 20));
+        assert!(
+            near(at(&out, 1), [0.0, 0.0, 0.0]),
+            "above a letterbox: {:?}",
+            at(&out, 1)
+        );
+        assert!(
+            near(at(&out, 38), [0.0, 0.0, 0.0]),
+            "below a letterbox: {:?}",
+            at(&out, 38)
+        );
+        assert!(
+            near(at(&out, 20), [0.5, 0.25, 0.75]),
+            "between the bars: {:?}",
+            at(&out, 20)
+        );
         // Switched off: the picture above and below left as it is.
         let out = menu_sides_grid_on_warp(scene, [0.0, 0.0, 0.0, 1.0], dest, false, 40, 6, false);
-        assert!(near(at(&out, 1), [0.5, 0.25, 0.75]), "switched off: {:?}", at(&out, 1));
+        assert!(
+            near(at(&out, 1), [0.5, 0.25, 0.75]),
+            "switched off: {:?}",
+            at(&out, 1)
+        );
         // A full-screen menu there: the picture above it darkened.
         let menu = [0.1, 0.2, 0.3, 1.0];
         let out = menu_sides_grid_on_warp(scene, menu, dest, true, 40, 0, false);
-        assert!(near(at(&out, 1), [0.2, 0.1, 0.3]), "above a menu: {:?}", at(&out, 1));
-        assert!(near(at(&out, 20), [0.1, 0.2, 0.3]), "the menu: {:?}", at(&out, 20));
+        assert!(
+            near(at(&out, 1), [0.2, 0.1, 0.3]),
+            "above a menu: {:?}",
+            at(&out, 1)
+        );
+        assert!(
+            near(at(&out, 20), [0.1, 0.2, 0.3]),
+            "the menu: {:?}",
+            at(&out, 20)
+        );
     }
 
     #[test]
@@ -986,8 +1138,10 @@ mod tests {
             let out = menu_sides_grid_on_warp(scene, black, dest, true, 40, 6, true);
             for row in [bar_row, 20, 39 - bar_row] {
                 let pixel = out[row * 40 + 20];
-                assert!((0..3).all(|c| (f32::from(pixel[c]) - 255.0 * scene[c]).abs() <= 3.0),
-                    "inset {inset}, row {row}: {pixel:?}");
+                assert!(
+                    (0..3).all(|c| (f32::from(pixel[c]) - 255.0 * scene[c]).abs() <= 3.0),
+                    "inset {inset}, row {row}: {pixel:?}"
+                );
             }
             // A full, opaque black overlay is a fade and must still cover the scene.
             let fade = menu_sides_grid_on_warp(scene, black, dest, true, 40, 0, true);
@@ -1112,25 +1266,34 @@ mod tests {
                         },
                     );
                 }
-                crate::barstat::rb(l, &[
-                    crate::host::transition(
-                        &base,
-                        D3D12_RESOURCE_STATE_RENDER_TARGET,
-                        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
-                    ),
-                    crate::host::transition(
-                        &overlay,
-                        D3D12_RESOURCE_STATE_RENDER_TARGET,
-                        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
-                    ),
-                ]);
+                crate::barstat::rb(
+                    l,
+                    &[
+                        crate::host::transition(
+                            &base,
+                            D3D12_RESOURCE_STATE_RENDER_TARGET,
+                            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                        ),
+                        crate::host::transition(
+                            &overlay,
+                            D3D12_RESOURCE_STATE_RENDER_TARGET,
+                            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                        ),
+                    ],
+                );
                 l.OMSetRenderTargets(1, Some(&rtv(2)), false, None);
                 l.SetDescriptorHeaps(&[Some(views.clone())]);
                 l.SetGraphicsRootSignature(&composer.root);
                 l.SetPipelineState(&composer.pso);
                 // Both planes whole over the whole screen, then the lift.
                 let mut constants = [0u32; CONSTANTS as usize];
-                for (i, v) in Placement::WHOLE.uv(1, 1).into_iter().cycle().take(16).enumerate() {
+                for (i, v) in Placement::WHOLE
+                    .uv(1, 1)
+                    .into_iter()
+                    .cycle()
+                    .take(16)
+                    .enumerate()
+                {
                     constants[i] = v.to_bits();
                 }
                 constants[16] = 1;
@@ -1154,11 +1317,14 @@ mod tests {
                     bottom: 1,
                 }]);
                 l.DrawInstanced(3, 1, 0, 0);
-                crate::barstat::rb(l, &[crate::host::transition(
-                    &output,
-                    D3D12_RESOURCE_STATE_RENDER_TARGET,
-                    D3D12_RESOURCE_STATE_COPY_SOURCE,
-                )]);
+                crate::barstat::rb(
+                    l,
+                    &[crate::host::transition(
+                        &output,
+                        D3D12_RESOURCE_STATE_RENDER_TARGET,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    )],
+                );
                 let destination = D3D12_TEXTURE_COPY_LOCATION {
                     pResource: std::mem::transmute_copy(&readback),
                     Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
@@ -1312,16 +1478,23 @@ mod tests {
                 };
                 cmds.ClearRenderTargetView(overlay_rtv, color, Some(&[rect]));
             }
-            crate::barstat::rb(cmds, &[
-                crate::host::transition(&base, target, read),
-                crate::host::transition(&overlay, target, read),
-            ]);
+            crate::barstat::rb(
+                cmds,
+                &[
+                    crate::host::transition(&base, target, read),
+                    crate::host::transition(&overlay, target, read),
+                ],
+            );
             compositor
                 .record(
                     host,
                     0,
                     cmds,
-                    (&base, view(&base.GetDesc()).expect("sampled display plane"), Placement::WHOLE),
+                    (
+                        &base,
+                        view(&base.GetDesc()).expect("sampled display plane"),
+                        Placement::WHOLE,
+                    ),
                     Some((&overlay, format, Placement::WHOLE)),
                     &output,
                     (3, 1),
@@ -1330,11 +1503,14 @@ mod tests {
                     false,
                 )
                 .unwrap();
-            crate::barstat::rb(cmds, &[crate::host::transition(
-                &output,
-                target,
-                D3D12_RESOURCE_STATE_COPY_SOURCE,
-            )]);
+            crate::barstat::rb(
+                cmds,
+                &[crate::host::transition(
+                    &output,
+                    target,
+                    D3D12_RESOURCE_STATE_COPY_SOURCE,
+                )],
+            );
             let (buffer, footprint) =
                 crate::capture::read_back(&host.device, cmds, &output).unwrap();
             list.close();
@@ -1378,7 +1554,10 @@ mod tests {
                 DepthOrArraySize: 1,
                 MipLevels: 1,
                 Format: format,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 Flags: D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
                 ..Default::default()
             };
@@ -1386,7 +1565,10 @@ mod tests {
             unsafe {
                 host.device
                     .CreateCommittedResource(
-                        &D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
+                        &D3D12_HEAP_PROPERTIES {
+                            Type: D3D12_HEAP_TYPE_DEFAULT,
+                            ..Default::default()
+                        },
                         D3D12_HEAP_FLAG_NONE,
                         &desc,
                         D3D12_RESOURCE_STATE_RENDER_TARGET,
@@ -1402,20 +1584,51 @@ mod tests {
             // Red, green, blue, white.
             let base = texture(4);
             let output = texture(2);
-            let (target, read) = (D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            let (target, read) = (
+                D3D12_RESOURCE_STATE_RENDER_TARGET,
+                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+            );
             let cmds = &list.list;
             // SAFETY: an open list and live textures of ours.
             unsafe {
                 let rtv = host.rtv(Some(&base), None);
-                let colors = [[1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0], [1.0; 4]];
+                let colors = [
+                    [1.0, 0.0, 0.0, 1.0],
+                    [0.0, 1.0, 0.0, 1.0],
+                    [0.0, 0.0, 1.0, 1.0],
+                    [1.0; 4],
+                ];
                 for (i, color) in colors.iter().enumerate() {
-                    let rect = windows::Win32::Foundation::RECT { left: i as i32, right: i as i32 + 1, top: 0, bottom: 1 };
+                    let rect = windows::Win32::Foundation::RECT {
+                        left: i as i32,
+                        right: i as i32 + 1,
+                        top: 0,
+                        bottom: 1,
+                    };
                     cmds.ClearRenderTargetView(rtv, color, Some(&[rect]));
                 }
                 cmds.ResourceBarrier(&[crate::host::transition(&base, target, read)]);
-                composer.record(host, 0, cmds, (&base, format, placement), None, &output, (2, 1), false, false, false).unwrap();
-                cmds.ResourceBarrier(&[crate::host::transition(&output, target, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
-                let (buffer, footprint) = crate::capture::read_back(&host.device, cmds, &output).unwrap();
+                composer
+                    .record(
+                        host,
+                        0,
+                        cmds,
+                        (&base, format, placement),
+                        None,
+                        &output,
+                        (2, 1),
+                        false,
+                        false,
+                        false,
+                    )
+                    .unwrap();
+                cmds.ResourceBarrier(&[crate::host::transition(
+                    &output,
+                    target,
+                    D3D12_RESOURCE_STATE_COPY_SOURCE,
+                )]);
+                let (buffer, footprint) =
+                    crate::capture::read_back(&host.device, cmds, &output).unwrap();
                 list.close();
                 host.execute(&[&list]);
                 host.device.GetDeviceRemovedReason().unwrap();
@@ -1430,23 +1643,35 @@ mod tests {
         };
         // Texels 1 and 2 (green, blue) over the two pixels of the screen.
         assert_eq!(
-            shown(Placement { source: Some([1, 0, 3, 1]), dest: None }),
+            shown(Placement {
+                source: Some([1, 0, 3, 1]),
+                dest: None
+            }),
             [0, 255, 0, 255, 0, 0, 255, 255]
         );
         // The first texel alone, in the right half: black, then red.
         assert_eq!(
-            shown(Placement { source: Some([0, 0, 1, 1]), dest: Some([0.5, 0.0, 1.0, 1.0]) }),
+            shown(Placement {
+                source: Some([0, 0, 1, 1]),
+                dest: Some([0.5, 0.0, 1.0, 1.0])
+            }),
             [0, 0, 0, 255, 255, 0, 0, 255]
         );
         // Linear filtering inside a three-texel crop still mixes neighbours.
         assert_eq!(
-            shown(Placement { source: Some([0, 0, 3, 1]), dest: None }),
+            shown(Placement {
+                source: Some([0, 0, 3, 1]),
+                dest: None
+            }),
             [191, 64, 0, 255, 0, 64, 191, 255]
         );
         // Enlarge the green texel to fill the screen. Neither excluded
         // neighbour (red on its left, blue on its right) belongs in it.
         assert_eq!(
-            shown(Placement { source: Some([1, 0, 2, 1]), dest: None }),
+            shown(Placement {
+                source: Some([1, 0, 2, 1]),
+                dest: None
+            }),
             [0, 255, 0, 255, 0, 255, 0, 255]
         );
     }
@@ -1462,17 +1687,40 @@ mod placement_tests {
             source: Some([0, 0, 3840, 2160]),
             dest: Some([0.0, 0.0, 1.0, 1.0]),
         };
-        let fitted = overlay.center_legacy_ui((3840, 2160), (3840, 1080)).unwrap();
-        assert_eq!(fitted.uv(3840, 2160), [0.0, 0.0, 1.0, 1.0, 0.25, 0.0, 0.75, 1.0]);
+        let fitted = overlay
+            .center_legacy_ui((3840, 2160), (3840, 1080))
+            .unwrap();
+        assert_eq!(
+            fitted.uv(3840, 2160),
+            [0.0, 0.0, 1.0, 1.0, 0.25, 0.0, 0.75, 1.0]
+        );
         assert_eq!(overlay.center_legacy_ui((3840, 2160), (2560, 1440)), None);
         // Narrower outputs: the full width, centered top to bottom.
-        let tall = overlay.center_legacy_ui((3840, 2160), (1920, 1440)).unwrap();
-        assert_eq!(tall.uv(3840, 2160), [0.0, 0.0, 1.0, 1.0, 0.0, 0.125, 1.0, 0.875]);
-        let sixteen_ten = overlay.center_legacy_ui((3840, 2160), (2304, 1440)).unwrap().uv(3840, 2160);
+        let tall = overlay
+            .center_legacy_ui((3840, 2160), (1920, 1440))
+            .unwrap();
+        assert_eq!(
+            tall.uv(3840, 2160),
+            [0.0, 0.0, 1.0, 1.0, 0.0, 0.125, 1.0, 0.875]
+        );
+        let sixteen_ten = overlay
+            .center_legacy_ui((3840, 2160), (2304, 1440))
+            .unwrap()
+            .uv(3840, 2160);
         assert_eq!(&sixteen_ten[..5], &[0.0, 0.0, 1.0, 1.0, 0.0]);
-        assert!((sixteen_ten[5] - 72.0 / 1440.0).abs() < 1e-6 && (sixteen_ten[7] - 1368.0 / 1440.0).abs() < 1e-6, "{sixteen_ten:?}");
-        assert_eq!(Placement::WHOLE.center_legacy_ui((3840, 1080), (3840, 1080)), None);
-        let placed = Placement { dest: Some([0.25, 0.25, 0.75, 0.75]), ..overlay };
+        assert!(
+            (sixteen_ten[5] - 72.0 / 1440.0).abs() < 1e-6
+                && (sixteen_ten[7] - 1368.0 / 1440.0).abs() < 1e-6,
+            "{sixteen_ten:?}"
+        );
+        assert_eq!(
+            Placement::WHOLE.center_legacy_ui((3840, 1080), (3840, 1080)),
+            None
+        );
+        let placed = Placement {
+            dest: Some([0.25, 0.25, 0.75, 0.75]),
+            ..overlay
+        };
         assert_eq!(placed.center_legacy_ui((3840, 2160), (3840, 1080)), None);
     }
 
@@ -1480,15 +1728,27 @@ mod placement_tests {
     fn placements_are_texture_coordinates_and_screen_fractions() {
         assert!(Placement::WHOLE.is_whole(1920, 1080));
         // A source rectangle that is the whole texture is whole too.
-        let all = Placement { source: Some([0, 0, 1920, 1080]), dest: Some([0.0, 0.0, 1.0, 1.0]) };
+        let all = Placement {
+            source: Some([0, 0, 1920, 1080]),
+            dest: Some([0.0, 0.0, 1.0, 1.0]),
+        };
         assert!(all.is_whole(1920, 1080));
         // A dynamic resolution's 1280x720 of a 1920x1080 texture.
-        let part = Placement { source: Some([0, 0, 1280, 720]), dest: None };
+        let part = Placement {
+            source: Some([0, 0, 1280, 720]),
+            dest: None,
+        };
         assert!(!part.is_whole(1920, 1080));
         let uv = part.uv(1920, 1080);
-        assert!((uv[2] - 2.0 / 3.0).abs() < 1e-6 && (uv[3] - 2.0 / 3.0).abs() < 1e-6, "{uv:?}");
+        assert!(
+            (uv[2] - 2.0 / 3.0).abs() < 1e-6 && (uv[3] - 2.0 / 3.0).abs() < 1e-6,
+            "{uv:?}"
+        );
         assert_eq!(&uv[4..], &[0.0, 0.0, 1.0, 1.0]);
-        let placed = Placement { source: None, dest: Some([0.25, 0.0, 0.75, 1.0]) };
+        let placed = Placement {
+            source: None,
+            dest: Some([0.25, 0.0, 0.75, 1.0]),
+        };
         assert_eq!(placed.uv(8, 8), [0.0, 0.0, 1.0, 1.0, 0.25, 0.0, 0.75, 1.0]);
     }
 }

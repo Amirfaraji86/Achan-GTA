@@ -25,7 +25,11 @@ pub(crate) fn early_first_asked() -> bool {
 /// The preload argument for the window: `--used` when early-first is asked for and an early
 /// list exists, else `--all` (what the window always passed).
 pub(crate) fn argument(early_first: bool, early_list_recorded: bool) -> &'static str {
-    if early_first && early_list_recorded { "--used" } else { "--all" }
+    if early_first && early_list_recorded {
+        "--used"
+    } else {
+        "--all"
+    }
 }
 
 /// The argument for this start: reads the switch and the early list.
@@ -37,7 +41,11 @@ pub(crate) fn current_argument() -> &'static str {
     if asked {
         println!(
             "{SWITCH}=1: preloading with {arg}{}",
-            if arg == "--used" { " (the rest is made while playing)" } else { " (no list of early pipelines yet)" }
+            if arg == "--used" {
+                " (the rest is made while playing)"
+            } else {
+                " (no list of early pipelines yet)"
+            }
         );
     }
     arg

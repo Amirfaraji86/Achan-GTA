@@ -153,7 +153,9 @@ fn tally_image(
         stats.images.insert(path.to_path_buf());
         for e in &module.entries {
             let class = resolver.classify(&module.dll, &e.symbol);
-            if class.is_none() && let Some(missing) = missing.as_deref_mut() {
+            if class.is_none()
+                && let Some(missing) = missing.as_deref_mut()
+            {
                 missing
                     .entry((key.clone(), e.symbol.to_string()))
                     .or_default()

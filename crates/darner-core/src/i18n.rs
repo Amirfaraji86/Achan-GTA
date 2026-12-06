@@ -15,7 +15,10 @@ struct Catalog {
 
 impl Catalog {
     fn message(&self, key: &str) -> Option<&'static str> {
-        let index = self.messages.binary_search_by_key(&key, |&(key, _)| key).ok()?;
+        let index = self
+            .messages
+            .binary_search_by_key(&key, |&(key, _)| key)
+            .ok()?;
         Some(self.messages[index].1)
     }
 }
@@ -26,12 +29,24 @@ static SELECTED: OnceLock<Option<&Catalog>> = OnceLock::new();
 
 fn find(tag: &str) -> Option<&'static Catalog> {
     let tag = tag.trim().split(['.', '@']).next().unwrap_or_default();
-    let tag = if tag.contains('_') { Cow::Owned(tag.replace('_', "-")) } else { Cow::Borrowed(tag) };
+    let tag = if tag.contains('_') {
+        Cow::Owned(tag.replace('_', "-"))
+    } else {
+        Cow::Borrowed(tag)
+    };
     let mut candidate = tag.as_ref();
     loop {
-        if let Some(locale) = CATALOGS.iter()
+        if let Some(locale) = CATALOGS
+            .iter()
             .find(|locale| locale.tag.eq_ignore_ascii_case(candidate))
-            .or_else(|| CATALOGS.iter().find(|locale| locale.aliases.iter().any(|alias| alias.eq_ignore_ascii_case(candidate))))
+            .or_else(|| {
+                CATALOGS.iter().find(|locale| {
+                    locale
+                        .aliases
+                        .iter()
+                        .any(|alias| alias.eq_ignore_ascii_case(candidate))
+                })
+            })
         {
             return Some(locale);
         }
@@ -57,13 +72,21 @@ fn parse_saved_language(text: &str) -> Option<String> {
 }
 
 pub fn saved_language() -> Option<String> {
-    let home = || crate::config::home_override().or_else(|| {
-        std::env::var_os("LOCALAPPDATA").map(|dir| std::path::PathBuf::from(dir).join("darner"))
-    }).map(|dir| dir.join("darner-settings.txt"));
-    let read = |file: std::path::PathBuf| {
-        std::fs::read_to_string(file).ok().and_then(|text| parse_saved_language(&text))
+    let home = || {
+        crate::config::home_override()
+            .or_else(|| {
+                std::env::var_os("LOCALAPPDATA")
+                    .map(|dir| std::path::PathBuf::from(dir).join("darner"))
+            })
+            .map(|dir| dir.join("darner-settings.txt"))
     };
-    std::env::var_os("DARNER_MENU_FILE").and_then(|file| read(file.into()))
+    let read = |file: std::path::PathBuf| {
+        std::fs::read_to_string(file)
+            .ok()
+            .and_then(|text| parse_saved_language(&text))
+    };
+    std::env::var_os("DARNER_MENU_FILE")
+        .and_then(|file| read(file.into()))
         .or_else(|| home().and_then(read))
 }
 
@@ -76,8 +99,13 @@ fn select<T: AsRef<str>>(
     fn non_empty(s: Option<&str>) -> Option<&str> {
         s.map(str::trim).filter(|tag| !tag.is_empty())
     }
-    match non_empty(explicit).or_else(|| non_empty(env)).or_else(|| non_empty(saved)) {
-        Some(tag) if !tag.eq_ignore_ascii_case("auto") && !tag.eq_ignore_ascii_case("system") => find(tag),
+    match non_empty(explicit)
+        .or_else(|| non_empty(env))
+        .or_else(|| non_empty(saved))
+    {
+        Some(tag) if !tag.eq_ignore_ascii_case("auto") && !tag.eq_ignore_ascii_case("system") => {
+            find(tag)
+        }
         _ => system.into_iter().find_map(|tag| find(tag.as_ref())),
     }
 }
@@ -85,9 +113,14 @@ fn select<T: AsRef<str>>(
 pub fn initialize(explicit: Option<&str>) {
     SELECTED.get_or_init(|| {
         let specified = explicit.map(str::trim).filter(|tag| !tag.is_empty());
-        let env = specified.is_none().then(|| std::env::var(LANGUAGE).ok()).flatten();
+        let env = specified
+            .is_none()
+            .then(|| std::env::var(LANGUAGE).ok())
+            .flatten();
         let has_env = env.as_deref().is_some_and(|tag| !tag.trim().is_empty());
-        let saved = (specified.is_none() && !has_env).then(saved_language).flatten();
+        let saved = (specified.is_none() && !has_env)
+            .then(saved_language)
+            .flatten();
         let system = std::iter::once_with(system_languages).flatten();
         select(specified, env.as_deref(), saved.as_deref(), system)
     });
@@ -97,32 +130,58 @@ pub fn initialize(explicit: Option<&str>) {
 fn system_languages() -> Vec<String> {
     #[link(name = "kernel32")]
     unsafe extern "system" {
-        fn GetUserPreferredUILanguages(flags: u32, count: *mut u32, names: *mut u16, size: *mut u32) -> i32;
+        fn GetUserPreferredUILanguages(
+            flags: u32,
+            count: *mut u32,
+            names: *mut u16,
+            size: *mut u32,
+        ) -> i32;
     }
 
     const MUI_LANGUAGE_NAME: u32 = 8;
     let (mut count, mut size) = (0, 0);
     // SAFETY: a null buffer queries the required count of UTF-16 units.
-    if unsafe { GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, std::ptr::null_mut(), &mut size) } == 0 {
+    if unsafe {
+        GetUserPreferredUILanguages(
+            MUI_LANGUAGE_NAME,
+            &mut count,
+            std::ptr::null_mut(),
+            &mut size,
+        )
+    } == 0
+    {
         return Vec::new();
     }
     let mut names = vec![0; size as usize];
     // SAFETY: the UTF-16 output buffer contains size units.
-    if unsafe { GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, names.as_mut_ptr(), &mut size) } == 0 {
+    if unsafe {
+        GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, names.as_mut_ptr(), &mut size)
+    } == 0
+    {
         return Vec::new();
     }
-    names.split(|&unit| unit == 0).take_while(|tag| !tag.is_empty()).map(String::from_utf16_lossy).collect()
+    names
+        .split(|&unit| unit == 0)
+        .take_while(|tag| !tag.is_empty())
+        .map(String::from_utf16_lossy)
+        .collect()
 }
 
 #[cfg(not(windows))]
 fn system_languages() -> Vec<String> {
-    ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter()
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
         .find_map(|key| std::env::var(key).ok().filter(|tag| !tag.is_empty()))
-        .into_iter().collect()
+        .into_iter()
+        .collect()
 }
 
 pub fn chinese() -> bool {
-    SELECTED.get().copied().flatten().is_some_and(|locale| locale.tag == "zh-CN")
+    SELECTED
+        .get()
+        .copied()
+        .flatten()
+        .is_some_and(|locale| locale.tag == "zh-CN")
 }
 
 pub fn lookup(key: &str) -> Option<&'static str> {
@@ -134,7 +193,8 @@ pub fn text(key: &str) -> &str {
 }
 
 fn lookup_in(selected: Option<&'static Catalog>, key: &str) -> Option<&'static str> {
-    selected.and_then(|locale| locale.message(key))
+    selected
+        .and_then(|locale| locale.message(key))
         .or_else(|| CATALOGS[ENGLISH].message(key))
 }
 
@@ -198,7 +258,12 @@ mod tests {
             Some("zh-CN")
         );
         assert_eq!(
-            tag(select(Some("auto"), Some("en"), Some("en"), ["xx_YY.UTF-8", "zh_CN.UTF-8"])),
+            tag(select(
+                Some("auto"),
+                Some("en"),
+                Some("en"),
+                ["xx_YY.UTF-8", "zh_CN.UTF-8"]
+            )),
             Some("zh-CN")
         );
         assert_eq!(
@@ -207,7 +272,12 @@ mod tests {
         );
         // An unknown explicit tag falls back to English at lookup rather than picking a different language.
         assert_eq!(
-            tag(select(Some("xx-YY"), Some("zh-CN"), Some("zh-CN"), ["zh-CN"])),
+            tag(select(
+                Some("xx-YY"),
+                Some("zh-CN"),
+                Some("zh-CN"),
+                ["zh-CN"]
+            )),
             None
         );
     }
@@ -223,7 +293,10 @@ mod tests {
     fn untranslated_keys_fall_back_to_english_and_unknown_keys_stay_none() {
         let zh = find("zh-CN").expect("bundled zh-CN catalog");
         let en = &CATALOGS[ENGLISH];
-        assert_ne!(lookup_in(Some(zh), "cli.about"), lookup_in(Some(en), "cli.about"));
+        assert_ne!(
+            lookup_in(Some(zh), "cli.about"),
+            lookup_in(Some(en), "cli.about")
+        );
 
         let missing_in_zh = en
             .messages

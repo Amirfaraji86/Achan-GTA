@@ -112,8 +112,8 @@ pub(super) mod title_presets {
 /// `DARNER_DS_TRIGGERS=2`: fixed strong feedback test on both triggers.
 /// `DARNER_DS_TRIGGERS=3`: the title's PlayStation preset demo (left = brake curve, right = rifle break).
 pub(super) fn enabled() -> bool {
-    static ENABLED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
-        match std::env::var("DARNER_DS_TRIGGERS").as_deref() {
+    static ENABLED: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| match std::env::var("DARNER_DS_TRIGGERS").as_deref() {
             Ok("0") => false,
             Ok("1" | "2" | "3") => true,
             _ => {
@@ -126,19 +126,17 @@ pub(super) fn enabled() -> bool {
                     false
                 }
             }
-        }
-    });
+        });
     *ENABLED
 }
 
 fn trigger_mode_override() -> Option<&'static str> {
-    static MODE: std::sync::LazyLock<Option<&'static str>> = std::sync::LazyLock::new(|| {
-        match std::env::var("DARNER_DS_TRIGGERS").as_deref() {
+    static MODE: std::sync::LazyLock<Option<&'static str>> =
+        std::sync::LazyLock::new(|| match std::env::var("DARNER_DS_TRIGGERS").as_deref() {
             Ok("2") => Some("2"),
             Ok("3") => Some("3"),
             _ => None,
-        }
-    });
+        });
     *MODE
 }
 
@@ -398,14 +396,7 @@ pub(super) fn install_hook() {
     // SAFETY: writable now, and the original is called before it is replaced.
     unsafe { std::ptr::write_volatile(slot, apply_hook as *const () as usize) };
     // SAFETY: restore the page's protection.
-    unsafe {
-        VirtualProtect(
-            slot.cast(),
-            std::mem::size_of::<usize>(),
-            old,
-            &mut old,
-        )
-    };
+    unsafe { VirtualProtect(slot.cast(), std::mem::size_of::<usize>(), old, &mut old) };
     ORIGINAL.store(original, std::sync::atomic::Ordering::Release);
     tracing::info!("adaptive triggers: forwarding the title's DualSense effects");
     let log = std::env::var_os("DARNER_PAD_EFFECTS_LOG").is_some_and(|v| v == "1");
@@ -447,10 +438,16 @@ unsafe extern "system" fn apply_hook(
 #[cfg(windows)]
 fn note_target(ty: i32, target: u32) {
     static SEEN: std::sync::Mutex<Vec<(i32, u32)>> = std::sync::Mutex::new(Vec::new());
-    let mut seen = SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut seen = SEEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if seen.len() < 64 && !seen.contains(&(ty, target)) {
         seen.push((ty, target));
-        tracing::info!(kind = ty, target, "adaptive triggers: first effect of this kind for this target (0/1 motors, 2 L2, 3 R2, 4 light bar)");
+        tracing::info!(
+            kind = ty,
+            target,
+            "adaptive triggers: first effect of this kind for this target (0/1 motors, 2 L2, 3 R2, 4 light bar)"
+        );
     }
 }
 
@@ -497,8 +494,10 @@ unsafe fn capture(base: usize, list: *const std::ffi::c_void) {
         // SAFETY: a method of this object's vtable.
         let ty = unsafe { getter(object) };
         // SAFETY: the object has its target at +8 and its values from +0x10.
-        let target = unsafe { std::ptr::read_unaligned((object as *const u8).add(8).cast::<u32>()) };
-        let values = unsafe { std::ptr::read_unaligned((object as *const u8).add(0x10).cast::<[u8; 16]>()) };
+        let target =
+            unsafe { std::ptr::read_unaligned((object as *const u8).add(8).cast::<u32>()) };
+        let values =
+            unsafe { std::ptr::read_unaligned((object as *const u8).add(0x10).cast::<[u8; 16]>()) };
         note_target(ty, target);
         // Targets: 0 and 1 the rumble motors (they reach the pad as rumble
         // already), 2 L2, 3 R2, 4 the light bar (lobomfz's project #273).
@@ -783,7 +782,10 @@ pub(super) fn mode() -> Mode {
 /// None with `DARNER_DUALSENSE=0`, which reads no PlayStation pad.
 #[cfg(windows)]
 pub(super) fn present() -> bool {
-    mode() != Mode::Off && hid_paths().iter().any(|path| in_path(&String::from_utf16_lossy(path)).is_some())
+    mode() != Mode::Off
+        && hid_paths()
+            .iter()
+            .any(|path| in_path(&String::from_utf16_lossy(path)).is_some())
 }
 
 /// The PlayStation pad a HID device path names by its vendor and product
@@ -865,7 +867,7 @@ mod host {
     use windows_sys::Win32::System::Threading::CreateEventW;
 
     use super::{
-        DONGLE, PadState, SONY, Sony, Triggers, lightbar, dongle_empty, mac, parse,
+        DONGLE, PadState, SONY, Sony, Triggers, dongle_empty, lightbar, mac, parse,
         resolve_trigger_transition, rumble_report_with_lightbar, serial_mac, triggers,
     };
 
@@ -1430,8 +1432,10 @@ mod tests {
         let bluetooth = r"\\?\hid#{00001124-0000-1000-8000-00805f9b34fb}_vid&0002054c_pid&0ce6#9&2b3c4d&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
         let edge = r"\\?\HID#VID_054C&PID_0DF2#7&aa&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
         let ds4 = r"\\?\HID#VID_054C&PID_09CC#7&bb&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
-        let xbox = r"\\?\HID#VID_045E&PID_0B13&IG_00#7&cc&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
-        let sony_other = r"\\?\HID#VID_054C&PID_1234#7&dd&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+        let xbox =
+            r"\\?\HID#VID_045E&PID_0B13&IG_00#7&cc&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+        let sony_other =
+            r"\\?\HID#VID_054C&PID_1234#7&dd&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
         assert_eq!(in_path(usb), Some(Sony::DualSense));
         assert_eq!(in_path(bluetooth), Some(Sony::DualSense));
         assert_eq!(in_path(edge), Some(Sony::DualSense));
@@ -1685,10 +1689,24 @@ mod tests {
 
     #[test]
     fn rumble_reports_put_the_motors_where_sony_reads_them() {
-        let r = rumble_report(Sony::DualSense, false, 48, 0xFF00, 0x8000, Triggers::default());
+        let r = rumble_report(
+            Sony::DualSense,
+            false,
+            48,
+            0xFF00,
+            0x8000,
+            Triggers::default(),
+        );
         assert_eq!(r.len(), 48);
         assert_eq!(&r[..5], &[0x02, 0x03, 0x00, 0x80, 0xFF]);
-        let r = rumble_report(Sony::DualShock4, false, 32, 0x1000, 0x2000, Triggers::default());
+        let r = rumble_report(
+            Sony::DualShock4,
+            false,
+            32,
+            0x1000,
+            0x2000,
+            Triggers::default(),
+        );
         assert_eq!(r.len(), 32);
         assert_eq!(&r[..6], &[0x05, 0x01, 0x00, 0x00, 0x20, 0x10]);
         // Over Bluetooth the CRC ends the 78-byte report however long the

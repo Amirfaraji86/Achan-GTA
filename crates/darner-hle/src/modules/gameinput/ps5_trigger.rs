@@ -251,7 +251,11 @@ mod tests {
         v[..3].copy_from_slice(&[2, 6, 8]);
         assert_eq!(
             decode(4, &v),
-            Some(Trigger::Weapon { start: 2, end: 6, strength: 8 })
+            Some(Trigger::Weapon {
+                start: 2,
+                end: 6,
+                strength: 8
+            })
         );
         let mut mv = [0u8; 16];
         mv[0] = 30;

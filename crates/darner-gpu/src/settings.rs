@@ -188,10 +188,20 @@ mod tests {
     #[test]
     fn screen_effects_are_on_until_their_switch_is_set() {
         let all = rows();
-        for k in ["DARNER_NO_VIGNETTE", "DARNER_NO_AIM_VIGNETTE", "DARNER_NO_SCREEN_GRADIENT", "DARNER_NO_SCREEN_OVERLAY", "DARNER_NO_LENS_FLARE", "DARNER_NO_DOF"] {
+        for k in [
+            "DARNER_NO_VIGNETTE",
+            "DARNER_NO_AIM_VIGNETTE",
+            "DARNER_NO_SCREEN_GRADIENT",
+            "DARNER_NO_SCREEN_OVERLAY",
+            "DARNER_NO_LENS_FLARE",
+            "DARNER_NO_DOF",
+        ] {
             let row = all.iter().find(|r| r.key == k).unwrap();
             assert_eq!((row.page, row.current(&[])), ("effects", ""), "{k}");
-            assert!(row.saved && !row.live && row.values.iter().any(|(v, _)| *v == "1"), "{k}");
+            assert!(
+                row.saved && !row.live && row.values.iter().any(|(v, _)| *v == "1"),
+                "{k}"
+            );
         }
     }
 

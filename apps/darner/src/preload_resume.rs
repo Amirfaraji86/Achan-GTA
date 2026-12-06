@@ -53,7 +53,13 @@ pub(crate) fn path_for(mark: &Path) -> PathBuf {
 
 impl Partial {
     fn text(&self) -> String {
-        format!("step={}\ndone={}\ntotal={}\nfinished={}\n", self.step, self.done, self.total, u8::from(self.finished))
+        format!(
+            "step={}\ndone={}\ntotal={}\nfinished={}\n",
+            self.step,
+            self.done,
+            self.total,
+            u8::from(self.finished)
+        )
     }
 
     /// `None` for anything that is not a whole record: it then counts for nothing.
@@ -65,15 +71,22 @@ impl Partial {
                 "step" => step = value.parse::<u8>().ok().filter(|s| *s <= 3),
                 "done" => done = value.parse().ok(),
                 "total" => total = value.parse().ok(),
-                "finished" => finished = match value {
-                    "0" => Some(false),
-                    "1" => Some(true),
-                    _ => None,
-                },
+                "finished" => {
+                    finished = match value {
+                        "0" => Some(false),
+                        "1" => Some(true),
+                        _ => None,
+                    }
+                }
                 _ => {}
             }
         }
-        Some(Partial { step: step?, done: done?, total: total?, finished: finished? })
+        Some(Partial {
+            step: step?,
+            done: done?,
+            total: total?,
+            finished: finished?,
+        })
     }
 
     /// What a start does: finished, or open the window (with the count when one is known).
@@ -86,7 +99,10 @@ impl Partial {
         let count = self.total.saturating_sub(self.done);
         Resume::Open(match self.step {
             0 => None,
-            step if count > 0 => Some(Left { count, files: step == 1 }),
+            step if count > 0 => Some(Left {
+                count,
+                files: step == 1,
+            }),
             _ => None,
         })
     }
@@ -123,7 +139,12 @@ mod tests {
     use super::*;
 
     fn at(step: u8, done: u64, total: u64, finished: bool) -> Partial {
-        Partial { step, done, total, finished }
+        Partial {
+            step,
+            done,
+            total,
+            finished,
+        }
     }
 
     #[test]
@@ -132,9 +153,17 @@ mod tests {
         let mark = dir.path().join("warmed").join("0123456789abcdef");
         assert_eq!(read(&mark), None);
         write(&mark, &at(2, 21_000, 84_000, false)).unwrap();
-        assert_eq!(path_for(&mark).file_name().unwrap(), "0123456789abcdef.partial");
+        assert_eq!(
+            path_for(&mark).file_name().unwrap(),
+            "0123456789abcdef.partial"
+        );
         assert_eq!(read(&mark), Some(at(2, 21_000, 84_000, false)));
-        assert!(!dir.path().join("warmed").join("0123456789abcdef.partial.tmp").exists());
+        assert!(
+            !dir.path()
+                .join("warmed")
+                .join("0123456789abcdef.partial.tmp")
+                .exists()
+        );
         // Written again, it replaces the older record.
         write(&mark, &at(3, 5, 5, true)).unwrap();
         assert_eq!(read(&mark), Some(at(3, 5, 5, true)));
@@ -147,12 +176,24 @@ mod tests {
     fn half_a_record_or_garbage_counts_for_nothing() {
         assert_eq!(Partial::parse(""), None);
         assert_eq!(Partial::parse("step=2\ndone=1\n"), None);
-        assert_eq!(Partial::parse("step=9\ndone=1\ntotal=2\nfinished=0\n"), None);
-        assert_eq!(Partial::parse("step=2\ndone=x\ntotal=2\nfinished=0\n"), None);
-        assert_eq!(Partial::parse("step=2\ndone=1\ntotal=2\nfinished=maybe\n"), None);
+        assert_eq!(
+            Partial::parse("step=9\ndone=1\ntotal=2\nfinished=0\n"),
+            None
+        );
+        assert_eq!(
+            Partial::parse("step=2\ndone=x\ntotal=2\nfinished=0\n"),
+            None
+        );
+        assert_eq!(
+            Partial::parse("step=2\ndone=1\ntotal=2\nfinished=maybe\n"),
+            None
+        );
         assert_eq!(Partial::parse("not a record"), None);
         // Keys a later build adds are ignored.
-        assert_eq!(Partial::parse("step=1\ndone=1\ntotal=2\nfinished=0\nmore=1\n"), Some(at(1, 1, 2, false)));
+        assert_eq!(
+            Partial::parse("step=1\ndone=1\ntotal=2\nfinished=0\nmore=1\n"),
+            Some(at(1, 1, 2, false))
+        );
     }
 
     #[test]
@@ -166,9 +207,27 @@ mod tests {
     #[test]
     fn the_window_is_told_how_many_were_left_when_that_is_known() {
         assert_eq!(at(0, 0, 0, false).decide(), Resume::Open(None));
-        assert_eq!(at(1, 812, 2410, false).decide(), Resume::Open(Some(Left { count: 1598, files: true })));
-        assert_eq!(at(2, 21_000, 84_000, false).decide(), Resume::Open(Some(Left { count: 63_000, files: false })));
-        assert_eq!(at(3, 1000, 5595, false).decide(), Resume::Open(Some(Left { count: 4595, files: false })));
+        assert_eq!(
+            at(1, 812, 2410, false).decide(),
+            Resume::Open(Some(Left {
+                count: 1598,
+                files: true
+            }))
+        );
+        assert_eq!(
+            at(2, 21_000, 84_000, false).decide(),
+            Resume::Open(Some(Left {
+                count: 63_000,
+                files: false
+            }))
+        );
+        assert_eq!(
+            at(3, 1000, 5595, false).decide(),
+            Resume::Open(Some(Left {
+                count: 4595,
+                files: false
+            }))
+        );
         // A count past its total (a recount that grew) is no negative number.
         assert_eq!(at(2, 9, 5, false).decide(), Resume::Open(None));
     }

@@ -654,7 +654,9 @@ fn narrow_arg(a: &str) -> Option<std::ffi::CString> {
     if a.contains('\0') {
         return None;
     }
-    Some(host::ansi(&a.encode_utf16().chain(Some(0)).collect::<Vec<_>>()))
+    Some(host::ansi(
+        &a.encode_utf16().chain(Some(0)).collect::<Vec<_>>(),
+    ))
 }
 
 /// Kept for the whole run: the title holds on to the pointers.
@@ -1117,7 +1119,8 @@ fn title_slow_spread() -> bool {
 /// own numbers), so that a change of [`title_slow_spread`] while the title
 /// runs places them again; each thread by its id, with a handle of ours.
 #[cfg(all(windows, any(feature = "ab", feature = "diagnostics")))]
-static ASKED_PROCESSORS: std::sync::Mutex<Vec<(u32, usize, usize)>> = std::sync::Mutex::new(Vec::new());
+static ASKED_PROCESSORS: std::sync::Mutex<Vec<(u32, usize, usize)>> =
+    std::sync::Mutex::new(Vec::new());
 
 /// Notes that `thread` asked for `mask` (A/B builds), and hangs the placing
 /// again on the switch's changes once.
@@ -1141,7 +1144,15 @@ fn note_asked_processors(thread: *mut c_void, mask: usize) {
     // SAFETY: a duplicate of the title's handle (a real one also for the
     // current thread's pseudo handle), kept for the run.
     let ok = unsafe {
-        DuplicateHandle(GetCurrentProcess(), thread, GetCurrentProcess(), &mut kept, 0, 0, DUPLICATE_SAME_ACCESS)
+        DuplicateHandle(
+            GetCurrentProcess(),
+            thread,
+            GetCurrentProcess(),
+            &mut kept,
+            0,
+            0,
+            DUPLICATE_SAME_ACCESS,
+        )
     } != 0;
     if ok {
         asked.push((id, kept as usize, mask));
@@ -1163,15 +1174,29 @@ fn place_again(switch: &str, spread: bool) {
     let asked = ASKED_PROCESSORS.lock().unwrap_or_else(|e| e.into_inner());
     let mut placed = 0;
     for &(_, thread, mask) in asked.iter() {
-        let mapped = if spread { spread_mask(mask, order, fast) } else { remap_mask(mask, order) };
+        let mapped = if spread {
+            spread_mask(mask, order, fast)
+        } else {
+            remap_mask(mask, order)
+        };
         if mapped == 0 {
             continue;
         }
-        let affinity = GROUP_AFFINITY { Mask: mapped, Group: 0, Reserved: [0; 3] };
+        let affinity = GROUP_AFFINITY {
+            Mask: mapped,
+            Group: 0,
+            Reserved: [0; 3],
+        };
         // SAFETY: our duplicate of a title thread's handle, and an affinity of ours.
-        placed += usize::from(unsafe { host_set(thread as _, &affinity, std::ptr::null_mut()) } != 0);
+        placed +=
+            usize::from(unsafe { host_set(thread as _, &affinity, std::ptr::null_mut()) } != 0);
     }
-    tracing::info!(spread, threads = asked.len(), placed, "the title's threads placed again (DARNER_TITLE_SLOW_SPREAD)");
+    tracing::info!(
+        spread,
+        threads = asked.len(),
+        placed,
+        "the title's threads placed again (DARNER_TITLE_SLOW_SPREAD)"
+    );
 }
 
 /// [`remap_mask`], except that a pool of title processors (more than one)
@@ -1338,11 +1363,11 @@ mod host {
     use windows_sys::Win32::Foundation::{FreeLibrary, SetLastError};
     use windows_sys::Win32::System::Diagnostics::Debug::RtlCaptureStackBackTrace;
     use windows_sys::Win32::System::LibraryLoader::{
-        DisableThreadLibraryCalls, GetModuleFileNameA, GetModuleFileNameW, GetModuleHandleW,
-        GetProcAddress, LOAD_LIBRARY_SEARCH_APPLICATION_DIR, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
-        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
-        LOAD_LIBRARY_SEARCH_USER_DIRS, LOAD_WITH_ALTERED_SEARCH_PATH, LoadLibraryExW,
-        GetModuleHandleExA, GetModuleHandleExW,
+        DisableThreadLibraryCalls, GetModuleFileNameA, GetModuleFileNameW, GetModuleHandleExA,
+        GetModuleHandleExW, GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_APPLICATION_DIR,
+        LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
+        LOAD_LIBRARY_SEARCH_SYSTEM32, LOAD_LIBRARY_SEARCH_USER_DIRS, LOAD_WITH_ALTERED_SEARCH_PATH,
+        LoadLibraryExW,
     };
     use windows_sys::Win32::System::Threading::{ExitProcess, TerminateProcess};
 
@@ -1379,12 +1404,20 @@ mod host {
         unsafe { GetModuleHandleW(wide.as_ptr()) }
     }
 
-    pub(super) fn get_module_handle_ex_w(flags: u32, name: *const u16, out: *mut *mut c_void) -> i32 {
+    pub(super) fn get_module_handle_ex_w(
+        flags: u32,
+        name: *const u16,
+        out: *mut *mut c_void,
+    ) -> i32 {
         // SAFETY: see above.
         unsafe { GetModuleHandleExW(flags, name, out.cast()) }
     }
 
-    pub(super) fn get_module_handle_ex_a(flags: u32, name: *const u8, out: *mut *mut c_void) -> i32 {
+    pub(super) fn get_module_handle_ex_a(
+        flags: u32,
+        name: *const u8,
+        out: *mut *mut c_void,
+    ) -> i32 {
         // SAFETY: see above.
         unsafe { GetModuleHandleExA(flags, name, out.cast()) }
     }
@@ -1394,7 +1427,11 @@ mod host {
         unsafe { GetModuleFileNameW(module, out, size) }
     }
 
-    pub(super) fn load_library_ex_w(name: *const u16, file: *mut c_void, flags: u32) -> *mut c_void {
+    pub(super) fn load_library_ex_w(
+        name: *const u16,
+        file: *mut c_void,
+        flags: u32,
+    ) -> *mut c_void {
         // SAFETY: the caller's path, NUL-terminated.
         unsafe { windows_sys::Win32::System::LibraryLoader::LoadLibraryExW(name, file, flags) }
     }
@@ -1704,7 +1741,10 @@ mod tests {
         assert_eq!(GetModuleHandleExW(FROM_ADDRESS | 2, inside, &mut out), 1);
         assert_eq!(out as usize, base);
         out = std::ptr::null_mut();
-        assert_eq!(GetModuleHandleExA(0, c"fake_title.dll".as_ptr().cast(), &mut out), 1);
+        assert_eq!(
+            GetModuleHandleExA(0, c"fake_title.dll".as_ptr().cast(), &mut out),
+            1
+        );
         assert_eq!(out as usize, base, "by name");
         let past = (base + 0x2000) as *const u8;
         // Past the image: the host's answer (no module there).
@@ -1995,7 +2035,10 @@ mod tests {
                     .collect()
             }
         };
-        let got = read(&title_argv("darner.exe", &["-name=Zoë".into(), "-x=1".into()]));
+        let got = read(&title_argv(
+            "darner.exe",
+            &["-name=Zoë".into(), "-x=1".into()],
+        ));
         assert_eq!(got[0], b"darner.exe");
         assert_eq!(got[1], host::ansi(&w("-name=Zoë")).as_bytes());
         assert_eq!(got[2], b"-x=1");
@@ -2187,7 +2230,10 @@ mod tests {
         // SAFETY: as above.
         assert_eq!(unsafe { GetLastError() }, ERROR_MOD_NOT_FOUND);
         assert!(!REFUSED.lock().unwrap().iter().any(|f| f == name));
-        assert!(matches!(answer("kernel32.dll", Found::Host), ModuleLookup::Host(_)));
+        assert!(matches!(
+            answer("kernel32.dll", Found::Host),
+            ModuleLookup::Host(_)
+        ));
     }
 
     /// A load as data or resources of one of the title's DLLs that is not
@@ -2219,7 +2265,9 @@ mod tests {
         // The host loads the file as an image resource: its version
         // resource (RT_VERSION 16, id 1) is there.
         let found = resolve(name, Ask::library(0x20), dir);
-        let ModuleLookup::Resolved(module) = answer(name, found) else { panic!("a data file is loaded") };
+        let ModuleLookup::Resolved(module) = answer(name, found) else {
+            panic!("a data file is loaded")
+        };
         assert!(!module.is_null());
         // `MAKEINTRESOURCE`: an integer resource name.
         let id = |n: usize| std::ptr::without_provenance::<u16>(n);

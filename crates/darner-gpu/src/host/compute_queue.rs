@@ -125,8 +125,19 @@ impl Ask {
     pub(crate) fn new(title: Option<(u32, u64)>, mut kept: u8, runs: &[&HostList]) -> Ask {
         let mut textures = Vec::new();
         for list in runs {
-            textures.extend(list.states.lock().unwrap_or_else(|e| e.into_inner()).keys().copied());
-            if !list.twins.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
+            textures.extend(
+                list.states
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .keys()
+                    .copied(),
+            );
+            if !list
+                .twins
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_empty()
+            {
                 kept |= KEPT_TWINS;
             }
             if list.has_prelude_uploads.load(Ordering::Relaxed) {
@@ -303,7 +314,8 @@ fn take_dirty() {
 /// of them those sent with no wait for the direct queue; its waits by
 /// reason (`WHY_`); compute submissions kept on the direct queue, by
 /// `KEPT_` bit; plain direct submissions; other late submissions.
-static STATS: [AtomicU64; 2 + WHYS + KEPT_BITS + 2] = [const { AtomicU64::new(0) }; 2 + WHYS + KEPT_BITS + 2];
+static STATS: [AtomicU64; 2 + WHYS + KEPT_BITS + 2] =
+    [const { AtomicU64::new(0) }; 2 + WHYS + KEPT_BITS + 2];
 const SENT: usize = 0;
 const FREE: usize = 1;
 const WAITS: usize = 2;
@@ -329,15 +341,27 @@ pub(crate) enum Route {
 /// The decision for `ask` ([`send`]), apart from the queues: `dirty` as
 /// [`DIRTY`] was, `finished` the last flight landed, `completed` the host
 /// fence's value reached, `textures` as [`State::textures`].
-pub(crate) fn route(ask: &Ask, dirty: bool, finished: u64, completed: u64, textures: &HashMap<usize, u64>) -> Route {
+pub(crate) fn route(
+    ask: &Ask,
+    dirty: bool,
+    finished: u64,
+    completed: u64,
+    textures: &HashMap<usize, u64>,
+) -> Route {
     if !ask.compute() {
-        return Route::Main { plain: ask.plain_direct() };
+        return Route::Main {
+            plain: ask.plain_direct(),
+        };
     }
     let wait = if dirty {
         Some(WHY_MAIN)
     } else if ask.after > finished {
         Some(WHY_VALUE)
-    } else if ask.textures.iter().any(|t| textures.get(t).is_some_and(|&v| v > completed)) {
+    } else if ask
+        .textures
+        .iter()
+        .any(|t| textures.get(t).is_some_and(|&v| v > completed))
+    {
         Some(WHY_TEXTURE)
     } else {
         None
@@ -448,7 +472,10 @@ pub(crate) fn line(frames: f64) {
     if queues().is_none() {
         return;
     }
-    let s: Vec<f64> = STATS.iter().map(|s| s.swap(0, Ordering::Relaxed) as f64 / frames).collect();
+    let s: Vec<f64> = STATS
+        .iter()
+        .map(|s| s.swap(0, Ordering::Relaxed) as f64 / frames)
+        .collect();
     tracing::info!(
         "second direct queue per frame (DARNER_COMPUTE_QUEUE=1): {:.1} compute submissions on it, {:.1} of them beside the \
          direct queue's work (no wait), waits for everything on the direct queue: other work put there {:.1}, a memory \
@@ -490,14 +517,40 @@ mod tests {
     #[test]
     fn only_plain_compute_submissions_go_to_the_second_queue() {
         let none = HashMap::new();
-        assert_eq!(route(&ask(Some(0), 0, 0, &[]), false, 0, 0, &none), Route::Main { plain: true });
-        assert_eq!(route(&ask(Some(0), KEPT_CARD, 0, &[]), false, 0, 0, &none), Route::Main { plain: false });
-        assert_eq!(route(&ask(Some(3), 0, 0, &[]), false, 0, 0, &none), Route::Main { plain: false });
-        assert_eq!(route(&ask(None, 0, 0, &[]), false, 0, 0, &none), Route::Main { plain: false });
-        for kept in [KEPT_STEPS, KEPT_CARD, KEPT_BESIDE, KEPT_OWNED, KEPT_UPLOADS, KEPT_BACKS, KEPT_TWINS] {
-            assert_eq!(route(&ask(Some(2), kept, 0, &[]), false, 0, 0, &none), Route::Main { plain: false });
+        assert_eq!(
+            route(&ask(Some(0), 0, 0, &[]), false, 0, 0, &none),
+            Route::Main { plain: true }
+        );
+        assert_eq!(
+            route(&ask(Some(0), KEPT_CARD, 0, &[]), false, 0, 0, &none),
+            Route::Main { plain: false }
+        );
+        assert_eq!(
+            route(&ask(Some(3), 0, 0, &[]), false, 0, 0, &none),
+            Route::Main { plain: false }
+        );
+        assert_eq!(
+            route(&ask(None, 0, 0, &[]), false, 0, 0, &none),
+            Route::Main { plain: false }
+        );
+        for kept in [
+            KEPT_STEPS,
+            KEPT_CARD,
+            KEPT_BESIDE,
+            KEPT_OWNED,
+            KEPT_UPLOADS,
+            KEPT_BACKS,
+            KEPT_TWINS,
+        ] {
+            assert_eq!(
+                route(&ask(Some(2), kept, 0, &[]), false, 0, 0, &none),
+                Route::Main { plain: false }
+            );
         }
-        assert_eq!(route(&ask(Some(2), 0, 0, &[]), false, 0, 0, &none), Route::Compute { wait: None });
+        assert_eq!(
+            route(&ask(Some(2), 0, 0, &[]), false, 0, 0, &none),
+            Route::Compute { wait: None }
+        );
     }
 
     /// Anything else put on the direct queue, a value a flight in the air
@@ -508,13 +561,45 @@ mod tests {
         let mut textures = HashMap::new();
         textures.insert(0x100, 5);
         let c = |after, t: &[usize], dirty, finished, completed, textures: &HashMap<usize, u64>| {
-            route(&ask(Some(2), 0, after, t), dirty, finished, completed, textures)
+            route(
+                &ask(Some(2), 0, after, t),
+                dirty,
+                finished,
+                completed,
+                textures,
+            )
         };
-        assert_eq!(c(0, &[], true, 0, 0, &textures), Route::Compute { wait: Some(WHY_MAIN) });
-        assert_eq!(c(7, &[], false, 6, 0, &textures), Route::Compute { wait: Some(WHY_VALUE) });
-        assert_eq!(c(7, &[], false, 7, 0, &textures), Route::Compute { wait: None }, "that flight has landed");
-        assert_eq!(c(0, &[0x100], false, 0, 4, &textures), Route::Compute { wait: Some(WHY_TEXTURE) });
-        assert_eq!(c(0, &[0x100], false, 0, 5, &textures), Route::Compute { wait: None }, "that submission has run");
-        assert_eq!(c(0, &[0x200], false, 0, 0, &textures), Route::Compute { wait: None });
+        assert_eq!(
+            c(0, &[], true, 0, 0, &textures),
+            Route::Compute {
+                wait: Some(WHY_MAIN)
+            }
+        );
+        assert_eq!(
+            c(7, &[], false, 6, 0, &textures),
+            Route::Compute {
+                wait: Some(WHY_VALUE)
+            }
+        );
+        assert_eq!(
+            c(7, &[], false, 7, 0, &textures),
+            Route::Compute { wait: None },
+            "that flight has landed"
+        );
+        assert_eq!(
+            c(0, &[0x100], false, 0, 4, &textures),
+            Route::Compute {
+                wait: Some(WHY_TEXTURE)
+            }
+        );
+        assert_eq!(
+            c(0, &[0x100], false, 0, 5, &textures),
+            Route::Compute { wait: None },
+            "that submission has run"
+        );
+        assert_eq!(
+            c(0, &[0x200], false, 0, 0, &textures),
+            Route::Compute { wait: None }
+        );
     }
 }

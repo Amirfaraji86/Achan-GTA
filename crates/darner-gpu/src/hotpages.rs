@@ -33,7 +33,10 @@ pub(crate) fn on() -> bool {
 }
 
 fn env_u64(name: &str, default: u64) -> u64 {
-    std::env::var(name).ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(default)
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .unwrap_or(default)
 }
 
 /// Frames between looks (`DARNER_HOT_PAGES_FRAMES`; 30).
@@ -107,10 +110,20 @@ pub(crate) struct Candidate {
 /// `room` hot after, at most `moves` going to the card, a page going there with a score of
 /// `min_in` or more, a hot page staying while its score is `keep` × `min_in` or more, and a page
 /// waiting taking a hot page's place when its score is `swap` times that page's.
-pub(crate) fn select(pages: &[Candidate], room: usize, min_in: f64, keep: f64, swap: f64, moves: usize) -> (Vec<usize>, Vec<usize>) {
-    let by_score = |a: &usize, b: &usize| pages[*b].score.total_cmp(&pages[*a].score).then(a.cmp(b));
+pub(crate) fn select(
+    pages: &[Candidate],
+    room: usize,
+    min_in: f64,
+    keep: f64,
+    swap: f64,
+    moves: usize,
+) -> (Vec<usize>, Vec<usize>) {
+    let by_score =
+        |a: &usize, b: &usize| pages[*b].score.total_cmp(&pages[*a].score).then(a.cmp(b));
     let mut hot: Vec<usize> = (0..pages.len()).filter(|&i| pages[i].hot).collect();
-    let mut cold: Vec<usize> = (0..pages.len()).filter(|&i| !pages[i].hot && pages[i].score >= min_in).collect();
+    let mut cold: Vec<usize> = (0..pages.len())
+        .filter(|&i| !pages[i].hot && pages[i].score >= min_in)
+        .collect();
     hot.sort_unstable_by(by_score);
     cold.sort_unstable_by(by_score);
     let mut out: Vec<usize> = Vec::new();
@@ -153,14 +166,26 @@ pub(crate) fn select(pages: &[Candidate], room: usize, min_in: f64, keep: f64, s
 /// heaps on the card, and the card's `memory` ([budget, used, ..]): at most the cap; while the
 /// texture queue has no room (`no_room`), [`shed`] fewer than now; past the line (the budget less
 /// [`headroom`]), fewer by what is over it; under it, more by what is under it and the spare tiles.
-pub(crate) fn room_tiles(hot: u64, spare: u64, memory: Option<[u64; 4]>, no_room: bool, cap: u64, headroom: u64, shed: u64) -> u64 {
+pub(crate) fn room_tiles(
+    hot: u64,
+    spare: u64,
+    memory: Option<[u64; 4]>,
+    no_room: bool,
+    cap: u64,
+    headroom: u64,
+    shed: u64,
+) -> u64 {
     let cap = cap / TILE;
     let room = match memory {
         None => cap,
         Some(_) if no_room => hot.saturating_sub(shed),
         Some([budget, used, ..]) => {
             let line = budget.saturating_sub(headroom);
-            if used > line { hot.saturating_sub((used - line).div_ceil(TILE)) } else { hot + spare + (line - used) / TILE }
+            if used > line {
+                hot.saturating_sub((used - line).div_ceil(TILE))
+            } else {
+                hot + spare + (line - used) / TILE
+            }
         }
     };
     room.min(cap)
@@ -170,8 +195,11 @@ pub(crate) fn room_tiles(hot: u64, spare: u64, memory: Option<[u64; 4]>, no_room
 /// the log weighs it).
 fn textures_wait(memory: Option<[u64; 4]>) -> bool {
     match crate::resource::room_terms(memory) {
-        Some([_, used, blocks, buffers, targets, _, effective, _]) => used.saturating_sub(blocks) + buffers + targets >= effective,
-        None => memory.is_some_and(|[budget, used, ..]| !crate::resource::card_copy_fits(budget, used, 0)),
+        Some([_, used, blocks, buffers, targets, _, effective, _]) => {
+            used.saturating_sub(blocks) + buffers + targets >= effective
+        }
+        None => memory
+            .is_some_and(|[budget, used, ..]| !crate::resource::card_copy_fits(budget, used, 0)),
     }
 }
 
@@ -190,9 +218,16 @@ pub(crate) fn sweep(frame: u64) {
     let hot_now = HOT[0].load(Ordering::Relaxed);
     let spare = u64::from(crate::pagebuf::card_tiles_spare());
     let room = room_tiles(hot_now, spare, memory, wait, cap(), headroom(), shed());
-    HEAPS.store(!wait && memory.is_none_or(|[budget, used, ..]| used + (64 << 20) <= budget.saturating_sub(headroom())), Ordering::Relaxed);
+    HEAPS.store(
+        !wait
+            && memory.is_none_or(|[budget, used, ..]| {
+                used + (64 << 20) <= budget.saturating_sub(headroom())
+            }),
+        Ordering::Relaxed,
+    );
     // Every page of the windows written straight in that has memory: its score.
-    let windows: Vec<(Arc<crate::shadow::Shadow>, Arc<crate::pagebuf::Paged>)> = crate::shadow::direct_windows();
+    let windows: Vec<(Arc<crate::shadow::Shadow>, Arc<crate::pagebuf::Paged>)> =
+        crate::shadow::direct_windows();
     let mut pages: Vec<Candidate> = Vec::new();
     let mut which: Vec<(usize, u32)> = Vec::new();
     let (min_in, cost) = (min_read(), write_cost());
@@ -223,8 +258,22 @@ pub(crate) fn sweep(frame: u64) {
             }
         }
     }
-    let (ins, outs) = select(&pages, usize::try_from(room).unwrap_or(usize::MAX), min_in, KEEP, SWAP, most_moves());
-    *LOOK.lock().unwrap_or_else(|e| e.into_inner()) = [hot_now, room, u64::from(wait), pages.len() as u64, ins.len() as u64, outs.len() as u64];
+    let (ins, outs) = select(
+        &pages,
+        usize::try_from(room).unwrap_or(usize::MAX),
+        min_in,
+        KEEP,
+        SWAP,
+        most_moves(),
+    );
+    *LOOK.lock().unwrap_or_else(|e| e.into_inner()) = [
+        hot_now,
+        room,
+        u64::from(wait),
+        pages.len() as u64,
+        ins.len() as u64,
+        outs.len() as u64,
+    ];
     // By window, asked of each, and the window put on the next take's list.
     let mut by: Vec<(usize, Vec<u32>, Vec<u32>)> = Vec::new();
     let mut put = |i: usize, hot: bool| {
@@ -236,7 +285,11 @@ pub(crate) fn sweep(frame: u64) {
                 by.len() - 1
             }
         };
-        if hot { by[at].1.push(tile) } else { by[at].2.push(tile) }
+        if hot {
+            by[at].1.push(tile)
+        } else {
+            by[at].2.push(tile)
+        }
     };
     for &i in &ins {
         put(i, true);
@@ -309,7 +362,12 @@ mod tests {
 
     #[test]
     fn the_hottest_pages_go_to_the_card_while_there_is_room() {
-        let pages = [c(10.0, false), c(50.0, false), c(30.0, false), c(5.0, false)];
+        let pages = [
+            c(10.0, false),
+            c(50.0, false),
+            c(30.0, false),
+            c(5.0, false),
+        ];
         // Room for two, at least 8 a frame: 50 and 30.
         let (ins, outs) = select(&pages, 2, 8.0, KEEP, SWAP, 100);
         assert_eq!(ins, vec![1, 2]);
@@ -365,14 +423,32 @@ mod tests {
         let (cap, headroom, shed) = (1024 * MB, 500 * MB, 1024);
         let memory = |budget: u64, used: u64| Some([budget * MB, used * MB, 0, 0]);
         // 1,000 MB under the line (10,800 - 500 - 9,300): 16,000 tiles more, capped at 16,384 in all.
-        assert_eq!(room_tiles(0, 0, memory(10_800, 9_300), false, cap, headroom, shed), 16_000);
-        assert_eq!(room_tiles(1000, 0, memory(10_800, 9_300), false, cap, headroom, shed), 16_384);
+        assert_eq!(
+            room_tiles(0, 0, memory(10_800, 9_300), false, cap, headroom, shed),
+            16_000
+        );
+        assert_eq!(
+            room_tiles(1000, 0, memory(10_800, 9_300), false, cap, headroom, shed),
+            16_384
+        );
         // Spare tiles in the pool's heaps count as room.
-        assert_eq!(room_tiles(0, 100, memory(10_800, 10_300), false, cap, headroom, shed), 100);
+        assert_eq!(
+            room_tiles(0, 100, memory(10_800, 10_300), false, cap, headroom, shed),
+            100
+        );
         // 64 MB over the line: 1,024 tiles fewer than the hot ones now.
-        assert_eq!(room_tiles(2000, 0, memory(10_800, 10_364), false, cap, headroom, shed), 976);
+        assert_eq!(
+            room_tiles(2000, 0, memory(10_800, 10_364), false, cap, headroom, shed),
+            976
+        );
         // The texture queue waits: the shed step fewer, wherever the line is.
-        assert_eq!(room_tiles(2000, 0, memory(10_800, 5_000), true, cap, headroom, shed), 976);
-        assert_eq!(room_tiles(500, 0, memory(10_800, 5_000), true, cap, headroom, shed), 0);
+        assert_eq!(
+            room_tiles(2000, 0, memory(10_800, 5_000), true, cap, headroom, shed),
+            976
+        );
+        assert_eq!(
+            room_tiles(500, 0, memory(10_800, 5_000), true, cap, headroom, shed),
+            0
+        );
     }
 }

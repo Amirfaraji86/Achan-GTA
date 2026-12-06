@@ -35,7 +35,10 @@ pub(crate) fn over(name: &str) -> Option<String> {
     if !ACTIVE.load(Relaxed) {
         return None;
     }
-    lock(&TABLE).iter().find(|(n, _)| n == name).map(|(_, v)| v.clone())
+    lock(&TABLE)
+        .iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, v)| v.clone())
 }
 
 /// What `name` is now: the file's value, else the environment's.
@@ -54,7 +57,9 @@ fn parse(text: &str) -> Vec<(String, String)> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let Some((name, value)) = line.split_once('=') else { continue };
+        let Some((name, value)) = line.split_once('=') else {
+            continue;
+        };
         let (name, value) = (name.trim(), value.trim());
         if !name.starts_with("DARNER_") || name.len() == "DARNER_".len() {
             continue;
@@ -72,7 +77,11 @@ fn describe(table: &[(String, String)]) -> String {
     if table.is_empty() {
         return "defaults".to_string();
     }
-    table.iter().map(|(n, v)| format!("{n}={v}")).collect::<Vec<_>>().join(" ")
+    table
+        .iter()
+        .map(|(n, v)| format!("{n}={v}"))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The frames' median and nine tenths (ms).
@@ -116,11 +125,15 @@ impl Run {
 
     /// Reads the file if it has changed; whether a new segment began.
     fn reload(&mut self, now: Instant) -> bool {
-        let Ok(modified) = std::fs::metadata(&self.path).and_then(|m| m.modified()) else { return false };
+        let Ok(modified) = std::fs::metadata(&self.path).and_then(|m| m.modified()) else {
+            return false;
+        };
         if self.seen == Some(modified) {
             return false;
         }
-        let Ok(text) = std::fs::read_to_string(&self.path) else { return false };
+        let Ok(text) = std::fs::read_to_string(&self.path) else {
+            return false;
+        };
         self.seen = Some(modified);
         let table = parse(&text);
         if self.segment > 0 {
@@ -129,7 +142,12 @@ impl Run {
         self.segment += 1;
         self.settings = describe(&table);
         *lock(&TABLE) = table;
-        tracing::info!("hot-ab: segment {} starts: {} (frame {})", self.segment, self.settings, self.frame);
+        tracing::info!(
+            "hot-ab: segment {} starts: {} (frame {})",
+            self.segment,
+            self.settings,
+            self.frame
+        );
         (self.began, self.logged) = (now, now);
         self.frames.clear();
         true
@@ -139,22 +157,24 @@ impl Run {
 fn run() -> &'static Mutex<Option<Run>> {
     static RUN: OnceLock<Mutex<Option<Run>>> = OnceLock::new();
     RUN.get_or_init(|| {
-        let run = std::env::var_os("DARNER_HOT_AB").filter(|p| !p.is_empty()).map(|path| {
-            let now = Instant::now();
-            ACTIVE.store(true, Relaxed);
-            tracing::info!("hot-ab: following {}", PathBuf::from(&path).display());
-            Run {
-                path: path.into(),
-                seen: None,
-                checked: now - CHECK_EVERY,
-                frame: 0,
-                segment: 0,
-                settings: String::new(),
-                began: now,
-                logged: now,
-                frames: Vec::new(),
-            }
-        });
+        let run = std::env::var_os("DARNER_HOT_AB")
+            .filter(|p| !p.is_empty())
+            .map(|path| {
+                let now = Instant::now();
+                ACTIVE.store(true, Relaxed);
+                tracing::info!("hot-ab: following {}", PathBuf::from(&path).display());
+                Run {
+                    path: path.into(),
+                    seen: None,
+                    checked: now - CHECK_EVERY,
+                    frame: 0,
+                    segment: 0,
+                    settings: String::new(),
+                    began: now,
+                    logged: now,
+                    frames: Vec::new(),
+                }
+            });
         Mutex::new(run)
     })
 }
@@ -198,10 +218,16 @@ mod tests {
 
     #[test]
     fn parses_lines() {
-        let t = parse("# a comment\nDARNER_A=1\n  DARNER_B = two words \n\nOTHER=3\nDARNER_=4\nnoequals\nDARNER_A=5\nDARNER_C=\n");
+        let t = parse(
+            "# a comment\nDARNER_A=1\n  DARNER_B = two words \n\nOTHER=3\nDARNER_=4\nnoequals\nDARNER_A=5\nDARNER_C=\n",
+        );
         assert_eq!(
             t,
-            vec![("DARNER_A".into(), "5".into()), ("DARNER_B".into(), "two words".into()), ("DARNER_C".into(), "".into())]
+            vec![
+                ("DARNER_A".into(), "5".into()),
+                ("DARNER_B".into(), "two words".into()),
+                ("DARNER_C".into(), "".into())
+            ]
         );
         assert_eq!(describe(&t), "DARNER_A=5 DARNER_B=two words DARNER_C=");
         assert_eq!(describe(&[]), "defaults");
@@ -223,7 +249,8 @@ mod tests {
 
     #[test]
     fn reload_follows_file_changes() {
-        let path = std::env::temp_dir().join(format!("darner-hot-ab-test-{}.txt", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("darner-hot-ab-test-{}.txt", std::process::id()));
         std::fs::write(&path, "DARNER_HOT_TEST_Y=1\n").unwrap();
         let now = Instant::now();
         let mut r = Run {
@@ -243,7 +270,12 @@ mod tests {
         assert!(!r.reload(now));
         std::fs::write(&path, "DARNER_HOT_TEST_Y=2\n").unwrap();
         let t = std::fs::metadata(&path).unwrap().modified().unwrap() + Duration::from_secs(2);
-        std::fs::File::options().write(true).open(&path).unwrap().set_modified(t).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(t)
+            .unwrap();
         assert!(r.reload(now));
         assert_eq!((r.segment, r.settings.as_str()), (2, "DARNER_HOT_TEST_Y=2"));
         *lock(&TABLE) = Vec::new();

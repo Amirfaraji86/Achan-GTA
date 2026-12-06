@@ -37,7 +37,12 @@ pub fn asked_for() -> bool {
 /// (nanoseconds since the epoch). `None` when the host does not tell the time: such a file is
 /// never skipped.
 pub fn identity(meta: &Metadata) -> Option<(u64, u128)> {
-    let nanos = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+    let nanos = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
     (nanos != 0).then_some((meta.len(), nanos))
 }
 
@@ -87,9 +92,15 @@ impl Stamps {
     /// (on NTFS, std's rename either fails on the open file or unlinks it while our handle
     /// stays on it; see MoveFileEx / FILE_RENAME_INFO in the Win32 docs), never into the new list.
     fn open_ours(&self) -> Option<std::fs::File> {
-        let mut file = OpenOptions::new().read(true).append(true).open(&self.path).ok()?;
+        let mut file = OpenOptions::new()
+            .read(true)
+            .append(true)
+            .open(&self.path)
+            .ok()?;
         let mut first = String::new();
-        std::io::BufReader::new(&mut file).read_line(&mut first).ok()?;
+        std::io::BufReader::new(&mut file)
+            .read_line(&mut first)
+            .ok()?;
         (first.trim_end() == self.header).then_some(file)
     }
 
@@ -106,14 +117,21 @@ impl Stamps {
         }
         // Missing, or of another generation: the header and the first line in one write.
         let first = format!("{}\n{line}", self.header);
-        match OpenOptions::new().write(true).create_new(true).open(&self.path) {
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&self.path)
+        {
             Ok(mut list) => list.write_all(first.as_bytes()),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                 // Never truncated in place: written beside and renamed over.
                 static COUNTER: AtomicU64 = AtomicU64::new(0);
                 let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-                let tmp = self.path.with_extension(format!("tmp-{}-{n}", std::process::id()));
-                let written = std::fs::write(&tmp, first).and_then(|()| std::fs::rename(&tmp, &self.path));
+                let tmp = self
+                    .path
+                    .with_extension(format!("tmp-{}-{n}", std::process::id()));
+                let written =
+                    std::fs::write(&tmp, first).and_then(|()| std::fs::rename(&tmp, &self.path));
                 if written.is_err() {
                     let _ = std::fs::remove_file(&tmp);
                 }
@@ -142,7 +160,11 @@ mod tests {
     use super::*;
 
     fn lines_of(dir: &Path, key: &str) -> Vec<String> {
-        std::fs::read_to_string(dir.join(file_for(key))).unwrap().lines().map(str::to_owned).collect()
+        std::fs::read_to_string(dir.join(file_for(key)))
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect()
     }
 
     #[test]
@@ -260,7 +282,12 @@ mod tests {
             let mine = stamps.done.len();
             // Two writers of one key may lose a line when the list is made, never a wrong one.
             assert!(mine >= 950, "{key}: {mine} of 1000 kept");
-            assert!(stamps.done.iter().all(|(name, _, _)| name.starts_with(key) && !name.starts_with(other)));
+            assert!(
+                stamps
+                    .done
+                    .iter()
+                    .all(|(name, _, _)| name.starts_with(key) && !name.starts_with(other))
+            );
         }
     }
 
@@ -287,9 +314,20 @@ mod tests {
         assert!(!now.done.is_empty());
         for (name, len, nanos) in &now.done {
             // Only what a generation-2 writer recorded, with the numbers it recorded it with.
-            assert!(name.starts_with("new-"), "{name} comes from the voided list");
+            assert!(
+                name.starts_with("new-"),
+                "{name} comes from the voided list"
+            );
             assert_eq!(*nanos, 3);
-            assert_eq!(name.rsplit('-').next().unwrap().trim_end_matches(".pack").parse::<u64>().unwrap(), *len);
+            assert_eq!(
+                name.rsplit('-')
+                    .next()
+                    .unwrap()
+                    .trim_end_matches(".pack")
+                    .parse::<u64>()
+                    .unwrap(),
+                *len
+            );
         }
         assert!(Stamps::open(dir.path(), "k", "1").done.is_empty());
     }

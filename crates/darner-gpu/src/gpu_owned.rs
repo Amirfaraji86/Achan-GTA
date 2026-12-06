@@ -39,6 +39,7 @@
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Once, OnceLock};
 
+use crate::memcalls::sys::{PAGE_NOACCESS, VirtualProtect};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
@@ -46,9 +47,9 @@ use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObj
 use windows::core::Interface;
 use windows_sys::Win32::Foundation::{EXCEPTION_ACCESS_VIOLATION, NTSTATUS};
 use windows_sys::Win32::System::Diagnostics::Debug::{
-    AddVectoredExceptionHandler, EXCEPTION_CONTINUE_EXECUTION, EXCEPTION_CONTINUE_SEARCH, EXCEPTION_POINTERS,
+    AddVectoredExceptionHandler, EXCEPTION_CONTINUE_EXECUTION, EXCEPTION_CONTINUE_SEARCH,
+    EXCEPTION_POINTERS,
 };
-use crate::memcalls::sys::{PAGE_NOACCESS, VirtualProtect};
 
 use crate::shadow::Shadow;
 
@@ -125,7 +126,15 @@ impl BlockBits {
         if place.load(Ordering::Acquire).is_null() {
             let piece: Box<BitsPiece> = Box::new([const { AtomicU64::new(0) }; Self::WORDS]);
             let piece = Box::into_raw(piece);
-            if place.compare_exchange(std::ptr::null_mut(), piece, Ordering::AcqRel, Ordering::Acquire).is_err() {
+            if place
+                .compare_exchange(
+                    std::ptr::null_mut(),
+                    piece,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                )
+                .is_err()
+            {
                 // SAFETY: made just now, and another thread's is there.
                 drop(unsafe { Box::from_raw(piece) });
             }
@@ -144,7 +153,9 @@ impl BlockBits {
 
     fn contains(&self, block: usize) -> bool {
         let word = block / 64;
-        self.piece(word).is_some_and(|piece| piece[word % Self::WORDS].load(Ordering::Acquire) & (1 << (block % 64)) != 0)
+        self.piece(word).is_some_and(|piece| {
+            piece[word % Self::WORDS].load(Ordering::Acquire) & (1 << (block % 64)) != 0
+        })
     }
 
     /// Whether any bit of `[first, last)` is set.
@@ -208,7 +219,9 @@ pub(crate) struct PendingFence {
 
 impl PendingFence {
     pub(crate) fn new() -> PendingFence {
-        PendingFence { state: Arc::new((Mutex::new(0), Condvar::new())) }
+        PendingFence {
+            state: Arc::new((Mutex::new(0), Condvar::new())),
+        }
     }
 
     /// The submission signal: faulting threads go on to wait for `fence`.
@@ -291,7 +304,9 @@ fn entries() -> MutexGuard<'static, Vec<(usize, Arc<Entry>)>> {
 
 fn entry_of(block: usize) -> Option<Arc<Entry>> {
     let map = entries();
-    map.iter().find(|(b, _)| *b == block).map(|(_, e)| e.clone())
+    map.iter()
+        .find(|(b, _)| *b == block)
+        .map(|(_, e)| e.clone())
 }
 
 /// Whether any block of `[first, last)` is owned by the card.
@@ -332,7 +347,10 @@ pub(crate) fn free_gaps(shadow_id: u64, from: usize, to: usize) -> Option<Vec<(u
         if !OWNED_BITS.contains(block) {
             continue;
         }
-        if !map.iter().any(|(k, e)| *k == block && e.shadow_id == shadow_id) {
+        if !map
+            .iter()
+            .any(|(k, e)| *k == block && e.shadow_id == shadow_id)
+        {
             continue;
         }
         any = true;
@@ -376,7 +394,10 @@ impl ReadbackEngine {
         unsafe {
             let mut staging: Option<ID3D12Resource> = None;
             device.CreateCommittedResource(
-                &D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_READBACK, ..Default::default() },
+                &D3D12_HEAP_PROPERTIES {
+                    Type: D3D12_HEAP_TYPE_READBACK,
+                    ..Default::default()
+                },
                 D3D12_HEAP_FLAG_NONE,
                 &D3D12_RESOURCE_DESC {
                     Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
@@ -384,7 +405,10 @@ impl ReadbackEngine {
                     Height: 1,
                     DepthOrArraySize: 1,
                     MipLevels: 1,
-                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: 1,
+                        Quality: 0,
+                    },
                     Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
                     ..Default::default()
                 },
@@ -395,12 +419,15 @@ impl ReadbackEngine {
             let staging = staging.ok_or_else(windows::core::Error::empty)?;
             let mut bytes: *mut std::ffi::c_void = std::ptr::null_mut();
             staging.Map(0, None, Some(&mut bytes))?;
-            let queue: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
-                Type: D3D12_COMMAND_LIST_TYPE_COPY,
-                ..Default::default()
-            })?;
-            let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_COPY)?;
-            let list: ID3D12GraphicsCommandList = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_COPY, &allocator, None)?;
+            let queue: ID3D12CommandQueue =
+                device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
+                    Type: D3D12_COMMAND_LIST_TYPE_COPY,
+                    ..Default::default()
+                })?;
+            let allocator: ID3D12CommandAllocator =
+                device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_COPY)?;
+            let list: ID3D12GraphicsCommandList =
+                device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_COPY, &allocator, None)?;
             list.Close()?;
             Ok(ReadbackEngine {
                 queue,
@@ -424,7 +451,8 @@ impl ReadbackEngine {
             unsafe {
                 self.allocator.Reset()?;
                 self.list.Reset(&self.allocator, None)?;
-                self.list.CopyBufferRegion(&self.staging, 0, source, offset, BLOCK as u64);
+                self.list
+                    .CopyBufferRegion(&self.staging, 0, source, offset, BLOCK as u64);
                 self.list.Close()?;
                 let lists = [Some(self.list.cast::<ID3D12CommandList>()?)];
                 let _cq = crate::host::compute_queue::to_queue(&self.queue);
@@ -462,7 +490,9 @@ pub(crate) fn init(device: &ID3D12Device, host_fence: &ID3D12Fence) {
     }
     match ReadbackEngine::new(device) {
         Ok(made) => *engine = Some(made),
-        Err(e) => tracing::warn!(error = %e, "GPU_OWNED: no dedicated COPY queue for lazy readback; copies stay eager"),
+        Err(e) => {
+            tracing::warn!(error = %e, "GPU_OWNED: no dedicated COPY queue for lazy readback; copies stay eager")
+        }
     }
 }
 
@@ -483,7 +513,8 @@ fn install_veh_once() {
 unsafe extern "system" fn on_fault(info: *mut EXCEPTION_POINTERS) -> i32 {
     // SAFETY: the system passes the exception record being dispatched.
     let record = unsafe { &*(*info).ExceptionRecord };
-    if record.ExceptionCode != EXCEPTION_ACCESS_VIOLATION as NTSTATUS || record.NumberParameters < 2 {
+    if record.ExceptionCode != EXCEPTION_ACCESS_VIOLATION as NTSTATUS || record.NumberParameters < 2
+    {
         return EXCEPTION_CONTINUE_SEARCH;
     }
     let at = record.ExceptionInformation[1];
@@ -595,8 +626,16 @@ fn materialize_block(block: usize, demote: bool, was_write: bool) -> bool {
     }
     let began = std::time::Instant::now();
     let at = entry.canonical * BLOCK;
-    let aliases = entry.aliases.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let fence = entry.fence.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let aliases = entry
+        .aliases
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let fence = entry
+        .fence
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
     // The card's bytes, once it has them.
     let mut copied = false;
     if let Some(signal) = wait_submitted(&fence) {
@@ -613,7 +652,11 @@ fn materialize_block(block: usize, demote: bool, was_write: bool) -> bool {
     // had, and is said once below.)
     if !copied && !engine_ready() {
         static SAID: Once = Once::new();
-        SAID.call_once(|| tracing::warn!("GPU_OWNED: a block came back without a COPY queue; its bytes stay as they were"));
+        SAID.call_once(|| {
+            tracing::warn!(
+                "GPU_OWNED: a block came back without a COPY queue; its bytes stay as they were"
+            )
+        });
     }
     if demote && lazy_back::on() {
         // Eager for a while after any touch, then lazy again.
@@ -709,7 +752,12 @@ pub(crate) fn drop_range(at: usize, len: usize) {
         if !entry.gone.swap(true, Ordering::AcqRel) {
             ACTIVE_COUNT.fetch_sub(1, Ordering::AcqRel);
         }
-        for &(view, _) in entry.aliases.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+        for &(view, _) in entry
+            .aliases
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+        {
             OWNED_BITS.clear(view / BLOCK);
             DEMOTED_BITS.clear(view / BLOCK);
         }
@@ -730,7 +778,9 @@ pub(crate) fn sweep_idle(idle_frames: u64) {
     let blocks: Vec<usize> = {
         let map = entries();
         map.iter()
-            .filter(|(_, e)| !still_on || now.saturating_sub(e.last_frame.load(Ordering::Acquire)) >= idle_frames)
+            .filter(|(_, e)| {
+                !still_on || now.saturating_sub(e.last_frame.load(Ordering::Acquire)) >= idle_frames
+            })
             .map(|(b, _)| *b)
             .collect()
     };
@@ -878,14 +928,16 @@ fn arm_one(shadow: &Arc<Shadow>, address: usize, slot: &Arc<FenceSlot>, frame: u
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::memcalls::sys::{
+        MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_NOACCESS, PAGE_READWRITE, VirtualAlloc,
+        VirtualFree, VirtualProtect,
+    };
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Mutex, Once};
     use windows_sys::Win32::Foundation::{EXCEPTION_ACCESS_VIOLATION, NTSTATUS};
     use windows_sys::Win32::System::Diagnostics::Debug::{
-        AddVectoredExceptionHandler, EXCEPTION_CONTINUE_EXECUTION, EXCEPTION_CONTINUE_SEARCH, EXCEPTION_POINTERS,
-    };
-    use crate::memcalls::sys::{
-        MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_NOACCESS, PAGE_READWRITE, VirtualAlloc, VirtualFree, VirtualProtect,
+        AddVectoredExceptionHandler, EXCEPTION_CONTINUE_EXECUTION, EXCEPTION_CONTINUE_SEARCH,
+        EXCEPTION_POINTERS,
     };
 
     #[test]
@@ -957,7 +1009,9 @@ mod tests {
     unsafe extern "system" fn test_fault(info: *mut EXCEPTION_POINTERS) -> i32 {
         // SAFETY: the system passes the exception record being dispatched.
         let record = unsafe { &*(*info).ExceptionRecord };
-        if record.ExceptionCode != EXCEPTION_ACCESS_VIOLATION as NTSTATUS || record.NumberParameters < 2 {
+        if record.ExceptionCode != EXCEPTION_ACCESS_VIOLATION as NTSTATUS
+            || record.NumberParameters < 2
+        {
             return EXCEPTION_CONTINUE_SEARCH;
         }
         let at = record.ExceptionInformation[1];
@@ -997,20 +1051,39 @@ mod tests {
             unsafe { AddVectoredExceptionHandler(1, Some(test_fault)) };
         });
         // SAFETY: a fresh 64 KiB allocation of our own.
-        let at = unsafe { VirtualAlloc(std::ptr::null(), BLOCK, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) } as usize;
+        let at = unsafe {
+            VirtualAlloc(
+                std::ptr::null(),
+                BLOCK,
+                MEM_COMMIT | MEM_RESERVE,
+                PAGE_READWRITE,
+            )
+        } as usize;
         assert_ne!(at, 0, "VirtualAlloc");
         assert_eq!(at % BLOCK, 0, "a 64 KiB allocation starts on a 64 KiB line");
-        TEST.lock().unwrap_or_else(|e| e.into_inner()).push((at, Some(vec![pattern; BLOCK])));
+        TEST.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((at, Some(vec![pattern; BLOCK])));
         let mut old = 0u32;
         // SAFETY: the allocation just made.
-        assert_ne!(unsafe { VirtualProtect(at as *const _, BLOCK, PAGE_NOACCESS, &mut old) }, 0, "VirtualProtect");
+        assert_ne!(
+            unsafe { VirtualProtect(at as *const _, BLOCK, PAGE_NOACCESS, &mut old) },
+            0,
+            "VirtualProtect"
+        );
         at
     }
 
     fn untrap(at: usize) {
-        TEST.lock().unwrap_or_else(|e| e.into_inner()).retain(|(b, _)| *b != at);
+        TEST.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(b, _)| *b != at);
         // SAFETY: a block of our own allocation, made writable by the handler.
-        assert_ne!(unsafe { VirtualFree(at as *mut std::ffi::c_void, 0, MEM_RELEASE) }, 0, "VirtualFree");
+        assert_ne!(
+            unsafe { VirtualFree(at as *mut std::ffi::c_void, 0, MEM_RELEASE) },
+            0,
+            "VirtualFree"
+        );
     }
 
     #[test]
@@ -1070,9 +1143,21 @@ mod tests {
             drop(turn);
         });
         TEST_WAITED.store(0, Ordering::Relaxed);
-        assert_eq!(TEST_FAULTS.load(Ordering::Relaxed), 8, "all eight threads faulted on the block");
-        assert_eq!(good.load(Ordering::Relaxed), 8, "all eight threads read the card's bytes");
-        assert_eq!(TEST_READBACKS.load(Ordering::Relaxed), 1, "one readback for the block, not eight");
+        assert_eq!(
+            TEST_FAULTS.load(Ordering::Relaxed),
+            8,
+            "all eight threads faulted on the block"
+        );
+        assert_eq!(
+            good.load(Ordering::Relaxed),
+            8,
+            "all eight threads read the card's bytes"
+        );
+        assert_eq!(
+            TEST_READBACKS.load(Ordering::Relaxed),
+            1,
+            "one readback for the block, not eight"
+        );
         untrap(at);
     }
 

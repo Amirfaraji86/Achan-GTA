@@ -52,10 +52,28 @@ fn compile(entry: PCSTR) -> Vec<u8> {
     let mut code: Option<ID3DBlob> = None;
     let mut errors: Option<ID3DBlob> = None;
     unsafe {
-        let r = D3DCompile(SRC.as_ptr().cast(), SRC.len(), s!("cast_probe"), None, None, entry, s!("cs_5_1"), 0, 0, &mut code, Some(&mut errors));
+        let r = D3DCompile(
+            SRC.as_ptr().cast(),
+            SRC.len(),
+            s!("cast_probe"),
+            None,
+            None,
+            entry,
+            s!("cs_5_1"),
+            0,
+            0,
+            &mut code,
+            Some(&mut errors),
+        );
         if r.is_err() {
             let e = errors.unwrap();
-            panic!("{}", String::from_utf8_lossy(std::slice::from_raw_parts(e.GetBufferPointer().cast::<u8>(), e.GetBufferSize())));
+            panic!(
+                "{}",
+                String::from_utf8_lossy(std::slice::from_raw_parts(
+                    e.GetBufferPointer().cast::<u8>(),
+                    e.GetBufferSize()
+                ))
+            );
         }
         let c = code.unwrap();
         std::slice::from_raw_parts(c.GetBufferPointer().cast::<u8>(), c.GetBufferSize()).to_vec()
@@ -81,11 +99,20 @@ fn words() -> Vec<u32> {
         .collect()
 }
 
-fn buffer(device: &ID3D12Device, heap: D3D12_HEAP_TYPE, bytes: u64, flags: D3D12_RESOURCE_FLAGS, state: D3D12_RESOURCE_STATES) -> windows::core::Result<ID3D12Resource> {
+fn buffer(
+    device: &ID3D12Device,
+    heap: D3D12_HEAP_TYPE,
+    bytes: u64,
+    flags: D3D12_RESOURCE_FLAGS,
+    state: D3D12_RESOURCE_STATES,
+) -> windows::core::Result<ID3D12Resource> {
     let mut r: Option<ID3D12Resource> = None;
     unsafe {
         device.CreateCommittedResource(
-            &D3D12_HEAP_PROPERTIES { Type: heap, ..Default::default() },
+            &D3D12_HEAP_PROPERTIES {
+                Type: heap,
+                ..Default::default()
+            },
             D3D12_HEAP_FLAG_NONE,
             &D3D12_RESOURCE_DESC {
                 Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
@@ -93,7 +120,10 @@ fn buffer(device: &ID3D12Device, heap: D3D12_HEAP_TYPE, bytes: u64, flags: D3D12
                 Height: 1,
                 DepthOrArraySize: 1,
                 MipLevels: 1,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
                 Flags: flags,
                 ..Default::default()
@@ -106,7 +136,11 @@ fn buffer(device: &ID3D12Device, heap: D3D12_HEAP_TYPE, bytes: u64, flags: D3D12
     Ok(r.unwrap())
 }
 
-fn transition(resource: &ID3D12Resource, before: D3D12_RESOURCE_STATES, after: D3D12_RESOURCE_STATES) -> D3D12_RESOURCE_BARRIER {
+fn transition(
+    resource: &ID3D12Resource,
+    before: D3D12_RESOURCE_STATES,
+    after: D3D12_RESOURCE_STATES,
+) -> D3D12_RESOURCE_BARRIER {
     D3D12_RESOURCE_BARRIER {
         Type: D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
         Anonymous: D3D12_RESOURCE_BARRIER_0 {
@@ -122,7 +156,9 @@ fn transition(resource: &ID3D12Resource, before: D3D12_RESOURCE_STATES, after: D
 }
 
 fn print_messages(device: &ID3D12Device) {
-    let Ok(queue) = device.cast::<ID3D12InfoQueue>() else { return };
+    let Ok(queue) = device.cast::<ID3D12InfoQueue>() else {
+        return;
+    };
     unsafe {
         for i in 0..queue.GetNumStoredMessages() {
             let mut len = 0usize;
@@ -130,7 +166,10 @@ fn print_messages(device: &ID3D12Device) {
             let mut bytes = vec![0u8; len];
             let m = bytes.as_mut_ptr().cast::<D3D12_MESSAGE>();
             if queue.GetMessage(i, Some(m), &mut len).is_ok() {
-                println!("    debug layer: {}", std::ffi::CStr::from_ptr((*m).pDescription.cast()).to_string_lossy());
+                println!(
+                    "    debug layer: {}",
+                    std::ffi::CStr::from_ptr((*m).pDescription.cast()).to_string_lossy()
+                );
             }
         }
         queue.ClearStoredMessages();
@@ -158,7 +197,9 @@ fn main() -> windows::core::Result<()> {
         let mut device: Option<ID3D12Device> = None;
         let wanted = std::env::var("DARNER_ADAPTER").unwrap_or_else(|_| "NVIDIA".to_owned());
         for i in 0.. {
-            let Ok(adapter) = factory.EnumAdapters1(i) else { break };
+            let Ok(adapter) = factory.EnumAdapters1(i) else {
+                break;
+            };
             let name = String::from_utf16_lossy(&adapter.GetDesc1()?.Description);
             if name.contains(wanted.as_str()) {
                 println!("adapter {}", name.trim_end_matches('\0'));
@@ -169,8 +210,16 @@ fn main() -> windows::core::Result<()> {
         let device = device.expect("an adapter whose name holds DARNER_ADAPTER");
         let mut o3 = D3D12_FEATURE_DATA_D3D12_OPTIONS3::default();
         let mut o12 = D3D12_FEATURE_DATA_D3D12_OPTIONS12::default();
-        device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS3, (&raw mut o3).cast(), size_of_val(&o3) as u32)?;
-        device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS12, (&raw mut o12).cast(), size_of_val(&o12) as u32)?;
+        device.CheckFeatureSupport(
+            D3D12_FEATURE_D3D12_OPTIONS3,
+            (&raw mut o3).cast(),
+            size_of_val(&o3) as u32,
+        )?;
+        device.CheckFeatureSupport(
+            D3D12_FEATURE_D3D12_OPTIONS12,
+            (&raw mut o12).cast(),
+            size_of_val(&o12) as u32,
+        )?;
         println!(
             "casting fully typed formats: {}, relaxed format casting: {}, enhanced barriers: {}",
             o3.CastingFullyTypedFormatSupported.as_bool(),
@@ -178,28 +227,50 @@ fn main() -> windows::core::Result<()> {
             o12.EnhancedBarriersSupported.as_bool()
         );
         for format in [DXGI_FORMAT_R9G9B9E5_SHAREDEXP, DXGI_FORMAT_R32_UINT] {
-            let mut f = D3D12_FEATURE_DATA_FORMAT_SUPPORT { Format: format, ..Default::default() };
-            device.CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, (&raw mut f).cast(), size_of_val(&f) as u32)?;
-            println!("format {}: support1 {:#x}, support2 {:#x}", format.0, f.Support1.0, f.Support2.0);
+            let mut f = D3D12_FEATURE_DATA_FORMAT_SUPPORT {
+                Format: format,
+                ..Default::default()
+            };
+            device.CheckFeatureSupport(
+                D3D12_FEATURE_FORMAT_SUPPORT,
+                (&raw mut f).cast(),
+                size_of_val(&f) as u32,
+            )?;
+            println!(
+                "format {}: support1 {:#x}, support2 {:#x}",
+                format.0, f.Support1.0, f.Support2.0
+            );
         }
         print_messages(&device);
 
         let device10: ID3D12Device10 = device.cast()?;
-        let queue: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC { Type: D3D12_COMMAND_LIST_TYPE_DIRECT, ..Default::default() })?;
+        let queue: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
+            Type: D3D12_COMMAND_LIST_TYPE_DIRECT,
+            ..Default::default()
+        })?;
         let write_code = compile(s!("write_words"));
         let read_code = compile(s!("read_hdr"));
         let root: ID3D12RootSignature = device.CreateRootSignature(0, &write_code)?;
         let pso = |code: &[u8]| -> windows::core::Result<ID3D12PipelineState> {
             device.CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
                 pRootSignature: std::mem::transmute_copy(&root),
-                CS: D3D12_SHADER_BYTECODE { pShaderBytecode: code.as_ptr().cast(), BytecodeLength: code.len() },
+                CS: D3D12_SHADER_BYTECODE {
+                    pShaderBytecode: code.as_ptr().cast(),
+                    BytecodeLength: code.len(),
+                },
                 ..Default::default()
             })
         };
         let (write_pso, read_pso) = (pso(&write_code)?, pso(&read_code)?);
 
         let words = words();
-        let upload = buffer(&device, D3D12_HEAP_TYPE_UPLOAD, (TEXELS * 4) as u64, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ)?;
+        let upload = buffer(
+            &device,
+            D3D12_HEAP_TYPE_UPLOAD,
+            (TEXELS * 4) as u64,
+            D3D12_RESOURCE_FLAG_NONE,
+            D3D12_RESOURCE_STATE_GENERIC_READ,
+        )?;
         {
             let mut p = std::ptr::null_mut();
             upload.Map(0, None, Some(&mut p))?;
@@ -209,12 +280,32 @@ fn main() -> windows::core::Result<()> {
         let out_bytes = (2 * TEXELS * 16) as u64;
 
         let ways = [
-            Way { name: "R32_UINT, R9G9B9E5_SHAREDEXP castable", base: DXGI_FORMAT_R32_UINT, castable: &[DXGI_FORMAT_R9G9B9E5_SHAREDEXP] },
-            Way { name: "R32_TYPELESS, R32_UINT and R9G9B9E5_SHAREDEXP castable", base: DXGI_FORMAT_R32_TYPELESS, castable: &[DXGI_FORMAT_R32_UINT, DXGI_FORMAT_R9G9B9E5_SHAREDEXP] },
-            Way { name: "R9G9B9E5_SHAREDEXP, R32_UINT castable", base: DXGI_FORMAT_R9G9B9E5_SHAREDEXP, castable: &[DXGI_FORMAT_R32_UINT] },
+            Way {
+                name: "R32_UINT, R9G9B9E5_SHAREDEXP castable",
+                base: DXGI_FORMAT_R32_UINT,
+                castable: &[DXGI_FORMAT_R9G9B9E5_SHAREDEXP],
+            },
+            Way {
+                name: "R32_TYPELESS, R32_UINT and R9G9B9E5_SHAREDEXP castable",
+                base: DXGI_FORMAT_R32_TYPELESS,
+                castable: &[DXGI_FORMAT_R32_UINT, DXGI_FORMAT_R9G9B9E5_SHAREDEXP],
+            },
+            Way {
+                name: "R9G9B9E5_SHAREDEXP, R32_UINT castable",
+                base: DXGI_FORMAT_R9G9B9E5_SHAREDEXP,
+                castable: &[DXGI_FORMAT_R32_UINT],
+            },
         ];
         for (way, legacy) in ways.iter().flat_map(|w| [(w, false), (w, true)]) {
-            println!("\n== {}, {}", way.name, if legacy { "made in the common layout, legacy barriers" } else { "enhanced barriers" });
+            println!(
+                "\n== {}, {}",
+                way.name,
+                if legacy {
+                    "made in the common layout, legacy barriers"
+                } else {
+                    "enhanced barriers"
+                }
+            );
             let desc = D3D12_RESOURCE_DESC1 {
                 Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
                 Width: u64::from(SIDE),
@@ -222,7 +313,10 @@ fn main() -> windows::core::Result<()> {
                 DepthOrArraySize: 1,
                 MipLevels: 1,
                 Format: way.base,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 Layout: D3D12_TEXTURE_LAYOUT_UNKNOWN,
                 Flags: D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
                 ..Default::default()
@@ -250,13 +344,16 @@ fn main() -> windows::core::Result<()> {
                     continue;
                 }
             };
-            let heap: ID3D12DescriptorHeap = device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
-                Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
-                NumDescriptors: 2,
-                Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
-                NodeMask: 0,
-            })?;
-            let step = device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) as usize;
+            let heap: ID3D12DescriptorHeap =
+                device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
+                    Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                    NumDescriptors: 2,
+                    Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+                    NodeMask: 0,
+                })?;
+            let step = device
+                .GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV)
+                as usize;
             let cpu = heap.GetCPUDescriptorHandleForHeapStart();
             device.CreateUnorderedAccessView(
                 &texture,
@@ -274,17 +371,38 @@ fn main() -> windows::core::Result<()> {
                     Format: DXGI_FORMAT_R9G9B9E5_SHAREDEXP,
                     ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
                     Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
-                    Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 { Texture2D: D3D12_TEX2D_SRV { MipLevels: 1, ..Default::default() } },
+                    Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
+                        Texture2D: D3D12_TEX2D_SRV {
+                            MipLevels: 1,
+                            ..Default::default()
+                        },
+                    },
                 }),
-                D3D12_CPU_DESCRIPTOR_HANDLE { ptr: cpu.ptr + step },
+                D3D12_CPU_DESCRIPTOR_HANDLE {
+                    ptr: cpu.ptr + step,
+                },
             );
             print_messages(&device);
 
             // (Promoted to unordered access by its first use.)
-            let out = buffer(&device, D3D12_HEAP_TYPE_DEFAULT, out_bytes, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON)?;
-            let back = buffer(&device, D3D12_HEAP_TYPE_READBACK, out_bytes, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST)?;
-            let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)?;
-            let list: ID3D12GraphicsCommandList7 = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None)?;
+            let out = buffer(
+                &device,
+                D3D12_HEAP_TYPE_DEFAULT,
+                out_bytes,
+                D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+                D3D12_RESOURCE_STATE_COMMON,
+            )?;
+            let back = buffer(
+                &device,
+                D3D12_HEAP_TYPE_READBACK,
+                out_bytes,
+                D3D12_RESOURCE_FLAG_NONE,
+                D3D12_RESOURCE_STATE_COPY_DEST,
+            )?;
+            let allocator: ID3D12CommandAllocator =
+                device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)?;
+            let list: ID3D12GraphicsCommandList7 =
+                device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None)?;
             list.SetDescriptorHeaps(&[Some(heap.clone())]);
             list.SetComputeRootSignature(&root);
             list.SetComputeRootDescriptorTable(0, heap.GetGPUDescriptorHandleForHeapStart());
@@ -292,13 +410,21 @@ fn main() -> windows::core::Result<()> {
             list.SetComputeRootUnorderedAccessView(3, out.GetGPUVirtualAddress());
             if legacy {
                 // Made in the common layout, which is the common state.
-                list.ResourceBarrier(&[transition(&texture, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS)]);
+                list.ResourceBarrier(&[transition(
+                    &texture,
+                    D3D12_RESOURCE_STATE_COMMON,
+                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                )]);
             }
             list.SetPipelineState(&write_pso);
             list.Dispatch(1, 1, 1);
             // Written through the one view, read through the other.
             if legacy {
-                list.ResourceBarrier(&[transition(&texture, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)]);
+                list.ResourceBarrier(&[transition(
+                    &texture,
+                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                    D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+                )]);
             } else {
                 let tb = D3D12_TEXTURE_BARRIER {
                     SyncBefore: D3D12_BARRIER_SYNC_COMPUTE_SHADING,
@@ -308,19 +434,33 @@ fn main() -> windows::core::Result<()> {
                     LayoutBefore: D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS,
                     LayoutAfter: D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
                     pResource: std::mem::transmute_copy(&texture),
-                    Subresources: D3D12_BARRIER_SUBRESOURCE_RANGE { IndexOrFirstMipLevel: 0xffff_ffff, ..Default::default() },
+                    Subresources: D3D12_BARRIER_SUBRESOURCE_RANGE {
+                        IndexOrFirstMipLevel: 0xffff_ffff,
+                        ..Default::default()
+                    },
                     Flags: D3D12_TEXTURE_BARRIER_FLAG_NONE,
                 };
                 list.Barrier(&[D3D12_BARRIER_GROUP {
                     Type: D3D12_BARRIER_TYPE_TEXTURE,
                     NumBarriers: 1,
-                    Anonymous: D3D12_BARRIER_GROUP_0 { pTextureBarriers: &tb },
+                    Anonymous: D3D12_BARRIER_GROUP_0 {
+                        pTextureBarriers: &tb,
+                    },
                 }]);
             }
-            list.SetComputeRootDescriptorTable(1, D3D12_GPU_DESCRIPTOR_HANDLE { ptr: heap.GetGPUDescriptorHandleForHeapStart().ptr + step as u64 });
+            list.SetComputeRootDescriptorTable(
+                1,
+                D3D12_GPU_DESCRIPTOR_HANDLE {
+                    ptr: heap.GetGPUDescriptorHandleForHeapStart().ptr + step as u64,
+                },
+            );
             list.SetPipelineState(&read_pso);
             list.Dispatch(1, 1, 1);
-            list.ResourceBarrier(&[transition(&out, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
+            list.ResourceBarrier(&[transition(
+                &out,
+                D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                D3D12_RESOURCE_STATE_COPY_SOURCE,
+            )]);
             list.CopyResource(&back, &out);
             list.Close()?;
             queue.ExecuteCommandLists(&[Some(list.cast()?)]);
@@ -343,13 +483,23 @@ fn main() -> windows::core::Result<()> {
                 if (0..3).all(|c| got[i][c] == want[c]) {
                     exact += 1;
                 } else if i < 3 || exact == 0 && i < 8 {
-                    println!("  texel {i}: word {:#010x} want {want:?} got {:?}", words[i], &got[i][..3]);
+                    println!(
+                        "  texel {i}: word {:#010x} want {want:?} got {:?}",
+                        words[i],
+                        &got[i][..3]
+                    );
                 }
                 if i % SIDE as usize != SIDE as usize - 1 {
                     let next = decode(words[i + 1]);
                     let half: Vec<f32> = (0..3).map(|c| (want[c] + next[c]) / 2.0).collect();
                     let err = (0..3)
-                        .map(|c| (got[TEXELS + i][c] - half[c]).abs() / half[c].abs().max(want[c].abs().max(next[c].abs()) * 1e-3).max(1e-30))
+                        .map(|c| {
+                            (got[TEXELS + i][c] - half[c]).abs()
+                                / half[c]
+                                    .abs()
+                                    .max(want[c].abs().max(next[c].abs()) * 1e-3)
+                                    .max(1e-30)
+                        })
                         .fold(0f32, f32::max);
                     worst = worst.max(err);
                     if err < 1e-2 {
@@ -358,7 +508,10 @@ fn main() -> windows::core::Result<()> {
                 }
             }
             back.Unmap(0, None);
-            println!("  Load exact: {exact} of {TEXELS}; filtered halfway within 1%: {filtered} of {}; worst relative error {worst:.2e}", TEXELS - SIDE as usize);
+            println!(
+                "  Load exact: {exact} of {TEXELS}; filtered halfway within 1%: {filtered} of {}; worst relative error {worst:.2e}",
+                TEXELS - SIDE as usize
+            );
         }
     }
     Ok(())

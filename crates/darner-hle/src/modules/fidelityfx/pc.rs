@@ -104,7 +104,10 @@ pub(super) fn init(dir: &Path) -> Result<(), String> {
     // Missing, the signature check reads it as "not validly signed" (0x80092003), which sent
     // players after a damaged download; builds before 2026-12-03 never fetched this file.
     if !path.is_file() {
-        return Err(format!("{} is missing: run `darner get-fsr` to fetch AMD's files", path.display()));
+        return Err(format!(
+            "{} is missing: run `darner get-fsr` to fetch AMD's files",
+            path.display()
+        ));
     }
     streamline::verify_signature(&path)?;
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
@@ -171,7 +174,9 @@ pub(super) fn init(dir: &Path) -> Result<(), String> {
                     String::new()
                 } else {
                     // SAFETY: the SDK returns static NUL-terminated version strings.
-                    unsafe { CStr::from_ptr(names[i]) }.to_string_lossy().into_owned()
+                    unsafe { CStr::from_ptr(names[i]) }
+                        .to_string_lossy()
+                        .into_owned()
                 };
                 (ids[i], name)
             })
@@ -225,7 +230,9 @@ pub(super) fn create(
     let mut backend = Box::new(Backend {
         header: Header {
             kind: 2,
-            next: override_ver.as_deref_mut().map_or(tail, |v| &raw mut v.header),
+            next: override_ver
+                .as_deref_mut()
+                .map_or(tail, |v| &raw mut v.header),
         },
         device: api.device.as_raw(),
     });
@@ -285,13 +292,24 @@ fn provider_version(api: &Api, context: *mut *mut c_void) -> Option<String> {
         name: *const std::ffi::c_char,
     }
     const _: () = assert!(size_of::<ProviderVersion>() == 32);
-    let mut asked = ProviderVersion { header: Header { kind: GET_PROVIDER_VERSION, next: null_mut() }, id: 0, name: null() };
+    let mut asked = ProviderVersion {
+        header: Header {
+            kind: GET_PROVIDER_VERSION,
+            next: null_mut(),
+        },
+        id: 0,
+        name: null(),
+    };
     // SAFETY: a live context just made and a descriptor to fill, as ffx_api.h gives them.
     if unsafe { (api.query)(context, &mut asked.header) } != OK || asked.name.is_null() {
         return None;
     }
     // SAFETY: the SDK returns a static, NUL-terminated name.
-    Some(unsafe { CStr::from_ptr(asked.name) }.to_string_lossy().into_owned())
+    Some(
+        unsafe { CStr::from_ptr(asked.name) }
+            .to_string_lossy()
+            .into_owned(),
+    )
 }
 
 fn get(slot: *mut *mut c_void) -> Option<(usize, Arc<Context>)> {
@@ -401,7 +419,11 @@ fn pick_provider(offered: &[(u64, String)]) -> Option<(u64, &str)> {
     let best = |want: fn((u32, u32, u32)) -> bool| {
         offered
             .iter()
-            .filter_map(|(id, name)| parse(name).filter(|&v| want(v)).map(|v| (v, *id, name.as_str())))
+            .filter_map(|(id, name)| {
+                parse(name)
+                    .filter(|&v| want(v))
+                    .map(|v| (v, *id, name.as_str()))
+            })
             .max_by_key(|(v, _, _)| *v)
             .map(|(_, id, name)| (id, name))
     };

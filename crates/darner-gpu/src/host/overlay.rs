@@ -11,9 +11,9 @@
 
 use std::sync::{Mutex, OnceLock};
 
+use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
-use windows::Win32::Foundation::RECT;
 use windows::core::s;
 
 use super::{Host, HostList, transition};
@@ -98,7 +98,10 @@ impl Pass {
     }
 
     fn make(&self, host: &Host, format: DXGI_FORMAT) -> windows::core::Result<ID3D12PipelineState> {
-        let code = |bytes: &[u8]| D3D12_SHADER_BYTECODE { pShaderBytecode: bytes.as_ptr().cast(), BytecodeLength: bytes.len() };
+        let code = |bytes: &[u8]| D3D12_SHADER_BYTECODE {
+            pShaderBytecode: bytes.as_ptr().cast(),
+            BytecodeLength: bytes.len(),
+        };
         let mut blend = D3D12_BLEND_DESC::default();
         // Ours over what is there by our alpha; the back buffer's alpha kept.
         blend.RenderTarget[0] = D3D12_RENDER_TARGET_BLEND_DESC {
@@ -131,7 +134,10 @@ impl Pass {
                 PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
                 NumRenderTargets: 1,
                 RTVFormats: formats,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 ..Default::default()
             };
             host.device.CreateGraphicsPipelineState(&desc)
@@ -142,14 +148,24 @@ impl Pass {
 /// How much of the box's background is solid (0 to 1) for `DARNER_PANEL_SEE`
 /// (percent seen through), or none for a solid box.
 pub(super) fn solid() -> Option<f32> {
-    let see: f32 = std::env::var("DARNER_PANEL_SEE").ok()?.trim().parse().ok()?;
+    let see: f32 = std::env::var("DARNER_PANEL_SEE")
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
     (see > 0.0).then(|| 1.0 - see.clamp(0.0, 100.0) / 100.0)
 }
 
 /// Whether the back buffer's format can take the draw (its values are what
 /// [`super::font::encode`] writes for it).
 pub(super) fn takes(format: DXGI_FORMAT) -> bool {
-    [DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R10G10B10A2_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT].contains(&format)
+    [
+        DXGI_FORMAT_R8G8B8A8_UNORM,
+        DXGI_FORMAT_B8G8R8A8_UNORM,
+        DXGI_FORMAT_R10G10B10A2_UNORM,
+        DXGI_FORMAT_R16G16B16A16_FLOAT,
+    ]
+    .contains(&format)
 }
 
 /// Records the box `picture` (RGBA8 rows of `pitch` bytes, `size` pixels,
@@ -173,11 +189,24 @@ pub(super) fn draw(
         return false;
     }
     let Some(pass) = pass(host) else { return false };
-    let Some(pipeline) = pass.pipeline(host, format) else { return false };
+    let Some(pipeline) = pass.pipeline(host, format) else {
+        return false;
+    };
     let rtv = host.rtv(Some(back), None);
     let linear = u32::from(format == DXGI_FORMAT_R16G16B16A16_FLOAT);
     let pq = u32::from(format == DXGI_FORMAT_R10G10B10A2_UNORM && super::hdr_active());
-    let words = [at.0, at.1, pitch, linear, solid.to_bits(), size.0.max(1), size.1.max(1), pq, super::paper_white().to_bits(), 0];
+    let words = [
+        at.0,
+        at.1,
+        pitch,
+        linear,
+        solid.to_bits(),
+        size.0.max(1),
+        size.1.max(1),
+        pq,
+        super::paper_white().to_bits(),
+        0,
+    ];
     let rect = RECT {
         left: at.0 as i32,
         top: at.1 as i32,
@@ -189,7 +218,14 @@ pub(super) fn draw(
     // SAFETY: an open list; live resources; the pass's objects live as long
     // as the process.
     unsafe {
-        crate::barstat::rb(l, &[transition(back, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_RENDER_TARGET)]);
+        crate::barstat::rb(
+            l,
+            &[transition(
+                back,
+                D3D12_RESOURCE_STATE_COPY_DEST,
+                D3D12_RESOURCE_STATE_RENDER_TARGET,
+            )],
+        );
         l.SetGraphicsRootSignature(&pass.root);
         l.SetPipelineState(&pipeline);
         l.SetGraphicsRoot32BitConstants(0, words.len() as u32, words.as_ptr().cast(), 0);
@@ -204,9 +240,18 @@ pub(super) fn draw(
             MaxDepth: 1.0,
         }]);
         l.RSSetScissorRects(&[rect]);
-        l.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY(4));
+        l.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY(
+            4,
+        ));
         l.DrawInstanced(3, 1, 0, 0);
-        crate::barstat::rb(l, &[transition(back, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_DEST)]);
+        crate::barstat::rb(
+            l,
+            &[transition(
+                back,
+                D3D12_RESOURCE_STATE_RENDER_TARGET,
+                D3D12_RESOURCE_STATE_COPY_DEST,
+            )],
+        );
     }
     true
 }

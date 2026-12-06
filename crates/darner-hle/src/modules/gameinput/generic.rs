@@ -323,8 +323,12 @@ pub(super) fn state(shape: &Shape, raw: &Raw, layout: &Layout) -> PadState {
     };
     PadState {
         buttons,
-        left_trigger: left_trigger.max(pressed(layout.0[LEFT_TRIGGER])).max(pedal(0)),
-        right_trigger: right_trigger.max(pressed(layout.0[RIGHT_TRIGGER])).max(pedal(1)),
+        left_trigger: left_trigger
+            .max(pressed(layout.0[LEFT_TRIGGER]))
+            .max(pedal(0)),
+        right_trigger: right_trigger
+            .max(pressed(layout.0[RIGHT_TRIGGER]))
+            .max(pedal(1)),
         left_x: stick(0).unwrap_or(0.0),
         left_y: -stick(1).unwrap_or(0.0),
         right_x: right.0.unwrap_or(0.0),
@@ -874,7 +878,9 @@ mod host {
                 let report = report.as_mut_slice();
                 for (i, range) in self.shape.axes.iter().enumerate() {
                     if let Some(range) = range
-                        && let Some(value) = self.parser.value(GENERIC_DESKTOP, USAGE_X + i as u16, report)
+                        && let Some(value) =
+                            self.parser
+                                .value(GENERIC_DESKTOP, USAGE_X + i as u16, report)
                     {
                         let value = range.value(value);
                         raw.axes[i] = Some(value);
@@ -1049,7 +1055,14 @@ mod tests {
         assert_eq!(shape.describe(), "X Y Z Rz hat LT RT");
         let layout = Layout::for_pad(0x045E);
         let raw = Raw {
-            axes: [Some(32768), Some(32768), Some(32768), None, None, Some(32768)],
+            axes: [
+                Some(32768),
+                Some(32768),
+                Some(32768),
+                None,
+                None,
+                Some(32768),
+            ],
             hat: Some(0),
             pedals: [Some(1023), Some(0)],
             // A, X, Y, RB, View, RS

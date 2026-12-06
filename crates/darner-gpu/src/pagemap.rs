@@ -118,7 +118,8 @@ fn clamp(addr: u64, len: u64) -> Option<(u64, u64)> {
 
 /// The pages of a clamped range, each with the part of the range in it.
 fn pieces(lo: u64, hi: u64) -> impl Iterator<Item = (usize, u64, u64)> {
-    ((lo >> SHIFT)..=((hi - 1) >> SHIFT)).map(move |i| (i as usize, lo.max(i << SHIFT), hi.min((i + 1) << SHIFT)))
+    ((lo >> SHIFT)..=((hi - 1) >> SHIFT))
+        .map(move |i| (i as usize, lo.max(i << SHIFT), hi.min((i + 1) << SHIFT)))
 }
 
 /// A page's share, in KiB, of a range's bytes: the KiB boundaries the part
@@ -157,7 +158,9 @@ impl Table {
         };
         Table {
             pages,
-            used: (0..PAGES >> STRETCH_SHIFT).map(|_| AtomicU8::new(0)).collect(),
+            used: (0..PAGES >> STRETCH_SHIFT)
+                .map(|_| AtomicU8::new(0))
+                .collect(),
             start: AtomicU64::new(0),
             reported: AtomicU64::new(u64::MAX),
         }
@@ -165,7 +168,9 @@ impl Table {
 
     /// Runs `f` for every page of the range, with the part of the range in it.
     fn each(&self, addr: u64, len: u64, mut f: impl FnMut(&Page, u64, u64)) {
-        let Some((lo, hi)) = clamp(addr, len) else { return };
+        let Some((lo, hi)) = clamp(addr, len) else {
+            return;
+        };
         for (i, a, b) in pieces(lo, hi) {
             let used = &self.used[i >> STRETCH_SHIFT];
             if used.load(Relaxed) == 0 {
@@ -187,7 +192,9 @@ impl Table {
 
     fn touch(&self, what: usize, addr: u64, len: u64, frame: u64) {
         let frame = frame as u32;
-        self.each(addr, len, |page, _, _| note(&page.last[what], &page.count[what], frame));
+        self.each(addr, len, |page, _, _| {
+            note(&page.last[what], &page.count[what], frame)
+        });
     }
 
     /// Adds a range's bytes to, or takes them from, the pages' card-copy
@@ -319,12 +326,21 @@ pub(crate) fn report(frame: u64) {
     let Some(table) = table() else { return };
     let last = table.reported.load(Relaxed);
     if last == u64::MAX {
-        if table.reported.compare_exchange(u64::MAX, frame, Relaxed, Relaxed).is_ok() {
+        if table
+            .reported
+            .compare_exchange(u64::MAX, frame, Relaxed, Relaxed)
+            .is_ok()
+        {
             table.start.store(frame, Relaxed);
         }
         return;
     }
-    if frame < last.saturating_add(EVERY) || table.reported.compare_exchange(last, frame, Relaxed, Relaxed).is_err() {
+    if frame < last.saturating_add(EVERY)
+        || table
+            .reported
+            .compare_exchange(last, frame, Relaxed, Relaxed)
+            .is_err()
+    {
         return;
     }
     let frames = |from: u64| u32::try_from(frame.saturating_sub(from)).unwrap_or(u32::MAX);
@@ -357,8 +373,15 @@ pub(crate) fn idle_page(page: &PageSample, frame: u32, idle: u32, followed: u32)
 /// pages in all; and the page to go on from next time (0: the end was
 /// reached). Only the 4 MiB stretches something was noted in are looked at.
 /// Nothing when the map is off.
-pub(crate) fn idle_runs(from: usize, frame: u64, idle: u32, most: usize) -> (Vec<(u64, u64)>, usize) {
-    let Some(table) = table() else { return (Vec::new(), 0) };
+pub(crate) fn idle_runs(
+    from: usize,
+    frame: u64,
+    idle: u32,
+    most: usize,
+) -> (Vec<(u64, u64)>, usize) {
+    let Some(table) = table() else {
+        return (Vec::new(), 0);
+    };
     let start = table.start.load(Relaxed);
     if table.reported.load(Relaxed) == u64::MAX {
         return (Vec::new(), 0);
@@ -452,7 +475,10 @@ const KINDS: [(u16, &str); 6] = [
 
 /// Which row of [`KINDS`] a page declared as `declared` is counted in.
 fn kind(declared: u16) -> usize {
-    KINDS.iter().position(|(flags, _)| declared & flags != 0).unwrap_or(KINDS.len() - 1)
+    KINDS
+        .iter()
+        .position(|(flags, _)| declared & flags != 0)
+        .unwrap_or(KINDS.len() - 1)
 }
 
 /// The class of a page from in how many distinct frames (of `frames`) the
@@ -468,7 +494,11 @@ fn classify(n: [u32; 4], writes: u32, last: [u32; 4], frames: u32, known: bool) 
     let most = |n: u32| u64::from(n) * 2 > u64::from(frames);
     let together = (last[CPU_WRITE].wrapping_sub(last[GPU_READ]) as i32).unsigned_abs() <= 1;
     Some(if gpu_wrote != 0 {
-        if cpu_wrote != 0 { Class::GpuAndCpuWritten } else { Class::GpuWritten }
+        if cpu_wrote != 0 {
+            Class::GpuAndCpuWritten
+        } else {
+            Class::GpuWritten
+        }
     } else if gpu_read == 0 {
         Class::CpuOnly
     } else if cpu_wrote == 0 {
@@ -490,12 +520,24 @@ impl PageSample {
 
     /// The class over the last `frames` frames (since the last report).
     pub(crate) fn class_in_window(&self, frames: u32) -> Option<Class> {
-        classify(self.window, self.count[CPU_WRITE], self.last, frames, self.declared != 0 || self.touched())
+        classify(
+            self.window,
+            self.count[CPU_WRITE],
+            self.last,
+            frames,
+            self.declared != 0 || self.touched(),
+        )
     }
 
     /// The class over the `frames` frames since the start.
     pub(crate) fn class_since_start(&self, frames: u32) -> Option<Class> {
-        classify(self.count, self.count[CPU_WRITE], self.last, frames, self.declared != 0)
+        classify(
+            self.count,
+            self.count[CPU_WRITE],
+            self.last,
+            frames,
+            self.declared != 0,
+        )
     }
 }
 
@@ -558,13 +600,18 @@ impl Summary {
             self.declared,
             pages_mb(self.declared),
         )];
-        let spans =
-            [(format!("last {window} frames"), &self.window), (format!("since start ({since} frames)"), &self.start)];
+        let spans = [
+            (format!("last {window} frames"), &self.window),
+            (format!("since start ({since} frames)"), &self.start),
+        ];
         for (span, table) in spans {
             let mut all = [0u64; 8];
             let mut row = |name: &str, cells: &[u64; 8]| {
                 let total: u64 = cells.iter().sum();
-                let mut line = format!("page map, {span}, {name}: {total} pages ({} MB):", pages_mb(total));
+                let mut line = format!(
+                    "page map, {span}, {name}: {total} pages ({} MB):",
+                    pages_mb(total)
+                );
                 for ((_, class), pages) in CLASSES.iter().zip(cells) {
                     let _ = write!(line, " {class} {pages} ({} MB),", pages_mb(*pages));
                 }
@@ -610,7 +657,10 @@ mod tests {
         assert_eq!(clamp(u64::MAX - 5, 100), None);
         assert_eq!(clamp(0x3_0000, u64::MAX), Some((0x3_0000, END)));
         // The last covered byte is in the last page.
-        assert_eq!(pieces(END - 1, END).collect::<Vec<_>>(), [(PAGES - 1, END - 1, END)]);
+        assert_eq!(
+            pieces(END - 1, END).collect::<Vec<_>>(),
+            [(PAGES - 1, END - 1, END)]
+        );
     }
 
     #[test]
@@ -626,7 +676,10 @@ mod tests {
         assert_eq!(shares.iter().map(|s| s.1).sum::<u32>(), 192);
         assert!(shares.iter().all(|s| s.1 <= 64));
         // One page exactly.
-        assert_eq!(pieces(2 * P, 3 * P).collect::<Vec<_>>(), [(2, 2 * P, 3 * P)]);
+        assert_eq!(
+            pieces(2 * P, 3 * P).collect::<Vec<_>>(),
+            [(2, 2 * P, 3 * P)]
+        );
     }
 
     #[test]
@@ -656,9 +709,15 @@ mod tests {
         table.held(true, 8 * P + P / 2, P, true);
         let (first, second) = (table.sample(8, true), table.sample(9, false));
         assert_eq!((first.declared, second.declared), (TEXTURE, TEXTURE | UAV));
-        assert_eq!((first.count, first.window, first.last), ([10, 10, 0, 0], [10, 10, 0, 0], [9, 9, 0, 0]));
+        assert_eq!(
+            (first.count, first.window, first.last),
+            ([10, 10, 0, 0], [10, 10, 0, 0], [9, 9, 0, 0])
+        );
         assert_eq!(second.count, [0, 10, 0, 0]);
-        assert_eq!((first.card_kib, first.texture_kib, second.texture_kib), (64, 32, 32));
+        assert_eq!(
+            (first.card_kib, first.texture_kib, second.texture_kib),
+            (64, 32, 32)
+        );
         // The next window starts where page 8 was looked at with `mark`.
         table.touch(GPU_READ, 8 * P, 1, 10);
         assert_eq!(table.sample(8, false).window, [0, 1, 0, 0]);
@@ -669,38 +728,97 @@ mod tests {
         let first = table.sample(8, false);
         assert_eq!((first.card_kib, first.texture_kib), (0, 0));
         table.undeclare(9 * P + 5, 1);
-        assert_eq!((table.sample(8, false).declared, table.sample(9, false).declared), (TEXTURE, 0));
+        assert_eq!(
+            (
+                table.sample(8, false).declared,
+                table.sample(9, false).declared
+            ),
+            (TEXTURE, 0)
+        );
         // Outside the covered addresses nothing is noted and nothing breaks.
         table.touch(CPU_WRITE, 0, 0x1_0000, 1);
         table.touch(CPU_WRITE, END, u64::MAX, 1);
         table.held(false, u64::MAX, u64::MAX, true);
         assert!(!table.sample(0, false).touched());
         // Only the stretch of pages 0 to 63 was used.
-        assert_eq!(table.used.iter().filter(|used| used.load(Relaxed) != 0).count(), 1);
+        assert_eq!(
+            table
+                .used
+                .iter()
+                .filter(|used| used.load(Relaxed) != 0)
+                .count(),
+            1
+        );
         let summary = table.summary(10, 10);
         assert_eq!((summary.touched, summary.declared), (2, 1));
     }
 
     fn page(declared: u16, count: [u32; 4], window: [u32; 4], last: [u32; 4]) -> PageSample {
-        PageSample { declared, last, count, window, ..Default::default() }
+        PageSample {
+            declared,
+            last,
+            count,
+            window,
+            ..Default::default()
+        }
     }
 
     #[test]
     fn idle_pages_for_the_ram_trim() {
-        let p = |declared: u16, count: [u32; 4], last: [u32; 4]| PageSample { declared, count, last, ..Default::default() };
+        let p = |declared: u16, count: [u32; 4], last: [u32; 4]| PageSample {
+            declared,
+            count,
+            last,
+            ..Default::default()
+        };
         // Undeclared memory is never taken, nor anything with no idle span asked.
         assert!(!super::idle_page(&p(0, [0; 4], [0; 4]), 5000, 600, 5000));
-        assert!(!super::idle_page(&p(TEXTURE, [0; 4], [0; 4]), 5000, 0, 5000));
+        assert!(!super::idle_page(
+            &p(TEXTURE, [0; 4], [0; 4]),
+            5000,
+            0,
+            5000
+        ));
         // Declared and never noted: idle once followed long enough.
-        assert!(super::idle_page(&p(TEXTURE, [0; 4], [0; 4]), 5000, 600, 600));
-        assert!(!super::idle_page(&p(TEXTURE, [0; 4], [0; 4]), 5000, 600, 599));
+        assert!(super::idle_page(
+            &p(TEXTURE, [0; 4], [0; 4]),
+            5000,
+            600,
+            600
+        ));
+        assert!(!super::idle_page(
+            &p(TEXTURE, [0; 4], [0; 4]),
+            5000,
+            600,
+            599
+        ));
         // Noted: every kind's last frame must be `idle` back.
-        assert!(super::idle_page(&p(BUFFER, [3, 1, 0, 0], [4000, 4400, 0, 0]), 5000, 600, 5000));
-        assert!(!super::idle_page(&p(BUFFER, [3, 1, 0, 0], [4000, 4401, 0, 0]), 5000, 600, 5000));
+        assert!(super::idle_page(
+            &p(BUFFER, [3, 1, 0, 0], [4000, 4400, 0, 0]),
+            5000,
+            600,
+            5000
+        ));
+        assert!(!super::idle_page(
+            &p(BUFFER, [3, 1, 0, 0], [4000, 4401, 0, 0]),
+            5000,
+            600,
+            5000
+        ));
         // A kind never noted does not count by its zero frame.
-        assert!(super::idle_page(&p(BUFFER, [0, 1, 0, 0], [0, 100, 0, 0]), 5000, 600, 5000));
+        assert!(super::idle_page(
+            &p(BUFFER, [0, 1, 0, 0], [0, 100, 0, 0]),
+            5000,
+            600,
+            5000
+        ));
         // The frame counter's low half wraps.
-        assert!(!super::idle_page(&p(BUFFER, [1, 0, 0, 0], [u32::MAX - 5, 0, 0, 0]), 10, 600, 5000));
+        assert!(!super::idle_page(
+            &p(BUFFER, [1, 0, 0, 0], [u32::MAX - 5, 0, 0, 0]),
+            10,
+            600,
+            5000
+        ));
     }
 
     #[test]
@@ -711,22 +829,47 @@ mod tests {
         assert_eq!(p.class_in_window(600), Some(Class::GpuOnly));
         assert_eq!(p.class_since_start(1200), Some(Class::WrittenOnce));
         // Written and read every frame.
-        let p = page(BUFFER, [1200, 1200, 0, 0], [600, 600, 0, 0], [1199, 1199, 0, 0]);
+        let p = page(
+            BUFFER,
+            [1200, 1200, 0, 0],
+            [600, 600, 0, 0],
+            [1199, 1199, 0, 0],
+        );
         assert_eq!(p.class_in_window(600), Some(Class::Streamed));
         assert_eq!(p.class_since_start(1200), Some(Class::Streamed));
         // The read one frame behind the write is still streamed; ten behind is not.
-        let p = page(BUFFER, [900, 900, 0, 0], [400, 400, 0, 0], [1199, 1198, 0, 0]);
+        let p = page(
+            BUFFER,
+            [900, 900, 0, 0],
+            [400, 400, 0, 0],
+            [1199, 1198, 0, 0],
+        );
         assert_eq!(p.class_in_window(600), Some(Class::Streamed));
-        let p = page(BUFFER, [900, 900, 0, 0], [400, 400, 0, 0], [1199, 1189, 0, 0]);
+        let p = page(
+            BUFFER,
+            [900, 900, 0, 0],
+            [400, 400, 0, 0],
+            [1199, 1189, 0, 0],
+        );
         assert_eq!(p.class_in_window(600), Some(Class::Mixed));
         // Written now and then, read every frame.
-        let p = page(BUFFER, [40, 1200, 0, 0], [20, 600, 0, 0], [1199, 1199, 0, 0]);
+        let p = page(
+            BUFFER,
+            [40, 1200, 0, 0],
+            [20, 600, 0, 0],
+            [1199, 1199, 0, 0],
+        );
         assert_eq!(p.class_in_window(600), Some(Class::Mixed));
         // Written in this window for the first time and read since.
         let p = page(0, [2, 300, 0, 0], [2, 300, 0, 0], [900, 1199, 0, 0]);
         assert_eq!(p.class_in_window(600), Some(Class::WrittenOnce));
         // What the card wrote, with and without the title's writes.
-        let p = page(RENDER_TARGET, [0, 50, 50, 9], [0, 50, 50, 9], [0, 99, 99, 99]);
+        let p = page(
+            RENDER_TARGET,
+            [0, 50, 50, 9],
+            [0, 50, 50, 9],
+            [0, 99, 99, 99],
+        );
         assert_eq!(p.class_in_window(600), Some(Class::GpuWritten));
         let p = page(UAV, [5, 50, 50, 0], [0, 0, 1, 0], [10, 20, 99, 0]);
         assert_eq!(p.class_in_window(600), Some(Class::GpuWritten));
@@ -743,7 +886,10 @@ mod tests {
         assert_eq!(p.class_in_window(600), Some(Class::Untouched));
         assert_eq!(p.class_since_start(1200), Some(Class::Untouched));
         let p = page(0, [0; 4], [0; 4], [0; 4]);
-        assert_eq!((p.class_in_window(600), p.class_since_start(1200)), (None, None));
+        assert_eq!(
+            (p.class_in_window(600), p.class_since_start(1200)),
+            (None, None)
+        );
     }
 
     #[test]
@@ -771,11 +917,19 @@ mod tests {
         (texture.card_kib, texture.texture_kib) = (64, 40);
         let mut other = page(TEXTURE, [1, 0, 0, 0], [1, 0, 0, 0], [0; 4]);
         other.texture_kib = 2048;
-        for p in [streamed, texture, other, page(TEXTURE, [0; 4], [0; 4], [0; 4])] {
+        for p in [
+            streamed,
+            texture,
+            other,
+            page(TEXTURE, [0; 4], [0; 4], [0; 4]),
+        ] {
             summary.add(&p, 600, 600);
         }
         assert_eq!((summary.touched, summary.declared), (3, 4));
-        assert_eq!((summary.card, summary.texture, summary.twice), ((2, 128), (2, 2088), (1, 40)));
+        assert_eq!(
+            (summary.card, summary.texture, summary.twice),
+            ((2, 128), (2, 2088), (1, 40))
+        );
         // texture row: written-once, cpu-only, untouched; buffer row: streamed.
         assert_eq!(summary.start[2], [0, 0, 1, 0, 0, 1, 0, 1]);
         assert_eq!(summary.window[3], [0, 1, 0, 0, 0, 0, 0, 0]);
@@ -802,7 +956,11 @@ mod tests {
         };
         let lines = full.lines(u64::from(u32::MAX), 600, u32::MAX);
         assert_eq!(lines.len(), 16);
-        assert!(lines.iter().all(|line| line.len() < 400), "{:?}", lines.iter().map(String::len).max());
+        assert!(
+            lines.iter().all(|line| line.len() < 400),
+            "{:?}",
+            lines.iter().map(String::len).max()
+        );
         assert_eq!(pages_mb(PAGES as u64), 65536);
     }
 }

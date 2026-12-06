@@ -36,7 +36,10 @@
 //! the address space's lock, which the submitting thread's own calls wait
 //! for: the line is made only with `DARNER_PROCESS_MEMORY=1`.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::{Acquire, Relaxed, Release}};
+use std::sync::atomic::{
+    AtomicBool, AtomicU64,
+    Ordering::{Acquire, Relaxed, Release},
+};
 
 /// Console addresses lie below this; everything the host allocates, above.
 const HOST: usize = 1 << 40;
@@ -63,7 +66,11 @@ static WALKED: AtomicBool = AtomicBool::new(false);
 /// are not the title's.
 pub fn title_own() -> Option<u64> {
     WALKED.load(Relaxed).then(|| {
-        own_sum(TITLE_PRIVATE.load(Relaxed), crate::inplace::live_section_bytes(), HEAP_BLOCKS[1].load(Relaxed))
+        own_sum(
+            TITLE_PRIVATE.load(Relaxed),
+            crate::inplace::live_section_bytes(),
+            HEAP_BLOCKS[1].load(Relaxed),
+        )
     })
 }
 
@@ -139,7 +146,10 @@ pub(crate) struct Census {
 
 /// Sorts committed `regions` by owner; `in_title` says whether an address
 /// is the title's (a console address).
-pub(crate) fn tally(regions: impl IntoIterator<Item = Region>, in_title: impl Fn(usize) -> bool) -> Census {
+pub(crate) fn tally(
+    regions: impl IntoIterator<Item = Region>,
+    in_title: impl Fn(usize) -> bool,
+) -> Census {
     let mut c = Census::default();
     for r in regions {
         c.regions += 1;
@@ -170,7 +180,8 @@ pub(crate) fn tally(regions: impl IntoIterator<Item = Region>, in_title: impl Fn
 /// The committed regions of this process, by a walk over the address space.
 fn committed_regions() -> Vec<Region> {
     use crate::memcalls::sys::{
-        MEM_COMMIT, MEM_IMAGE, MEM_MAPPED, MEM_PRIVATE, MEMORY_BASIC_INFORMATION, PAGE_WRITECOMBINE, VirtualQuery,
+        MEM_COMMIT, MEM_IMAGE, MEM_MAPPED, MEM_PRIVATE, MEMORY_BASIC_INFORMATION,
+        PAGE_WRITECOMBINE, VirtualQuery,
     };
     let mut out = Vec::new();
     let mut at = 0usize;
@@ -178,7 +189,13 @@ fn committed_regions() -> Vec<Region> {
         // SAFETY: plain data the call fills in; it reads the address space's
         // bookkeeping, not the memory at `at`.
         let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
-        let read = unsafe { VirtualQuery(at as *const _, &mut info, size_of::<MEMORY_BASIC_INFORMATION>()) };
+        let read = unsafe {
+            VirtualQuery(
+                at as *const _,
+                &mut info,
+                size_of::<MEMORY_BASIC_INFORMATION>(),
+            )
+        };
         if read == 0 || info.RegionSize == 0 {
             break;
         }
@@ -191,7 +208,12 @@ fn committed_regions() -> Vec<Region> {
             };
             if let Some(kind) = kind {
                 let wc = info.Protect & PAGE_WRITECOMBINE != 0;
-                out.push(Region { base: info.BaseAddress as usize, size: info.RegionSize as u64, kind, wc });
+                out.push(Region {
+                    base: info.BaseAddress as usize,
+                    size: info.RegionSize as u64,
+                    kind,
+                    wc,
+                });
             }
         }
         match (info.BaseAddress as usize).checked_add(info.RegionSize) {
@@ -207,7 +229,10 @@ fn committed_regions() -> Vec<Region> {
 pub(crate) fn process_memory() -> (u64, u64) {
     use crate::memcalls::ps::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
-    let mut c = PROCESS_MEMORY_COUNTERS { cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32, ..Default::default() };
+    let mut c = PROCESS_MEMORY_COUNTERS {
+        cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        ..Default::default()
+    };
     // SAFETY: our own process and a sized structure.
     unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) };
     (c.WorkingSetSize as u64, c.PagefileUsage as u64)
@@ -234,7 +259,8 @@ fn heaps() -> (u64, u64, usize) {
     unsafe {
         let n = GetProcessHeaps(0, std::ptr::null_mut()) as usize;
         let mut handles = vec![std::ptr::null_mut(); n + 8];
-        let n = (GetProcessHeaps(handles.len() as u32, handles.as_mut_ptr()) as usize).min(handles.len());
+        let n = (GetProcessHeaps(handles.len() as u32, handles.as_mut_ptr()) as usize)
+            .min(handles.len());
         let (mut allocated, mut committed) = (0u64, 0u64);
         for &h in &handles[..n] {
             let mut s: HEAP_SUMMARY = std::mem::zeroed();
@@ -277,7 +303,8 @@ fn heap_walk() -> Option<String> {
         let own = GetProcessHeap();
         let n = GetProcessHeaps(0, std::ptr::null_mut()) as usize;
         let mut handles = vec![std::ptr::null_mut(); n + 8];
-        let n = (GetProcessHeaps(handles.len() as u32, handles.as_mut_ptr()) as usize).min(handles.len());
+        let n = (GetProcessHeaps(handles.len() as u32, handles.as_mut_ptr()) as usize)
+            .min(handles.len());
         for &h in &handles[..n] {
             if HeapLock(h) == 0 {
                 continue;
@@ -303,16 +330,32 @@ fn heap_walk() -> Option<String> {
     let heaps: Vec<String> = per_heap
         .iter()
         .take(5)
-        .map(|&(bytes, blocks, own)| format!("{} MB in {blocks} blocks{}", mb(bytes), if own { " (the process's own)" } else { "" }))
+        .map(|&(bytes, blocks, own)| {
+            format!(
+                "{} MB in {blocks} blocks{}",
+                mb(bytes),
+                if own { " (the process's own)" } else { "" }
+            )
+        })
         .collect();
-    let mut by_class: Vec<(usize, (u64, u64))> = classes.iter().copied().enumerate().filter(|(_, c)| c.1 > 0).collect();
+    let mut by_class: Vec<(usize, (u64, u64))> = classes
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(_, c)| c.1 > 0)
+        .collect();
     by_class.sort_by_key(|c| std::cmp::Reverse(c.1.1));
     let sizes: Vec<String> = by_class
         .iter()
         .take(8)
         .map(|&(class, (n, bytes))| {
             let from = if class == 0 { 0 } else { 1u64 << (class - 1) };
-            format!("{} MB in {n} blocks of {}..{} KiB", mb(bytes), from >> 10, (1u64 << class) >> 10)
+            format!(
+                "{} MB in {n} blocks of {}..{} KiB",
+                mb(bytes),
+                from >> 10,
+                (1u64 << class) >> 10
+            )
         })
         .collect();
     Some(format!(
@@ -333,7 +376,8 @@ fn on() -> bool {
     // title was told 0 MB were available and stopped after 77 minutes, codeberg #63.)
     *ON.get_or_init(|| {
         std::env::var_os("DARNER_PROCESS_MEMORY").is_some_and(|v| v == "1")
-            || std::env::var("DARNER_TITLE_MEMORY").is_ok_and(|v| v.trim().eq_ignore_ascii_case("own"))
+            || std::env::var("DARNER_TITLE_MEMORY")
+                .is_ok_and(|v| v.trim().eq_ignore_ascii_case("own"))
     })
 }
 
@@ -345,11 +389,18 @@ struct WalkSchedule {
 
 impl WalkSchedule {
     const fn new() -> Self {
-        Self { walking: AtomicBool::new(false), last: AtomicU64::new(0) }
+        Self {
+            walking: AtomicBool::new(false),
+            last: AtomicU64::new(0),
+        }
     }
 
     fn claim(&self, now: u64, interval: u64) -> Option<u64> {
-        if self.walking.compare_exchange(false, true, Acquire, Relaxed).is_err() {
+        if self
+            .walking
+            .compare_exchange(false, true, Acquire, Relaxed)
+            .is_err()
+        {
             return None;
         }
         let previous = self.last.load(Relaxed);
@@ -384,7 +435,11 @@ impl WalkSchedule {
 fn walk_interval_ms() -> u64 {
     static EVERY_MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *EVERY_MS.get_or_init(|| {
-        std::env::var("DARNER_PROCESS_MEMORY_S").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(60) * 1000
+        std::env::var("DARNER_PROCESS_MEMORY_S")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(60)
+            * 1000
     })
 }
 
@@ -396,11 +451,15 @@ pub(crate) fn line() {
     if !on() {
         return;
     }
-    let Some(previous) = SCHEDULE.claim(crate::host::now_ms().max(1), walk_interval_ms()) else { return };
-    let started = std::thread::Builder::new().name("darner-process-memory".into()).spawn(|| {
-        log();
-        SCHEDULE.finish();
-    });
+    let Some(previous) = SCHEDULE.claim(crate::host::now_ms().max(1), walk_interval_ms()) else {
+        return;
+    };
+    let started = std::thread::Builder::new()
+        .name("darner-process-memory".into())
+        .spawn(|| {
+            log();
+            SCHEDULE.finish();
+        });
     if started.is_err() {
         SCHEDULE.cancel(previous);
     }
@@ -414,14 +473,27 @@ fn log() {
     TITLE_PRIVATE.store(census.private[0], Relaxed);
     WALKED.store(true, Relaxed);
     let walked = started.elapsed();
-    let card = crate::host::host().and_then(|h| h.video_memory_groups()).map_or(0, |[own, _]| own[1]);
+    let card = crate::host::host()
+        .and_then(|h| h.video_memory_groups())
+        .map_or(0, |[own, _]| own[1]);
     CARD_MAPPED.store(census.write_combined + 1, Relaxed);
     let mb = |b: u64| b >> 20;
     let (free, _) = system_memory();
-    let [shaders, shader_bytes, translated, translated_bytes, library, saved, trimmed] = crate::pipeline::kept();
+    let [
+        shaders,
+        shader_bytes,
+        translated,
+        translated_bytes,
+        library,
+        saved,
+        trimmed,
+    ] = crate::pipeline::kept();
     let copies = crate::shadow::live_copies();
     let staging = crate::texture::live_staging_bytes();
-    let [lists_held, lists_held_bytes] = [crate::host::ALIVE[6].load(Relaxed), crate::host::ALIVE[7].load(Relaxed)];
+    let [lists_held, lists_held_bytes] = [
+        crate::host::ALIVE[6].load(Relaxed),
+        crate::host::ALIVE[7].load(Relaxed),
+    ];
     let heap = [HEAP_BLOCKS[0].load(Relaxed), HEAP_BLOCKS[1].load(Relaxed)];
     let sections = [SECTIONS[0].load(Relaxed), SECTIONS[1].load(Relaxed)];
     // CPU mirrors of host copies in temporary files' views
@@ -465,7 +537,11 @@ fn log() {
     };
     let heaps = if heaps_due && std::env::var_os("DARNER_PROCESS_HEAPS").is_some_and(|v| v != "0") {
         let (allocated, committed, n) = heaps();
-        let walk = if std::env::var_os("DARNER_PROCESS_HEAPS").is_some_and(|v| v == "2") { heap_walk() } else { None };
+        let walk = if std::env::var_os("DARNER_PROCESS_HEAPS").is_some_and(|v| v == "2") {
+            heap_walk()
+        } else {
+            None
+        };
         format!(
             "; the process's {n} heaps hold {} MB in blocks and {} MB committed ({} MB free but kept){}",
             mb(allocated),
@@ -479,7 +555,17 @@ fn log() {
     let biggest: Vec<String> = census
         .biggest
         .iter()
-        .map(|&(at, b, k)| format!("{at:#x} {} MB {}", mb(b), if k == Kind::Private { "private" } else { "mapped" }))
+        .map(|&(at, b, k)| {
+            format!(
+                "{at:#x} {} MB {}",
+                mb(b),
+                if k == Kind::Private {
+                    "private"
+                } else {
+                    "mapped"
+                }
+            )
+        })
         .collect();
     tracing::info!(
         n = N.fetch_add(1, Relaxed) + 1,
@@ -533,7 +619,11 @@ fn log() {
         lists[1],
         lists[2],
         lists[3],
-        if biggest.is_empty() { "none".to_owned() } else { biggest.join(", ") },
+        if biggest.is_empty() {
+            "none".to_owned()
+        } else {
+            biggest.join(", ")
+        },
     );
     // Issue 4520: a snapshot is sized to its whole copy, however little of it is declared.
     let [sized, taken, kept, kept_bytes] = crate::shadow::snapshot_use();
@@ -557,7 +647,9 @@ mod tests {
         assert_eq!(schedule.claim(65_000, 60_000), None);
         schedule.finish();
 
-        let previous = schedule.claim(65_000, 60_000).expect("busy call left the sample due");
+        let previous = schedule
+            .claim(65_000, 60_000)
+            .expect("busy call left the sample due");
         assert_eq!(previous, 1);
         schedule.cancel(previous);
 
@@ -568,7 +660,12 @@ mod tests {
     }
 
     fn region(base: usize, size: u64, kind: Kind) -> Region {
-        Region { base, size, kind, wc: false }
+        Region {
+            base,
+            size,
+            kind,
+            wc: false,
+        }
     }
 
     #[test]
@@ -596,7 +693,12 @@ mod tests {
     /// bytes; not at console addresses, not mapped sections.
     #[test]
     fn write_combined_private_pages_at_host_addresses_are_counted_apart() {
-        let wc = |base: usize, size: u64, kind: Kind| Region { base, size, kind, wc: true };
+        let wc = |base: usize, size: u64, kind: Kind| Region {
+            base,
+            size,
+            kind,
+            wc: true,
+        };
         let c = tally(
             [
                 wc(0x1000, 10, Kind::Private),
@@ -613,13 +715,25 @@ mod tests {
 
     #[test]
     fn the_largest_regions_at_host_addresses_are_named_in_order() {
-        let c = tally((0..10).map(|i| region(0x10_0000 + i * 0x1000, (i as u64 % 5) * 7 + 1, Kind::Private)), |_| false);
+        let c = tally(
+            (0..10).map(|i| {
+                region(
+                    0x10_0000 + i * 0x1000,
+                    (i as u64 % 5) * 7 + 1,
+                    Kind::Private,
+                )
+            }),
+            |_| false,
+        );
         let sizes: Vec<u64> = c.biggest.iter().map(|b| b.1).collect();
         assert_eq!(sizes.len(), BIGGEST);
         assert!(sizes.windows(2).all(|w| w[0] >= w[1]), "{sizes:?}");
         assert_eq!(sizes[0], 29);
         let inside = tally([region(0x10, 1 << 30, Kind::Private)], |_| true);
-        assert!(inside.biggest.is_empty(), "the title's own are not asked about");
+        assert!(
+            inside.biggest.is_empty(),
+            "the title's own are not asked about"
+        );
     }
 
     #[test]
@@ -634,7 +748,10 @@ mod tests {
         const CHILD: &str = "DARNER_TEST_TITLE_OWN_LIVE_SECTIONS";
         if std::env::var_os(CHILD).is_none() {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "procmem::tests::the_titles_own_memory_counts_only_live_sections"])
+                .args([
+                    "--exact",
+                    "procmem::tests::the_titles_own_memory_counts_only_live_sections",
+                ])
                 .env(CHILD, "1")
                 .output()
                 .unwrap();
@@ -656,7 +773,11 @@ mod tests {
             section_made(bytes);
             assert_eq!(title_own(), Some(bytes));
             crate::inplace::title_memory_section_gone(SECTION);
-            assert_eq!(title_own(), Some(0), "released sections no longer belong to the title");
+            assert_eq!(
+                title_own(),
+                Some(0),
+                "released sections no longer belong to the title"
+            );
         }
     }
 
@@ -664,7 +785,11 @@ mod tests {
     fn a_walk_of_this_process_finds_what_it_holds() {
         let big = vec![1u8; 64 << 20];
         let c = tally(committed_regions(), |_| false);
-        assert!(c.private[1] >= 64 << 20, "{} MB private", c.private[1] >> 20);
+        assert!(
+            c.private[1] >= 64 << 20,
+            "{} MB private",
+            c.private[1] >> 20
+        );
         assert!(c.image > 0);
         assert!(c.regions > 10);
         drop(big);

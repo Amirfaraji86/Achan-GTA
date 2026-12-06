@@ -26,12 +26,21 @@ use std::ffi::c_void;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use windows::Win32::Graphics::Direct3D12::{D3D12_CLEAR_VALUE, D3D12_RESOURCE_DESC, D3D12_RESOURCE_STATES, ID3D12Resource};
-use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, IDXGIAdapter, IDXGIFactory4};
+use windows::Win32::Graphics::Direct3D12::{
+    D3D12_CLEAR_VALUE, D3D12_RESOURCE_DESC, D3D12_RESOURCE_STATES, ID3D12Resource,
+};
+use windows::Win32::Graphics::Dxgi::{
+    CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, IDXGIAdapter, IDXGIFactory4,
+};
 use windows::core::{HRESULT, Interface};
 
 unsafe extern "C" {
-    fn darner_d3d12ma_create(device: *mut c_void, adapter: *mut c_void, block: u64, heaps: *mut *mut c_void) -> HRESULT;
+    fn darner_d3d12ma_create(
+        device: *mut c_void,
+        adapter: *mut c_void,
+        block: u64,
+        heaps: *mut *mut c_void,
+    ) -> HRESULT;
     fn darner_d3d12ma_texture(
         heaps: *mut c_void,
         device: *mut c_void,
@@ -174,7 +183,9 @@ pub(crate) fn bytes() -> Option<[u64; 2]> {
 /// A line of the counts and the heaps (said at powers of two of textures
 /// placed).
 fn line() {
-    let Some(allocator) = ALLOCATOR.get().and_then(Option::as_ref) else { return };
+    let Some(allocator) = ALLOCATOR.get().and_then(Option::as_ref) else {
+        return;
+    };
     let [heaps, taken] = bytes().unwrap_or_default();
     let (mut count, mut pooled) = (0u64, 0u64);
     // SAFETY: the allocator is live for the run; the out pointers are ours.

@@ -51,7 +51,8 @@ const MOST: usize = 8 << 20;
 /// Since the last frame-rate line: copies at their place, their bytes, those
 /// out of a host copy, texture copies out of one, and fills that took a
 /// copy's bytes ([`forwards`]).
-pub(super) static STATS: [std::sync::atomic::AtomicU64; 5] = [const { std::sync::atomic::AtomicU64::new(0) }; 5];
+pub(super) static STATS: [std::sync::atomic::AtomicU64; 5] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 5];
 
 /// Constants read on the card directly from a placed copy's host copy.
 pub(super) static CONSTANTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -61,7 +62,8 @@ pub(super) static CONSTANTS: std::sync::atomic::AtomicU64 = std::sync::atomic::A
 /// shown by a descriptor slot then, which were let go as before, and of those
 /// the ones that went back to the pool later, once no slot showed them
 /// (`DARNER_PLACED_REUSE=1`).
-pub(super) static PLACED_POOL: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+pub(super) static PLACED_POOL: [std::sync::atomic::AtomicU64; 3] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 3];
 
 /// `DARNER_PLACED_REUSE=1` (off, under test): a placed constants' buffer a
 /// descriptor slot still shows when its list is reset is kept aside, and goes
@@ -166,14 +168,18 @@ pub(crate) fn narrow_sync() -> bool {
 /// `[1..4]` enhanced barrier groups (skipped, narrowed, global fallback),
 /// `[4..7]` legacy buffer barriers (skipped, narrowed, global fallback),
 /// `[7..9]` pipeline syncs (skipped, global).
-pub(crate) static NARROW_STATS: [std::sync::atomic::AtomicU64; 9] = [const { std::sync::atomic::AtomicU64::new(0) }; 9];
+pub(crate) static NARROW_STATS: [std::sync::atomic::AtomicU64; 9] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 9];
 
 pub(super) fn log_narrow(frames: f64) {
     let mask = narrow_mask();
     if mask == 0 {
         return;
     }
-    let s: Vec<f64> = NARROW_STATS.iter().map(|c| c.swap(0, Ordering::Relaxed) as f64 / frames).collect();
+    let s: Vec<f64> = NARROW_STATS
+        .iter()
+        .map(|c| c.swap(0, Ordering::Relaxed) as f64 / frames)
+        .collect();
     tracing::info!(
         "narrow barriers per frame (DARNER_NARROW_BARRIERS mask={mask:#x}): place {:.1} narrowed; groups {:.1} skipped, {:.1} narrowed, {:.1} global; \
          legacy_buf {:.1} skipped, {:.1} narrowed, {:.1} global; sync {:.1} skipped, {:.1} global",
@@ -316,21 +322,31 @@ pub(super) enum Waits {
 
 /// Whether a step of `runs` reads one of `ranges` on the CPU (fills of
 /// `forwards` read a copy's bytes instead).
-pub(super) fn read_by(runs: &[&HostList], mut ranges: Vec<(usize, usize)>, forwards: &[Forward]) -> bool {
+pub(super) fn read_by(
+    runs: &[&HostList],
+    mut ranges: Vec<(usize, usize)>,
+    forwards: &[Forward],
+) -> bool {
     join_ranges(&mut ranges, []);
     runs.iter().enumerate().any(|(n, list)| {
-        list.deferred().copies.iter().enumerate().any(|(i, step)| match step {
-            &Step::Copy(_, src, len) => touches(&ranges, src, src + len),
-            &Step::Fill(_, src, len, _) => !forwarded(forwards, n, i) && touches(&ranges, src, src + len),
-            Step::Texture(staging) => {
-                let (at, len) = staging.memory();
-                touches(&ranges, at, at + len)
-            }
-            &Step::Plane((at, len), _) => touches(&ranges, at, at.saturating_add(len)),
-            Step::Host(_, (from, to)) => touches(&ranges, *from, *to),
-            Step::Placed(p) => p.from.is_some() && touches(&ranges, p.src, p.src + p.len),
-            _ => false,
-        })
+        list.deferred()
+            .copies
+            .iter()
+            .enumerate()
+            .any(|(i, step)| match step {
+                &Step::Copy(_, src, len) => touches(&ranges, src, src + len),
+                &Step::Fill(_, src, len, _) => {
+                    !forwarded(forwards, n, i) && touches(&ranges, src, src + len)
+                }
+                Step::Texture(staging) => {
+                    let (at, len) = staging.memory();
+                    touches(&ranges, at, at + len)
+                }
+                &Step::Plane((at, len), _) => touches(&ranges, at, at.saturating_add(len)),
+                Step::Host(_, (from, to)) => touches(&ranges, *from, *to),
+                Step::Placed(p) => p.from.is_some() && touches(&ranges, p.src, p.src + p.len),
+                _ => false,
+            })
     })
 }
 
@@ -401,8 +417,15 @@ impl Standing {
     }
 
     fn fill(&self, fill: (usize, usize), src: usize, len: usize) -> Option<Forward> {
-        let &(dst, _, copy) = self.0.iter().find(|s| len > 0 && s.0 <= src && src + len <= s.1)?;
-        Some(Forward { fill, copy, at: src - dst })
+        let &(dst, _, copy) = self
+            .0
+            .iter()
+            .find(|s| len > 0 && s.0 <= src && src + len <= s.1)?;
+        Some(Forward {
+            fill,
+            copy,
+            at: src - dst,
+        })
     }
 }
 
@@ -462,7 +485,14 @@ unsafe fn wait_for_all(host: &Host, list: &HostList) {
 /// The host copy of `[src, src + len)` if shaders write it: what it holds at
 /// a place in a list is not what title memory holds at submission.
 fn shaders_own(src: usize, len: usize) -> Option<std::sync::Arc<Shadow>> {
-    crate::shadow::peek(src as u64, len as u64).filter(|s| owned(s.written(), s.in_place(), s.stores_kept(), by_address_sources()))
+    crate::shadow::peek(src as u64, len as u64).filter(|s| {
+        owned(
+            s.written(),
+            s.in_place(),
+            s.stores_kept(),
+            by_address_sources(),
+        )
+    })
 }
 
 /// `DARNER_BVH_SIZE_COPY=1` (off unless asked for): a source that shaders
@@ -499,15 +529,24 @@ pub(crate) fn late_size_copy(dst: usize, src: usize, len: usize) -> bool {
         return false;
     }
     let dst_copy = crate::shadow::peek(dst as u64, len as u64).is_some_and(|s| !s.in_place());
-    let source = crate::shadow::peek(src as u64, len as u64).map(|s| (s.written(), s.in_place(), s.stores_kept()));
-    late(true, len, dst_copy, source, || crate::memory::in_size_pages(src as u64, len as u64))
+    let source = crate::shadow::peek(src as u64, len as u64)
+        .map(|s| (s.written(), s.in_place(), s.stores_kept()));
+    late(true, len, dst_copy, source, || {
+        crate::memory::in_size_pages(src as u64, len as u64)
+    })
 }
 
 /// [`late_size_copy`] of what was found: the switch, the length, whether the
 /// destination has a host copy (not in place), the source's host copy
 /// (written, in place, stores kept) if it has one, and whether its range lies
 /// in the builder's size pages. Pure, for testing.
-fn late(on: bool, len: usize, dst_copy: bool, source: Option<(bool, bool, bool)>, in_size_pages: impl FnOnce() -> bool) -> bool {
+fn late(
+    on: bool,
+    len: usize,
+    dst_copy: bool,
+    source: Option<(bool, bool, bool)>,
+    in_size_pages: impl FnOnce() -> bool,
+) -> bool {
     if !on || len > LATE_MOST || dst_copy {
         return false;
     }
@@ -600,7 +639,17 @@ impl HostList {
                         return false;
                     };
                     unsafe {
-                        { let _m = crate::marks::copy(&*self.list, "title: buffer copy, into between"); self.list.CopyBufferRegion(&between, 0, &from.buffer, offset, len as u64); }
+                        {
+                            let _m =
+                                crate::marks::copy(&*self.list, "title: buffer copy, into between");
+                            self.list.CopyBufferRegion(
+                                &between,
+                                0,
+                                &from.buffer,
+                                offset,
+                                len as u64,
+                            );
+                        }
                         if narrow {
                             let mut mid = [
                                 buf_barrier(
@@ -621,26 +670,56 @@ impl HostList {
                             let ok = buffer_barriers(self, &mid);
                             drop_buf_barriers(&mut mid);
                             if !ok {
-                                crate::barstat::rb(&self.list, &[transition(
-                                    &between,
-                                    D3D12_RESOURCE_STATE_COPY_DEST,
-                                    D3D12_RESOURCE_STATE_COPY_SOURCE,
-                                )]);
+                                crate::barstat::rb(
+                                    &self.list,
+                                    &[transition(
+                                        &between,
+                                        D3D12_RESOURCE_STATE_COPY_DEST,
+                                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                                    )],
+                                );
                                 wait_for_all(host, self);
                             }
                         } else {
-                            crate::barstat::rb(&self.list, &[transition(&between, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
+                            crate::barstat::rb(
+                                &self.list,
+                                &[transition(
+                                    &between,
+                                    D3D12_RESOURCE_STATE_COPY_DEST,
+                                    D3D12_RESOURCE_STATE_COPY_SOURCE,
+                                )],
+                            );
                             wait_for_all(host, self);
                         }
-                        { let _m = crate::marks::copy(&*self.list, "title: buffer copy, from between"); self.list.CopyBufferRegion(&to.buffer, at, &between, 0, len as u64); }
+                        {
+                            let _m =
+                                crate::marks::copy(&*self.list, "title: buffer copy, from between");
+                            self.list
+                                .CopyBufferRegion(&to.buffer, at, &between, 0, len as u64);
+                        }
                     }
                 } else {
-                    { let _m = crate::marks::copy(&*self.list, "title: buffer copy"); unsafe { self.list.CopyBufferRegion(&to.buffer, at, &from.buffer, offset, len as u64) }; }
+                    {
+                        let _m = crate::marks::copy(&*self.list, "title: buffer copy");
+                        unsafe {
+                            self.list.CopyBufferRegion(
+                                &to.buffer,
+                                at,
+                                &from.buffer,
+                                offset,
+                                len as u64,
+                            )
+                        };
+                    }
                 }
                 STATS[2].fetch_add(1, Ordering::Relaxed);
             }
             (None, Some((from, offset, _))) => unsafe {
-                { let _m = crate::marks::copy(&*self.list, "title: buffer copy, from upload"); self.list.CopyBufferRegion(&to.buffer, at, from, *offset, len as u64); }
+                {
+                    let _m = crate::marks::copy(&*self.list, "title: buffer copy, from upload");
+                    self.list
+                        .CopyBufferRegion(&to.buffer, at, from, *offset, len as u64);
+                }
             },
             (None, None) => return false,
         }
@@ -714,7 +793,10 @@ impl HostList {
                 }
                 if *p_dst <= src && end <= *p_end {
                     let (start, shadow_len) = shadow.span();
-                    if !shadow.in_place() && (src as u64) >= start && (end as u64) <= start + shadow_len {
+                    if !shadow.in_place()
+                        && (src as u64) >= start
+                        && (end as u64) <= start + shadow_len
+                    {
                         matched = Some(shadow.clone());
                     }
                 }
@@ -769,19 +851,34 @@ impl HostList {
         // `at..at + len` fits in `cbv_buf`.
         unsafe {
             if was_used {
-                crate::barstat::rb(&self.list, &[transition(
-                    &cbv_buf,
-                    D3D12_RESOURCE_STATE_GENERIC_READ,
-                    D3D12_RESOURCE_STATE_COPY_DEST,
-                )]);
+                crate::barstat::rb(
+                    &self.list,
+                    &[transition(
+                        &cbv_buf,
+                        D3D12_RESOURCE_STATE_GENERIC_READ,
+                        D3D12_RESOURCE_STATE_COPY_DEST,
+                    )],
+                );
             }
             wait_for_all(host, self);
-            { let _m = crate::marks::copy(&*self.list, "ours: constants snapshot"); self.list.CopyBufferRegion(&cbv_buf, at, &from.buffer, from.offset(src as u64), len as u64); }
-            crate::barstat::rb(&self.list, &[transition(
-                &cbv_buf,
-                D3D12_RESOURCE_STATE_COPY_DEST,
-                D3D12_RESOURCE_STATE_GENERIC_READ,
-            )]);
+            {
+                let _m = crate::marks::copy(&*self.list, "ours: constants snapshot");
+                self.list.CopyBufferRegion(
+                    &cbv_buf,
+                    at,
+                    &from.buffer,
+                    from.offset(src as u64),
+                    len as u64,
+                );
+            }
+            crate::barstat::rb(
+                &self.list,
+                &[transition(
+                    &cbv_buf,
+                    D3D12_RESOURCE_STATE_COPY_DEST,
+                    D3D12_RESOURCE_STATE_GENERIC_READ,
+                )],
+            );
             let gpu = cbv_buf.GetGPUVirtualAddress() + at;
             CONSTANTS.fetch_add(1, Ordering::Relaxed);
             Some((cbv_buf, gpu))
@@ -816,7 +913,16 @@ impl HostList {
                 if !ok {
                     wait_for_all(host, self);
                 }
-                { let _m = crate::marks::copy(&*self.list, "ours: copy source snapshot"); self.list.CopyBufferRegion(&between, 0, &from.buffer, from.offset(src as u64), len as u64); }
+                {
+                    let _m = crate::marks::copy(&*self.list, "ours: copy source snapshot");
+                    self.list.CopyBufferRegion(
+                        &between,
+                        0,
+                        &from.buffer,
+                        from.offset(src as u64),
+                        len as u64,
+                    );
+                }
                 let mut post = [
                     buf_barrier(
                         &between,
@@ -837,13 +943,36 @@ impl HostList {
                 let ok = buffer_barriers(self, &post);
                 drop_buf_barriers(&mut post);
                 if !ok {
-                    crate::barstat::rb(&self.list, &[transition(&between, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
+                    crate::barstat::rb(
+                        &self.list,
+                        &[transition(
+                            &between,
+                            D3D12_RESOURCE_STATE_COPY_DEST,
+                            D3D12_RESOURCE_STATE_COPY_SOURCE,
+                        )],
+                    );
                     wait_for_all(host, self);
                 }
             } else {
                 wait_for_all(host, self);
-                { let _m = crate::marks::copy(&*self.list, "ours: copy source snapshot"); self.list.CopyBufferRegion(&between, 0, &from.buffer, from.offset(src as u64), len as u64); }
-                crate::barstat::rb(&self.list, &[transition(&between, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
+                {
+                    let _m = crate::marks::copy(&*self.list, "ours: copy source snapshot");
+                    self.list.CopyBufferRegion(
+                        &between,
+                        0,
+                        &from.buffer,
+                        from.offset(src as u64),
+                        len as u64,
+                    );
+                }
+                crate::barstat::rb(
+                    &self.list,
+                    &[transition(
+                        &between,
+                        D3D12_RESOURCE_STATE_COPY_DEST,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    )],
+                );
                 wait_for_all(host, self);
             }
         }
@@ -876,7 +1005,13 @@ impl HostList {
         if close_lean() < 2 {
             let barriers: Vec<D3D12_RESOURCE_BARRIER> = placed
                 .iter()
-                .map(|(b, _)| transition(b, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_STATE_COMMON))
+                .map(|(b, _)| {
+                    transition(
+                        b,
+                        D3D12_RESOURCE_STATE_GENERIC_READ,
+                        D3D12_RESOURCE_STATE_COMMON,
+                    )
+                })
                 .collect();
             // SAFETY: an open list and live buffers this recording left in
             // `GENERIC_READ` (every placed constant ends with that move).
@@ -897,7 +1032,11 @@ pub(super) fn placed_back(done: Vec<(ID3D12Resource, u64)>) {
 }
 
 /// [`placed_back`], with [`placed_reuse`] given.
-fn placed_back_with(done: Vec<(ID3D12Resource, u64)>, reuse: bool, retire: impl FnOnce(Vec<(ID3D12Resource, u64)>)) {
+fn placed_back_with(
+    done: Vec<(ID3D12Resource, u64)>,
+    reuse: bool,
+    retire: impl FnOnce(Vec<(ID3D12Resource, u64)>),
+) {
     if done.is_empty() {
         return;
     }
@@ -915,7 +1054,9 @@ fn placed_back_with(done: Vec<(ID3D12Resource, u64)>, reuse: bool, retire: impl 
     let (later, overflow) = {
         let mut kept = HELD.lock().unwrap_or_else(|e| e.into_inner());
         kept.extend(held);
-        let (later, still): (Vec<_>, Vec<_>) = std::mem::take(&mut *kept).into_iter().partition(|(b, _)| references(b) == 1);
+        let (later, still): (Vec<_>, Vec<_>) = std::mem::take(&mut *kept)
+            .into_iter()
+            .partition(|(b, _)| references(b) == 1);
         *kept = still;
         let over = kept.len().saturating_sub(HELD_MOST);
         (later, kept.drain(..over).collect::<Vec<_>>())
@@ -967,7 +1108,10 @@ mod tests {
 
     #[test]
     fn narrow_barriers_submode_parsing() {
-        use super::{NARROW_ALL, NARROW_GROUPS, NARROW_LEGACY, NARROW_PLACE, NARROW_SYNC, parse_narrow_barriers};
+        use super::{
+            NARROW_ALL, NARROW_GROUPS, NARROW_LEGACY, NARROW_PLACE, NARROW_SYNC,
+            parse_narrow_barriers,
+        };
         assert_eq!(parse_narrow_barriers(None), 0);
         assert_eq!(parse_narrow_barriers(Some("")), 0);
         assert_eq!(parse_narrow_barriers(Some("0")), 0);
@@ -979,15 +1123,22 @@ mod tests {
         assert_eq!(parse_narrow_barriers(Some("groups")), NARROW_GROUPS);
         assert_eq!(parse_narrow_barriers(Some("legacy")), NARROW_LEGACY);
         assert_eq!(parse_narrow_barriers(Some("sync")), NARROW_SYNC);
-        assert_eq!(parse_narrow_barriers(Some("place, sync")), NARROW_PLACE | NARROW_SYNC);
-        assert_eq!(parse_narrow_barriers(Some("GROUPS+legacy")), NARROW_GROUPS | NARROW_LEGACY);
+        assert_eq!(
+            parse_narrow_barriers(Some("place, sync")),
+            NARROW_PLACE | NARROW_SYNC
+        );
+        assert_eq!(
+            parse_narrow_barriers(Some("GROUPS+legacy")),
+            NARROW_GROUPS | NARROW_LEGACY
+        );
     }
 
     /// A fill takes a copy's bytes only if all it reads is that copy's, and
     /// nothing wrote over them in between.
     #[test]
     fn fills_take_the_bytes_of_the_copy_in_front() {
-        let found = |s: &Standing, src, len| s.fill((9, 9), src, len).map(|f: Forward| (f.copy, f.at));
+        let found =
+            |s: &Standing, src, len| s.fill((9, 9), src, len).map(|f: Forward| (f.copy, f.at));
         let mut s = Standing::default();
         assert_eq!(found(&s, 2000, 8), None);
         s.copy((0, 1), 2000, 64, true);
@@ -1048,27 +1199,46 @@ mod tests {
         let slot = shown.clone();
         let raw = shown.as_raw() as usize;
         let mut first = Vec::new();
-        super::placed_back_with(vec![(shown, SIZE)], true, |out| first.extend(out.iter().map(|(b, _)| b.as_raw() as usize)));
+        super::placed_back_with(vec![(shown, SIZE)], true, |out| {
+            first.extend(out.iter().map(|(b, _)| b.as_raw() as usize))
+        });
         assert!(!first.contains(&raw), "kept aside while the slot shows it");
         drop(slot);
         let other = host.uav_buffer(SIZE).expect("a buffer");
         let other_raw = other.as_raw() as usize;
         let mut second = Vec::new();
-        super::placed_back_with(vec![(other, SIZE)], true, |out| second.extend(out.iter().map(|(b, _)| b.as_raw() as usize)));
-        assert!(second.contains(&other_raw), "one no slot shows goes back at once");
-        assert!(second.contains(&raw), "the slot let it go: back to the pool");
+        super::placed_back_with(vec![(other, SIZE)], true, |out| {
+            second.extend(out.iter().map(|(b, _)| b.as_raw() as usize))
+        });
+        assert!(
+            second.contains(&other_raw),
+            "one no slot shows goes back at once"
+        );
+        assert!(
+            second.contains(&raw),
+            "the slot let it go: back to the pool"
+        );
     }
 
     #[test]
     fn place_constant_reads_what_place_copy_wrote() {
-        use crate::memcalls::sys::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc, VirtualFree};
+        use crate::memcalls::sys::{
+            MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc, VirtualFree,
+        };
         let _one = crate::watch::one_view_test();
         let Some(host) = super::host() else {
             return;
         };
         const LEN: usize = 64 << 10;
         // SAFETY: fresh 64 KiB page-aligned allocation for the test.
-        let base = unsafe { VirtualAlloc(std::ptr::null(), LEN, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) } as usize;
+        let base = unsafe {
+            VirtualAlloc(
+                std::ptr::null(),
+                LEN,
+                MEM_RESERVE | MEM_COMMIT,
+                PAGE_READWRITE,
+            )
+        } as usize;
         assert!(base != 0);
         // Initialize source bytes outside the destination range.
         let src = base + 4096;
@@ -1087,11 +1257,21 @@ mod tests {
         assert!(list.place_constant(dst - 16, 64).is_none());
         assert!(list.place_constant(dst + 480, 64).is_none());
         assert!(list.place_constant(base + 16384, 64).is_none());
-        let (buf1, gpu1) = list.place_constant(dst, 256).expect("first slice inside placed copy");
-        let (buf2, gpu2) = list.place_constant(dst + 256, 256).expect("second slice inside placed copy");
+        let (buf1, gpu1) = list
+            .place_constant(dst, 256)
+            .expect("first slice inside placed copy");
+        let (buf2, gpu2) = list
+            .place_constant(dst + 256, 256)
+            .expect("second slice inside placed copy");
         assert_eq!(gpu1 % 256, 0);
         assert_eq!(gpu2 % 256, 0);
-        assert!(!list.deferred().copies.iter().any(|s| matches!(s, super::Step::Fill(..))));
+        assert!(
+            !list
+                .deferred()
+                .copies
+                .iter()
+                .any(|s| matches!(s, super::Step::Fill(..)))
+        );
 
         let (out, out_ptr) = host.shared_buffer(512).unwrap();
         // SAFETY: `list` is open; offsets match `gpu1`/`gpu2` inside `buf1`/`buf2`.
@@ -1120,9 +1300,11 @@ mod tests {
     /// still holds (a descriptor slot that shows the constants) is let go as before.
     #[test]
     fn placed_constants_buffers_go_back_to_the_card_pool_once_their_list_has_run() {
+        use crate::memcalls::sys::{
+            MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc, VirtualFree,
+        };
         use std::sync::atomic::Ordering;
         use windows::core::Interface;
-        use crate::memcalls::sys::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc, VirtualFree};
         let _one = crate::watch::one_view_test();
         let Some(host) = super::host() else {
             return;
@@ -1136,13 +1318,21 @@ mod tests {
         const BUCKET: u64 = 256 << 10;
         assert_eq!(super::uav_pool::uav_bucket_size(N as u64), BUCKET);
         // SAFETY: a fresh page-aligned allocation for the test.
-        let base = unsafe { VirtualAlloc(std::ptr::null(), LEN, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) } as usize;
+        let base = unsafe {
+            VirtualAlloc(
+                std::ptr::null(),
+                LEN,
+                MEM_RESERVE | MEM_COMMIT,
+                PAGE_READWRITE,
+            )
+        } as usize;
         assert!(base != 0);
         let (src, dst) = (base + 4096, base + (512 << 10));
         // SAFETY: `src..src + N` is committed read-write memory.
         unsafe { std::ptr::write_bytes(src as *mut u8, 0x5a, N) };
         crate::shadow::register(0x501a_ce02, base as u64, LEN as u64);
-        let _shadow = crate::shadow::find(dst as u64, N as u64).expect("a host copy of the registered buffer");
+        let _shadow = crate::shadow::find(dst as u64, N as u64)
+            .expect("a host copy of the registered buffer");
         let list = host.new_list().unwrap();
         assert!(list.place_copy(dst, src, N));
         let (held, _) = list.place_constant(dst, N).expect("the first snapshot");
@@ -1151,21 +1341,36 @@ mod tests {
         let (held_raw, freed_raw) = (held.as_raw() as usize, freed.as_raw() as usize);
         assert_ne!(held_raw, freed_raw);
         // SAFETY: live buffers.
-        assert_eq!(unsafe { (held.GetDesc().Width, freed.GetDesc().Width) }, (BUCKET, BUCKET));
+        assert_eq!(
+            unsafe { (held.GetDesc().Width, freed.GetDesc().Width) },
+            (BUCKET, BUCKET)
+        );
         // `held` stands for a descriptor slot that still shows its constants.
         drop(freed);
         list.close();
         host.execute(&[&list]);
-        assert_eq!(host.log_messages(), None, "both moved back to common at the close");
+        assert_eq!(
+            host.log_messages(),
+            None,
+            "both moved back to common at the close"
+        );
         list.reset();
         // (Back once every submission started before has finished.)
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while !super::uav_pool::spare_holds(freed_raw, BUCKET) && std::time::Instant::now() < deadline {
+        while !super::uav_pool::spare_holds(freed_raw, BUCKET)
+            && std::time::Instant::now() < deadline
+        {
             super::uav_pool::drain_retired_uavs(super::FINISHED.load(Ordering::Acquire));
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
-        assert!(super::uav_pool::spare_holds(freed_raw, BUCKET), "the one nothing holds is back in the pool");
-        assert!(!super::uav_pool::spare_holds(held_raw, BUCKET), "the one a slot holds is not");
+        assert!(
+            super::uav_pool::spare_holds(freed_raw, BUCKET),
+            "the one nothing holds is back in the pool"
+        );
+        assert!(
+            !super::uav_pool::spare_holds(held_raw, BUCKET),
+            "the one a slot holds is not"
+        );
         drop(held);
         crate::shadow::unregister(0x501a_ce02, base as u64);
         // SAFETY: `base` was allocated with `VirtualAlloc` and `list` has finished.

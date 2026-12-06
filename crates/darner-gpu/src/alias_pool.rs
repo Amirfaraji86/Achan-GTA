@@ -34,7 +34,8 @@ const SLOTS: usize = 8;
 
 /// The pool's ranges, start and end (0, 0: free), read without a lock by
 /// the fault handler; written under [`WRITE`].
-static RANGES: [(AtomicUsize, AtomicUsize); SLOTS] = [const { (AtomicUsize::new(0), AtomicUsize::new(0)) }; SLOTS];
+static RANGES: [(AtomicUsize, AtomicUsize); SLOTS] =
+    [const { (AtomicUsize::new(0), AtomicUsize::new(0)) }; SLOTS];
 static ANY: AtomicUsize = AtomicUsize::new(0);
 static WRITE: Mutex<()> = Mutex::new(());
 
@@ -77,7 +78,11 @@ pub fn reserved(at: usize, len: usize, kind: u32, flags: u64, protect: u32) {
             e.store(0, Ordering::Release);
             s.store(0, Ordering::Release);
             ANY.fetch_sub(1, Ordering::AcqRel);
-            tracing::info!(at = format_args!("{rs:#x}"), len = re - rs, "alias pool: a reservation of it ended");
+            tracing::info!(
+                at = format_args!("{rs:#x}"),
+                len = re - rs,
+                "alias pool: a reservation of it ended"
+            );
         }
     }
     if !pool {
@@ -88,7 +93,11 @@ pub fn reserved(at: usize, len: usize, kind: u32, flags: u64, protect: u32) {
         e.store(end, Ordering::Release);
         ANY.fetch_add(1, Ordering::AcqRel);
         install();
-        tracing::info!(at = format_args!("{at:#x}"), mb = len >> 20, "alias pool reserved: its views stay uncommitted (DARNER_ALIAS_ON_CARD)");
+        tracing::info!(
+            at = format_args!("{at:#x}"),
+            mb = len >> 20,
+            "alias pool reserved: its views stay uncommitted (DARNER_ALIAS_ON_CARD)"
+        );
     }
 }
 
@@ -125,7 +134,10 @@ pub fn leave_uncommitted(at: usize, len: usize) -> bool {
 
 /// Mapped uncommitted, committed by an access: bytes.
 pub fn stats() -> (u64, u64) {
-    (STATS[0].load(Ordering::Relaxed), STATS[1].load(Ordering::Relaxed) * PAGE as u64)
+    (
+        STATS[0].load(Ordering::Relaxed),
+        STATS[1].load(Ordering::Relaxed) * PAGE as u64,
+    )
 }
 
 /// An access violation at `at` (`code`: where it came from, `write`: a
@@ -135,7 +147,8 @@ pub fn stats() -> (u64, u64) {
 /// sees our own copies' faults first).
 pub fn fault(at: usize, code: usize, write: bool) -> bool {
     use windows_sys::Win32::System::Memory::{
-        MEM_COMMIT, MEM_MAPPED, MEM_RESERVE, MEMORY_BASIC_INFORMATION, PAGE_READWRITE, VirtualAlloc, VirtualQuery,
+        MEM_COMMIT, MEM_MAPPED, MEM_RESERVE, MEMORY_BASIC_INFORMATION, PAGE_READWRITE,
+        VirtualAlloc, VirtualQuery,
     };
     if !in_pool(at, 1) {
         return false;
@@ -144,13 +157,21 @@ pub fn fault(at: usize, code: usize, write: bool) -> bool {
     // SAFETY: plain data filled in by the query.
     let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
     // SAFETY: queries our own address space into `info`.
-    let known = unsafe { VirtualQuery(page as *const _, &mut info, size_of::<MEMORY_BASIC_INFORMATION>()) } != 0;
+    let known = unsafe {
+        VirtualQuery(
+            page as *const _,
+            &mut info,
+            size_of::<MEMORY_BASIC_INFORMATION>(),
+        )
+    } != 0;
     if !known || info.Type != MEM_MAPPED || info.State != MEM_RESERVE {
         return false;
     }
     // The view is 64 KiB aligned and a multiple of 64 KiB long (physical
     // pages), so the page lies in it whole; else commit the 4 KiB page.
-    let (from, len) = if info.BaseAddress as usize <= page && page + PAGE <= info.BaseAddress as usize + info.RegionSize {
+    let (from, len) = if info.BaseAddress as usize <= page
+        && page + PAGE <= info.BaseAddress as usize + info.RegionSize
+    {
         (page, PAGE)
     } else {
         (at & !0xFFF, 0x1000)
@@ -176,15 +197,23 @@ pub fn fault(at: usize, code: usize, write: bool) -> bool {
 fn install() {
     use windows_sys::Win32::Foundation::{EXCEPTION_ACCESS_VIOLATION, NTSTATUS};
     use windows_sys::Win32::System::Diagnostics::Debug::{
-        AddVectoredExceptionHandler, EXCEPTION_CONTINUE_EXECUTION, EXCEPTION_CONTINUE_SEARCH, EXCEPTION_POINTERS,
+        AddVectoredExceptionHandler, EXCEPTION_CONTINUE_EXECUTION, EXCEPTION_CONTINUE_SEARCH,
+        EXCEPTION_POINTERS,
     };
     unsafe extern "system" fn touched(info: *mut EXCEPTION_POINTERS) -> i32 {
         // SAFETY: the system passes the exception being dispatched.
         let r = unsafe { &*(*info).ExceptionRecord };
-        if r.ExceptionCode != EXCEPTION_ACCESS_VIOLATION as NTSTATUS || r.NumberParameters < 2 || r.ExceptionInformation[0] > 1 {
+        if r.ExceptionCode != EXCEPTION_ACCESS_VIOLATION as NTSTATUS
+            || r.NumberParameters < 2
+            || r.ExceptionInformation[0] > 1
+        {
             return EXCEPTION_CONTINUE_SEARCH;
         }
-        if fault(r.ExceptionInformation[1], r.ExceptionAddress as usize, r.ExceptionInformation[0] == 1) {
+        if fault(
+            r.ExceptionInformation[1],
+            r.ExceptionAddress as usize,
+            r.ExceptionInformation[0] == 1,
+        ) {
             EXCEPTION_CONTINUE_EXECUTION
         } else {
             EXCEPTION_CONTINUE_SEARCH
@@ -234,13 +263,20 @@ mod tests {
     fn an_access_commits_a_reserved_view_page() {
         use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
         use windows_sys::Win32::System::Memory::{
-            CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFile, PAGE_READWRITE, SEC_RESERVE, UnmapViewOfFile,
-            MEMORY_MAPPED_VIEW_ADDRESS,
+            CreateFileMappingW, FILE_MAP_WRITE, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile,
+            PAGE_READWRITE, SEC_RESERVE, UnmapViewOfFile,
         };
         const SIZE: usize = 4 * PAGE;
         // SAFETY: a new pagefile section, reserved.
         let section = unsafe {
-            CreateFileMappingW(INVALID_HANDLE_VALUE, std::ptr::null(), PAGE_READWRITE | SEC_RESERVE, 0, SIZE as u32, std::ptr::null())
+            CreateFileMappingW(
+                INVALID_HANDLE_VALUE,
+                std::ptr::null(),
+                PAGE_READWRITE | SEC_RESERVE,
+                0,
+                SIZE as u32,
+                std::ptr::null(),
+            )
         };
         assert!(!section.is_null());
         // SAFETY: a view of the whole section.
@@ -252,12 +288,17 @@ mod tests {
         let before = stats().1;
         // SAFETY: the view's second page, reserved: the fault commits it.
         unsafe { std::ptr::write_volatile((view + PAGE + 8) as *mut u32, 7) };
-        assert_eq!(unsafe { std::ptr::read_volatile((view + PAGE + 8) as *const u32) }, 7);
+        assert_eq!(
+            unsafe { std::ptr::read_volatile((view + PAGE + 8) as *const u32) },
+            7
+        );
         assert!(stats().1 > before);
         reserved(view, SIZE, 0x2000, 0, 0x4);
         // SAFETY: our view and section.
         unsafe {
-            UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: view as *mut _ });
+            UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS {
+                Value: view as *mut _,
+            });
             windows_sys::Win32::Foundation::CloseHandle(section);
         }
     }

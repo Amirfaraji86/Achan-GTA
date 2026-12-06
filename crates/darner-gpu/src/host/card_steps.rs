@@ -80,12 +80,14 @@ use crate::shadow::Shadow;
 /// host copies in the card's own memory: see [`three`].
 pub(super) fn stage() -> u32 {
     static STAGE: OnceLock<u32> = OnceLock::new();
-    *STAGE.get_or_init(|| match std::env::var("DARNER_CARD_STEPS").ok().as_deref() {
-        Some("1") => 1,
-        Some("2") => 2,
-        Some("3") => 3,
-        _ => 0,
-    })
+    *STAGE.get_or_init(
+        || match std::env::var("DARNER_CARD_STEPS").ok().as_deref() {
+            Some("1") => 1,
+            Some("2") => 2,
+            Some("3") => 3,
+            _ => 0,
+        },
+    )
 }
 
 /// `DARNER_CARD_STEPS=3`: the title's buffer copies left to submission (`Step::Copy`, those
@@ -166,7 +168,8 @@ const R3_SELF: &str = "source and destination overlap";
 const R3_NONE: &str = "a side has no host copy that holds all of it";
 const R3_IN_PLACE: &str = "a side's host copy is title memory in place";
 const R3_PC: &str = "a side's host copy has no side in the card's memory";
-const R3_SYSTEM: &str = "a side's card side is in the PC's memory (DARNER_CARD_ALL second side, spilled arena)";
+const R3_SYSTEM: &str =
+    "a side's card side is in the PC's memory (DARNER_CARD_ALL second side, spilled arena)";
 const R3_STAYS: &str = "what the card writes at the destination stays on the card (write-combined, unified back, card-owned)";
 const R3_FLIGHTS: &str = "flights in the air may write its bytes";
 const R3_HEAP: &str = "the destination is in a descriptor heap (its records are read on the CPU)";
@@ -176,7 +179,8 @@ const R3_OVERLAP: &str = "another buffer copy of the submission writes its bytes
 const R3_WRITTEN: &str = "a copy at its place in a list writes its bytes";
 const R3_READ_BEHIND: &str = "a step behind it reads the destination on the CPU (texture, vertices, fill, copy at its place)";
 const R3_REFRESHED: &str = "another host copy of the destination is refreshed behind it";
-const R3_TEXTURE: &str = "the destination is under a placed texture (the texture pass reads it apart from the steps)";
+const R3_TEXTURE: &str =
+    "the destination is under a placed texture (the texture pass reads it apart from the steps)";
 const R3_BUFFERS: &str = "a card buffer is read by one copy on the card and written by another";
 
 /// Which of `cands` (copies of `does` that stage 2 did not take, nor flights hold up) [`three`]
@@ -188,7 +192,11 @@ const R3_BUFFERS: &str = "a card buffer is read by one copy on the card and writ
 /// landing); a step ahead that reads a destination reads it before the copy either way (on the
 /// CPU, title memory as it is; on the card, stage 2's copies are recorded first). Reads of a
 /// source by others change nothing. Two taken copies never meet but where both only read.
-fn pick3(does: &[Does], cands: &[Cand], mut texture: impl FnMut(usize, usize) -> bool) -> Vec<Result<(), &'static str>> {
+fn pick3(
+    does: &[Does],
+    cands: &[Cand],
+    mut texture: impl FnMut(usize, usize) -> bool,
+) -> Vec<Result<(), &'static str>> {
     if does.iter().any(|d| matches!(d, Does::Run)) {
         return vec![Err(R3_RUN); cands.len()];
     }
@@ -237,13 +245,22 @@ fn pick3(does: &[Does], cands: &[Cand], mut texture: impl FnMut(usize, usize) ->
                 }
                 let behind = j > c.i;
                 match *d {
-                    Does::Copy { dst: d2, src: s2, len: n, .. } => {
+                    Does::Copy {
+                        dst: d2,
+                        src: s2,
+                        len: n,
+                        ..
+                    } => {
                         let (r, w) = ((s2, s2 + n), (d2, d2 + n));
                         if meet(w, from) || meet(w, to) || behind && meet(r, to) {
                             return Err(R3_OVERLAP);
                         }
                     }
-                    Does::Placed { dst: d2, src: s2, len: n } => {
+                    Does::Placed {
+                        dst: d2,
+                        src: s2,
+                        len: n,
+                    } => {
                         let (r, w) = ((s2, s2 + n), (d2, d2 + n));
                         if meet(w, from) || meet(w, to) {
                             return Err(R3_WRITTEN);
@@ -252,9 +269,17 @@ fn pick3(does: &[Does], cands: &[Cand], mut texture: impl FnMut(usize, usize) ->
                             return Err(R3_READ_BEHIND);
                         }
                     }
-                    Does::Fill { src: s2, len: n, .. } if behind && meet((s2, s2 + n), to) => return Err(R3_READ_BEHIND),
-                    Does::Read { from: a, to: b, .. } if behind && meet((a, b), to) => return Err(R3_READ_BEHIND),
-                    Does::Refresh { shadow, from: a, to: b } if behind && shadow != c.dst_copy && meet((a, b), to) => {
+                    Does::Fill {
+                        src: s2, len: n, ..
+                    } if behind && meet((s2, s2 + n), to) => return Err(R3_READ_BEHIND),
+                    Does::Read { from: a, to: b, .. } if behind && meet((a, b), to) => {
+                        return Err(R3_READ_BEHIND);
+                    }
+                    Does::Refresh {
+                        shadow,
+                        from: a,
+                        to: b,
+                    } if behind && shadow != c.dst_copy && meet((a, b), to) => {
                         return Err(R3_REFRESHED);
                     }
                     _ => {}
@@ -279,7 +304,8 @@ fn pick3(does: &[Does], cands: &[Cand], mut texture: impl FnMut(usize, usize) ->
 
 /// Since the last line ([`log3`]): copies [`three`] did on the card and their bytes, those it
 /// looked at, and the frames counted; why the others were left to the CPU.
-static THREE: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
+static THREE: [std::sync::atomic::AtomicU64; 4] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 4];
 static THREE_REFUSED: Mutex<Vec<(&'static str, u64)>> = Mutex::new(Vec::new());
 
 fn count3(why: &'static str) {
@@ -300,7 +326,10 @@ fn log3(frames: f64) {
     THREE[3].store(0, Ordering::Relaxed);
     let [done, bytes, looked] = [0, 1, 2].map(|i| THREE[i].swap(0, Ordering::Relaxed));
     let refused = std::mem::take(&mut *THREE_REFUSED.lock().unwrap_or_else(|e| e.into_inner()));
-    let why: Vec<String> = refused.iter().map(|(why, n)| format!("{n} {why}")).collect();
+    let why: Vec<String> = refused
+        .iter()
+        .map(|(why, n)| format!("{n} {why}"))
+        .collect();
     // (Taken by the plan, then left with their submission when it was refused whole: a
     // refusal named on the submissions' line, or the list or buffer of ours not had.)
     let whole = looked.saturating_sub(done + refused.iter().map(|(_, n)| n).sum::<u64>());
@@ -308,7 +337,11 @@ fn log3(frames: f64) {
         "buffer copies on the card (DARNER_CARD_STEPS=3), in the last {seen} frames: {done} of {looked} looked at, {:.1} MB, \
          not copied in title memory, refreshed or sent; left to the CPU: {whole} with their submission, {}",
         bytes as f64 / 1e6,
-        if why.is_empty() { "no other".to_string() } else { why.join("; ") },
+        if why.is_empty() {
+            "no other".to_string()
+        } else {
+            why.join("; ")
+        },
     );
 }
 
@@ -337,12 +370,18 @@ fn side3(at: usize, len: usize) -> (Side, Option<Arc<Shadow>>) {
 /// Records [`three`]'s copies (destination buffer and offset, source buffer and offset, bytes)
 /// into `list` (open), after whatever it holds: every buffer in the common state before and
 /// after, what shaders of earlier lists wrote to them seen first.
-fn record3(list: &ID3D12GraphicsCommandList, copies: &[(&ID3D12Resource, u64, &ID3D12Resource, u64, u64)]) {
+fn record3(
+    list: &ID3D12GraphicsCommandList,
+    copies: &[(&ID3D12Resource, u64, &ID3D12Resource, u64, u64)],
+) {
     if copies.is_empty() {
         return;
     }
     let common = D3D12_RESOURCE_STATE_COMMON;
-    let (source, dest) = (D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
+    let (source, dest) = (
+        D3D12_RESOURCE_STATE_COPY_SOURCE,
+        D3D12_RESOURCE_STATE_COPY_DEST,
+    );
     let mut sources: Vec<&ID3D12Resource> = Vec::new();
     let mut dests: Vec<&ID3D12Resource> = Vec::new();
     for &(to, _, from, _, _) in copies {
@@ -366,7 +405,8 @@ fn record3(list: &ID3D12GraphicsCommandList, copies: &[(&ID3D12Resource, u64, &I
     // SAFETY: an open list; live buffers ([`pick3`]: no buffer is both a source and a
     // destination here), the ranges inside them.
     unsafe {
-        let uav = crate::host::scoped_uav_barriers(sources.iter().copied().chain(dests.iter().copied()));
+        let uav =
+            crate::host::scoped_uav_barriers(sources.iter().copied().chain(dests.iter().copied()));
         if !uav.is_empty() {
             crate::barstat::rb(list, &uav);
         }
@@ -464,19 +504,33 @@ fn read_behind_placed(does: &mut [Does], written: &[(usize, usize)]) -> usize {
     }
     let mut moved = 0;
     for i in 0..does.len() {
-        let Does::Fill { src, len, asked, to: true, slot } = does[i] else {
+        let Does::Fill {
+            src,
+            len,
+            asked,
+            to: true,
+            slot,
+        } = does[i]
+        else {
             continue;
         };
         // From the fill back: each copy at its place whose bytes it reads (a copy may read
         // what one ahead of it wrote).
         let (mut at, mut before, mut waits) = (src, i, asked);
         let found = loop {
-            let Some(&(p, to, from)) = placed.iter().rev().find(|&&(p, to, _)| p < before && meet(to, (at, at + len))) else {
+            let Some(&(p, to, from)) = placed
+                .iter()
+                .rev()
+                .find(|&&(p, to, _)| p < before && meet(to, (at, at + len)))
+            else {
                 break before < i;
             };
             let copies = &does[p + 1..before];
-            let between =
-                |range: (usize, usize)| copies.iter().any(|d| matches!(*d, Does::Copy { dst, len: n, .. } if meet((dst, dst + n), range)));
+            let between = |range: (usize, usize)| {
+                copies.iter().any(
+                    |d| matches!(*d, Does::Copy { dst, len: n, .. } if meet((dst, dst + n), range)),
+                )
+            };
             if at < to.0 || at + len > to.1 || between((at, at + len)) {
                 break false;
             }
@@ -489,7 +543,13 @@ fn read_behind_placed(does: &mut [Does], written: &[(usize, usize)]) -> usize {
         // (Nothing in the air writes any of it: title memory has the copy's bytes, the CPU's
         // fill reads them there.)
         if found && waits {
-            does[i] = Does::Fill { src: at, len, asked: true, to: true, slot };
+            does[i] = Does::Fill {
+                src: at,
+                len,
+                asked: true,
+                to: true,
+                slot,
+            };
             moved += 1;
         }
     }
@@ -501,7 +561,8 @@ fn read_behind_placed(does: &mut [Does], written: &[(usize, usize)]) -> usize {
 
 /// Why a submission whose fills read where a copy at its place does ([`read_behind_placed`]) is
 /// refused all the same.
-const PLACED_READER: &str = "a step other than a fill done on the card reads what a copy at its place writes";
+const PLACED_READER: &str =
+    "a step other than a fill done on the card reads what a copy at its place writes";
 
 /// Whether a step reads the destination of a copy at its place whose source or destination
 /// flights may write: title memory does not hold that copy's bytes until they have landed
@@ -521,7 +582,9 @@ fn placed_read_on_cpu(does: &[Does], written: &[(usize, usize)]) -> bool {
         let to = (dst, dst + len);
         does.iter().enumerate().any(|(i, r)| match *r {
             Does::Read { from, to: end, .. } => meet((from, end), to),
-            Does::Copy { src, len: n, .. } | Does::Fill { src, len: n, .. } => meet((src, src + n), to),
+            Does::Copy { src, len: n, .. } | Does::Fill { src, len: n, .. } => {
+                meet((src, src + n), to)
+            }
             Does::Placed { src, len: n, .. } => i != p && meet((src, src + n), to),
             _ => false,
         })
@@ -529,7 +592,8 @@ fn placed_read_on_cpu(does: &[Does], written: &[(usize, usize)]) -> bool {
 }
 
 /// Why [`Host::take_steps`] refuses for [`placed_source_written`].
-const PLACED_SOURCE: &str = "a copy at its place takes its source on the CPU where flights may write";
+const PLACED_SOURCE: &str =
+    "a copy at its place takes its source on the CPU where flights may write";
 
 /// Whether a copy at its place in `runs` takes its source's bytes on the CPU (into its
 /// list's upload memory, `place::Placed::prepare`) where flights may write (`written`):
@@ -538,15 +602,15 @@ const PLACED_SOURCE: &str = "a copy at its place takes its source on the CPU whe
 /// landing puts it into title memory as the card's.
 fn placed_source_written(written: &[(usize, usize)], runs: &[&HostList]) -> bool {
     runs.iter().any(|list| {
-        list.deferred()
-            .copies
-            .iter()
-            .any(|step| matches!(step, Step::Placed(p) if matches!(p.waits(written), place::Waits::Yes)))
+        list.deferred().copies.iter().any(
+            |step| matches!(step, Step::Placed(p) if matches!(p.waits(written), place::Waits::Yes)),
+        )
     })
 }
 
 /// Why [`plan`] refuses for [`place`].
-const BEHIND_PLACED: &str = "a copy at its place in a list writes what it reads, or reads or writes what it writes";
+const BEHIND_PLACED: &str =
+    "a copy at its place in a list writes what it reads, or reads or writes what it writes";
 
 /// The bytes of our buffer between reading and writing: what one submission
 /// may do this way (each place read once, however many fills take it).
@@ -564,7 +628,12 @@ const MOST: usize = 12288;
 /// refresh of the host copy already covers those gaps.
 fn join_gap() -> usize {
     static GAP: OnceLock<usize> = OnceLock::new();
-    *GAP.get_or_init(|| std::env::var("DARNER_CARD_STEPS_JOIN").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0))
+    *GAP.get_or_init(|| {
+        std::env::var("DARNER_CARD_STEPS_JOIN")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(0)
+    })
 }
 
 /// A range of a host copy that steps read, and where it goes in the buffer
@@ -617,7 +686,9 @@ fn lay_out(places: &mut [Place], gap: usize) -> Vec<Span> {
         let joins = open
             && mirrored
             && spans.last().is_some_and(|s| {
-                places[s.first].from == p.from && s.level == p.level && p.src.saturating_sub(s.src + s.len) <= gap
+                places[s.first].from == p.from
+                    && s.level == p.level
+                    && p.src.saturating_sub(s.src + s.len) <= gap
             });
         if joins {
             let s = spans.last_mut().unwrap_or_else(|| unreachable!());
@@ -626,9 +697,19 @@ fn lay_out(places: &mut [Place], gap: usize) -> Vec<Span> {
             end = end.max(s.at + s.len as u64);
         } else {
             let base = end.next_multiple_of(256);
-            let at = if mirrored { base + (p.src % 256) as u64 } else { base };
+            let at = if mirrored {
+                base + (p.src % 256) as u64
+            } else {
+                base
+            };
             places[i].at = at;
-            spans.push(Span { first: i, src: p.src, len: p.len, level: p.level, at });
+            spans.push(Span {
+                first: i,
+                src: p.src,
+                len: p.len,
+                level: p.level,
+                at,
+            });
             end = at + p.len as u64;
             open = mirrored;
         }
@@ -788,7 +869,8 @@ impl Seen {
     /// The same with both spans, once for each.
     #[cfg(feature = "diagnostics")]
     fn named(&self) -> &'static str {
-        static NAMED: Mutex<Option<std::collections::HashMap<Seen, &'static str>>> = Mutex::new(None);
+        static NAMED: Mutex<Option<std::collections::HashMap<Seen, &'static str>>> =
+            Mutex::new(None);
         let mut named = NAMED.lock().unwrap_or_else(|e| e.into_inner());
         let named = named.get_or_insert_with(Default::default);
         if let Some(why) = named.get(self) {
@@ -802,7 +884,9 @@ impl Seen {
             format!("{READ_ON_CPU}; the copy into {start:#x}+{len:#x}")
         } else {
             let (other, other_len) = self.other;
-            format!("{REFRESHED}; the copy into {start:#x}+{len:#x}, the one refreshed {other:#x}+{other_len:#x}")
+            format!(
+                "{REFRESHED}; the copy into {start:#x}+{len:#x}, the one refreshed {other:#x}+{other_len:#x}"
+            )
         };
         let why: &'static str = Box::leak(why.into_boxed_str());
         named.insert(*self, why);
@@ -813,7 +897,11 @@ impl Seen {
 /// [`copied_read`]: the first such read. With `forwards` a refresh that can
 /// be given the copy's bytes on the card ([`forward_on`]) is not one, and is
 /// added to them.
-fn copied_reads(copies: &[Writer], runs: &[&HostList], mut forwards: Option<&mut Vec<Forward>>) -> Option<Seen> {
+fn copied_reads(
+    copies: &[Writer],
+    runs: &[&HostList],
+    mut forwards: Option<&mut Vec<Forward>>,
+) -> Option<Seen> {
     if copies.is_empty() {
         return None;
     }
@@ -822,14 +910,23 @@ fn copied_reads(copies: &[Writer], runs: &[&HostList], mut forwards: Option<&mut
         for step in list.deferred().copies.iter() {
             match step {
                 Step::Refresh(shadow, at, len) => {
-                    for w in copies.iter().filter(|w| meet((w.from, w.to), (*at, *at + *len))) {
+                    for w in copies
+                        .iter()
+                        .filter(|w| meet((w.from, w.to), (*at, *at + *len)))
+                    {
                         if w.shadow.as_ref().is_some_and(|s| Arc::ptr_eq(s, shadow)) {
                             continue;
                         }
                         let (start, size) = shadow.span();
-                        let (from, to) = (w.from.max(*at).max(start as usize), w.to.min(*at + *len).min((start + size) as usize));
+                        let (from, to) = (
+                            w.from.max(*at).max(start as usize),
+                            w.to.min(*at + *len).min((start + size) as usize),
+                        );
                         if let (Some(forwards), Some(copy)) = (forwards.as_deref_mut(), &w.shadow)
-                            && (from >= to || (!shadow.carded() && !shadow.in_place() && !shadow.writes_pending_in(from, to)))
+                            && (from >= to
+                                || (!shadow.carded()
+                                    && !shadow.in_place()
+                                    && !shadow.writes_pending_in(from, to)))
                         {
                             if from < to {
                                 forwards.push(Forward {
@@ -858,7 +955,10 @@ fn copied_reads(copies: &[Writer], runs: &[&HostList], mut forwards: Option<&mut
                     }
                 }
                 Step::Plane((at, len), _) => {
-                    if let Some(w) = copies.iter().find(|w| meet((w.from, w.to), (*at, at.saturating_add(*len)))) {
+                    if let Some(w) = copies
+                        .iter()
+                        .find(|w| meet((w.from, w.to), (*at, at.saturating_add(*len))))
+                    {
                         return Some(Seen {
                             host: true,
                             copy: span(w),
@@ -876,20 +976,36 @@ fn copied_reads(copies: &[Writer], runs: &[&HostList], mut forwards: Option<&mut
 /// Since the last frame-rate line: submissions refused for a copy done on
 /// the card refreshed through another host copy, for one read on the CPU;
 /// copies brought into another host copy ([`forward_on`]), their bytes.
-static COPIED: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
+static COPIED: [std::sync::atomic::AtomicU64; 4] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 4];
 
 /// What a step of a submission does to title memory, as the plan sees it.
 /// `asked`: flights in the air stop it from being done on the CPU now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Does {
-    Copy { dst: usize, src: usize, len: usize, asked: bool },
+    Copy {
+        dst: usize,
+        src: usize,
+        len: usize,
+        asked: bool,
+    },
     /// `to`: its memory can be given the bytes on the card; `slot`: through a
     /// descriptor slot (`FillTo::Slot`, needed by [`served_fills`]).
-    Fill { src: usize, len: usize, asked: bool, to: bool, slot: bool },
+    Fill {
+        src: usize,
+        len: usize,
+        asked: bool,
+        to: bool,
+        slot: bool,
+    },
     /// Another read on the CPU (a texture, vertices expanded).
     Read { from: usize, to: usize, asked: bool },
     /// A refresh of a host copy (named by its address).
-    Refresh { shadow: usize, from: usize, to: usize },
+    Refresh {
+        shadow: usize,
+        from: usize,
+        to: usize,
+    },
     /// A copy that its list does on the card ([`place`]).
     Placed { dst: usize, src: usize, len: usize },
     /// Anything, anywhere.
@@ -944,8 +1060,12 @@ fn plan_with(
     served: &mut Vec<(usize, usize)>,
 ) -> Result<Vec<(usize, u32)>, &'static str> {
     let takes = |d: &Does| match *d {
-        Does::Copy { .. } if stage < 2 => Err("a buffer copy (DARNER_CARD_STEPS=2 does it on the card)"),
-        Does::Fill { to: false, .. } => Err("a fill of memory the card cannot be given the bytes of"),
+        Does::Copy { .. } if stage < 2 => {
+            Err("a buffer copy (DARNER_CARD_STEPS=2 does it on the card)")
+        }
+        Does::Fill { to: false, .. } => {
+            Err("a fill of memory the card cannot be given the bytes of")
+        }
         _ => Ok(()),
     };
     let mut taken = vec![false; does.len()];
@@ -1005,12 +1125,16 @@ fn plan_with(
     // behind it that read or write its bytes.
     for (p, d) in does.iter().enumerate() {
         if let Does::Placed { dst, src, len } = *d
-            && (touched(&read, (dst, dst + len)) || touched(&written, (dst, dst + len)) || touched(&written, (src, src + len)))
+            && (touched(&read, (dst, dst + len))
+                || touched(&written, (dst, dst + len))
+                || touched(&written, (src, src + len)))
         {
             let (to, from) = ((dst, dst + len), (src, src + len));
             let in_the_way = |i: usize| {
                 !given[i]
-                    && reads_writes(&does[i]).is_some_and(|(r, w)| meet(r, to) || w.0 < w.1 && (meet(w, to) || meet(w, from)))
+                    && reads_writes(&does[i]).is_some_and(|(r, w)| {
+                        meet(r, to) || w.0 < w.1 && (meet(w, to) || meet(w, from))
+                    })
             };
             let found = (p + 1..does.len()).find(|&i| taken[i] && in_the_way(i));
             *behind = found.map(|i| (p, i));
@@ -1037,7 +1161,9 @@ fn plan_with(
                 return Err("a texture or expanded vertices read what it writes");
             }
             Does::Fill { src, len, .. } if touched(&behind, (src, src + len)) => {
-                return Err("a fill of memory the card cannot be given the bytes of reads what it writes");
+                return Err(
+                    "a fill of memory the card cannot be given the bytes of reads what it writes",
+                );
             }
             _ => {}
         }
@@ -1054,8 +1180,11 @@ fn plan_with(
         let mut level = 0;
         // Behind what writes what this reads or writes, and, if this
         // writes, behind what reads it.
-        let ahead: Box<dyn Iterator<Item = usize>> =
-            if writes { Box::new(0..out.len()) } else { Box::new(copies.iter().copied()) };
+        let ahead: Box<dyn Iterator<Item = usize>> = if writes {
+            Box::new(0..out.len())
+        } else {
+            Box::new(copies.iter().copied())
+        };
         for k in ahead {
             let (j, at): (usize, u32) = out[k];
             let Some((jr, jw)) = reads_writes(&does[j]) else {
@@ -1105,7 +1234,13 @@ fn served_fills(does: &[Does], taken: &[bool], served: &mut Vec<(usize, usize)>)
         return;
     }
     for (i, d) in does.iter().enumerate() {
-        let Does::Fill { src, len, slot: true, .. } = *d else {
+        let Does::Fill {
+            src,
+            len,
+            slot: true,
+            ..
+        } = *d
+        else {
             continue;
         };
         let reads = (src, src + len);
@@ -1114,7 +1249,10 @@ fn served_fills(does: &[Does], taken: &[bool], served: &mut Vec<(usize, usize)>)
         }
         // The last copy at its place ahead of it that writes any of its
         // bytes; one that cannot serve leaves it where it was.
-        let last = placed.iter().rev().find(|&&(p, to, _)| p < i && meet(to, reads));
+        let last = placed
+            .iter()
+            .rev()
+            .find(|&&(p, to, _)| p < i && meet(to, reads));
         if let Some(&(p, to, true)) = last
             && to.0 <= reads.0
             && reads.1 <= to.1
@@ -1128,7 +1266,11 @@ fn served_fills(does: &[Does], taken: &[bool], served: &mut Vec<(usize, usize)>)
 /// date in `[from, to)`.
 fn elsewhere(does: &[Does], shadow: usize, from: usize, to: usize) -> bool {
     does.iter().any(|d| match *d {
-        Does::Refresh { shadow: s, from: a, to: b } => s != shadow && meet((a, b), (from, to)),
+        Does::Refresh {
+            shadow: s,
+            from: a,
+            to: b,
+        } => s != shadow && meet((a, b), (from, to)),
         _ => false,
     })
 }
@@ -1141,7 +1283,9 @@ fn holder(writers: &[Writer], from: usize, to: usize) -> Result<Arc<Shadow>, &'s
     for w in writers.iter().filter(|w| meet((w.from, w.to), (from, to))) {
         match (&w.shadow, found) {
             (None, _) => return Err("a read-back or a value behind a flight is written there"),
-            (Some(s), Some(f)) if !Arc::ptr_eq(s, f) => return Err("flights write it through two host copies"),
+            (Some(s), Some(f)) if !Arc::ptr_eq(s, f) => {
+                return Err("flights write it through two host copies");
+            }
             (Some(s), _) => found = Some(s),
         }
     }
@@ -1194,14 +1338,22 @@ fn does_of(written: &[(usize, usize)], runs: &[&HostList]) -> (Vec<Does>, Vec<(u
                     to: at.saturating_add(len),
                     asked: touches(written, at, at.saturating_add(len)),
                 },
-                &Step::Host(_, (from, to)) if from < to => Does::Read { from, to, asked: false },
+                &Step::Host(_, (from, to)) if from < to => Does::Read {
+                    from,
+                    to,
+                    asked: false,
+                },
                 Step::Refresh(shadow, at, len) => Does::Refresh {
                     shadow: Arc::as_ptr(shadow) as usize,
                     from: *at,
                     to: *at + *len,
                 },
                 Step::Run(_) => Does::Run,
-                Step::Placed(p) => Does::Placed { dst: p.dst, src: p.src, len: p.len },
+                Step::Placed(p) => Does::Placed {
+                    dst: p.dst,
+                    src: p.src,
+                    len: p.len,
+                },
                 Step::GpuWrite(..) | Step::GpuOwned(..) | Step::Host(..) => continue,
             });
             steps.push((std::ptr::from_ref::<HostList>(list) as usize, i));
@@ -1219,7 +1371,12 @@ pub(super) fn cut_for(runs: &[&HostList]) -> Option<usize> {
         return None;
     }
     // (Most submissions have none.)
-    let first = runs.iter().position(|l| l.deferred().copies.iter().any(|s| matches!(s, Step::Placed(_))))?;
+    let first = runs.iter().position(|l| {
+        l.deferred()
+            .copies
+            .iter()
+            .any(|s| matches!(s, Step::Placed(_)))
+    })?;
     if first + 1 == runs.len() {
         return None;
     }
@@ -1227,11 +1384,22 @@ pub(super) fn cut_for(runs: &[&HostList]) -> Option<usize> {
     blocked_by(&written, runs, false)?;
     let (does, steps) = does_of(&written, runs);
     let mut behind = None;
-    if plan_with(&does, stage(), true, placed_fills(), &mut behind, &mut Vec::new()) != Err(BEHIND_PLACED) {
+    if plan_with(
+        &does,
+        stage(),
+        true,
+        placed_fills(),
+        &mut behind,
+        &mut Vec::new(),
+    ) != Err(BEHIND_PLACED)
+    {
         return None;
     }
     let (placed, reader) = behind?;
-    let place = |i: usize| runs.iter().position(|l| std::ptr::from_ref::<HostList>(l) as usize == steps[i].0);
+    let place = |i: usize| {
+        runs.iter()
+            .position(|l| std::ptr::from_ref::<HostList>(l) as usize == steps[i].0)
+    };
     let cut = place(placed)? + 1;
     (place(reader)? >= cut).then_some(cut)
 }
@@ -1259,7 +1427,9 @@ type HashMap<K, V> = std::collections::HashMap<K, V, std::hash::BuildHasherDefau
 /// Where the bytes of the fill that is `step` (its list by address, its place
 /// in it) go.
 fn fill_to(runs: &[&HostList], step: (usize, usize)) -> Option<FillTo> {
-    let list = runs.iter().find(|l| std::ptr::from_ref::<HostList>(l) as usize == step.0)?;
+    let list = runs
+        .iter()
+        .find(|l| std::ptr::from_ref::<HostList>(l) as usize == step.0)?;
     match list.deferred().copies.get(step.1)? {
         Step::Fill(_, _, _, to) => to.clone(),
         _ => None,
@@ -1306,12 +1476,16 @@ fn show_placed(
             Some(FillTo::Slot(heap, index)) => Some((heap, index)),
             _ => None,
         };
-        let placed = runs.iter().find(|l| std::ptr::from_ref::<HostList>(l) as usize == steps[p].0).and_then(|list| {
-            match list.deferred().copies.get(steps[p].1) {
-                Some(Step::Placed(placed)) => Some((placed.shadow.clone(), matches!(placed.waits(written), place::Waits::Yes))),
+        let placed = runs
+            .iter()
+            .find(|l| std::ptr::from_ref::<HostList>(l) as usize == steps[p].0)
+            .and_then(|list| match list.deferred().copies.get(steps[p].1) {
+                Some(Step::Placed(placed)) => Some((
+                    placed.shadow.clone(),
+                    matches!(placed.waits(written), place::Waits::Yes),
+                )),
                 _ => None,
-            }
-        });
+            });
         let view = (len as u64).min(64 << 10).next_multiple_of(ALIGN);
         match (slot, placed) {
             (Some((heap, index)), Some((shadow, false)))
@@ -1320,7 +1494,13 @@ fn show_placed(
                     && shadow.offset(src as u64) + view <= shadow.width() =>
             {
                 let gpu = shadow.gpu(src as u64);
-                shown.push(Shown { heap, index, shadow, gpu, len: len as u32 });
+                shown.push(Shown {
+                    heap,
+                    index,
+                    shadow,
+                    gpu,
+                    len: len as u32,
+                });
             }
             _ => return Err("a fill behind a copy at its place cannot be shown that copy's bytes"),
         }
@@ -1365,7 +1545,10 @@ fn record(
     writes: &[(&ID3D12Resource, u64, u64, u64)],
 ) {
     let common = D3D12_RESOURCE_STATE_COMMON;
-    let (source, dest) = (D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
+    let (source, dest) = (
+        D3D12_RESOURCE_STATE_COPY_SOURCE,
+        D3D12_RESOURCE_STATE_COPY_DEST,
+    );
     let mut sources: Vec<&ID3D12Resource> = Vec::new();
     let mut dests: Vec<&ID3D12Resource> = Vec::new();
     for (all, list) in [(reads, &mut sources), (writes, &mut dests)] {
@@ -1378,8 +1561,13 @@ fn record(
     let both = |b: &ID3D12Resource| dests.iter().any(|d| d.as_raw() == b.as_raw());
     let constants = source | D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER;
     let mut barriers = vec![transition(between, dest, constants)];
-    barriers.extend(sources.iter().map(|b| transition(b, source, if both(b) { dest } else { common })));
-    let done: Vec<D3D12_RESOURCE_BARRIER> = dests.iter().map(|b| transition(b, dest, common)).collect();
+    barriers.extend(
+        sources
+            .iter()
+            .map(|b| transition(b, source, if both(b) { dest } else { common })),
+    );
+    let done: Vec<D3D12_RESOURCE_BARRIER> =
+        dests.iter().map(|b| transition(b, dest, common)).collect();
     // SAFETY: an open list; live buffers, and the callers' ranges lie in
     // them. The buffers start in the common state (the list is the first of
     // its call) and are promoted by their first use.
@@ -1388,7 +1576,11 @@ fn record(
             // What earlier lists' shaders wrote to the buffers these levels
             // read or overwrite, first.
             let uav = crate::host::scoped_uav_barriers(
-                sources.iter().copied().chain(dests.iter().copied()).chain(extra_uav.iter().copied()),
+                sources
+                    .iter()
+                    .copied()
+                    .chain(dests.iter().copied())
+                    .chain(extra_uav.iter().copied()),
             );
             if !uav.is_empty() {
                 crate::barstat::rb(list, &uav);
@@ -1397,11 +1589,17 @@ fn record(
             crate::barstat::rb(list, &[transition(between, constants, dest)]);
         }
         for &(buffer, offset, at, len) in reads {
-            { let _m = crate::marks::copy(list, "ours: card steps, reads"); list.CopyBufferRegion(between, at, buffer, offset, len); }
+            {
+                let _m = crate::marks::copy(list, "ours: card steps, reads");
+                list.CopyBufferRegion(between, at, buffer, offset, len);
+            }
         }
         crate::barstat::rb(list, &barriers);
         for &(buffer, offset, at, len) in writes {
-            { let _m = crate::marks::copy(list, "ours: card steps, writes"); list.CopyBufferRegion(buffer, offset, between, at, len); }
+            {
+                let _m = crate::marks::copy(list, "ours: card steps, writes");
+                list.CopyBufferRegion(buffer, offset, between, at, len);
+            }
         }
         if !done.is_empty() {
             crate::barstat::rb(list, &done);
@@ -1431,13 +1629,19 @@ static POOL: Mutex<Vec<Own>> = Mutex::new(Vec::new());
 /// next to want one is made anew.
 fn pool_kept() -> usize {
     static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *N.get_or_init(|| std::env::var("DARNER_CARD_STEPS_KEPT").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(usize::MAX))
+    *N.get_or_init(|| {
+        std::env::var("DARNER_CARD_STEPS_KEPT")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(usize::MAX)
+    })
 }
 
 /// Since the last frame-rate line: fills and copies done on the card, their
 /// bytes, submissions that waited instead, refused by a check, and fills that read where a
 /// copy at its place ahead of them takes its bytes from ([`read_behind_placed`]).
-static DONE: [std::sync::atomic::AtomicU64; 5] = [const { std::sync::atomic::AtomicU64::new(0) }; 5];
+static DONE: [std::sync::atomic::AtomicU64; 5] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 5];
 
 /// Since the last frame-rate line: copies into the buffer between (the spans
 /// of [`lay_out`]).
@@ -1536,13 +1740,20 @@ mod late {
     /// after before it is forgotten the first time; 0 never.
     pub(super) fn forget() -> u32 {
         static N: OnceLock<u32> = OnceLock::new();
-        *N.get_or_init(|| std::env::var("DARNER_LEARN_FORGET").ok().and_then(|v| v.parse().ok()).unwrap_or(8))
+        *N.get_or_init(|| {
+            std::env::var("DARNER_LEARN_FORGET")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(8)
+        })
     }
 
     /// Whether the title was found writing a page of `[from, to)` late.
     pub(super) fn written(from: usize, to: usize) -> bool {
         let pages = PAGES.lock().unwrap_or_else(|e| e.into_inner());
-        pages.as_ref().is_some_and(|p| (from / PAGE..to.div_ceil(PAGE)).any(|page| p.contains_key(&page)))
+        pages
+            .as_ref()
+            .is_some_and(|p| (from / PAGE..to.div_ceil(PAGE)).any(|page| p.contains_key(&page)))
     }
 
     /// A submission is refused for a learned page: what its fill of
@@ -1550,7 +1761,9 @@ mod late {
     pub(super) fn hold(src: usize, len: usize) {
         let mut now = vec![0; len];
         if crate::host::read_into(src as *const u8, &mut now) {
-            HELD.lock().unwrap_or_else(|e| e.into_inner()).push((src, now));
+            HELD.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push((src, now));
         }
     }
 
@@ -1577,10 +1790,15 @@ mod late {
                 COUNTS[9].fetch_add(1, Ordering::Relaxed);
             }
             for page in src / PAGE..(src + then.len()).div_ceil(PAGE) {
-                let Some(clean) = pages.get_mut(&page) else { continue };
+                let Some(clean) = pages.get_mut(&page) else {
+                    continue;
+                };
                 *clean = if same { *clean + 1 } else { 0 };
                 let mut forgotten = FORGOTTEN.lock().unwrap_or_else(|e| e.into_inner());
-                let times = forgotten.get_or_insert_with(Default::default).entry(page).or_insert(0);
+                let times = forgotten
+                    .get_or_insert_with(Default::default)
+                    .entry(page)
+                    .or_insert(0);
                 if *clean < n.saturating_mul(1 << (*times).min(10)) {
                     continue;
                 }
@@ -1612,18 +1830,32 @@ mod late {
     /// The submission has landed: what the fills of `sent` (place, length,
     /// place in the buffer between) read, in `back`, compared with title
     /// memory now.
-    pub(super) fn landed(sent: &[(usize, usize, u64)], back: &windows::Win32::Graphics::Direct3D12::ID3D12Resource) {
+    pub(super) fn landed(
+        sent: &[(usize, usize, u64)],
+        back: &windows::Win32::Graphics::Direct3D12::ID3D12Resource,
+    ) {
         use windows::Win32::Graphics::Direct3D12::D3D12_RANGE;
         let Some(end) = sent.iter().map(|&(_, len, at)| at as usize + len).max() else {
             return;
         };
         let mut mapped: *mut std::ffi::c_void = std::ptr::null_mut();
         // SAFETY: a read-back buffer the landed list wrote, `end` bytes of it.
-        if unsafe { back.Map(0, Some(&D3D12_RANGE { Begin: 0, End: end }), Some(&mut mapped)) }.is_err() || mapped.is_null() {
+        if unsafe {
+            back.Map(
+                0,
+                Some(&D3D12_RANGE { Begin: 0, End: end }),
+                Some(&mut mapped),
+            )
+        }
+        .is_err()
+            || mapped.is_null()
+        {
             return;
         }
         // SAFETY: mapped, `end` bytes.
-        compare(sent, unsafe { std::slice::from_raw_parts(mapped as *const u8, end) });
+        compare(sent, unsafe {
+            std::slice::from_raw_parts(mapped as *const u8, end)
+        });
         // SAFETY: mapped above; nothing written.
         unsafe { back.Unmap(0, Some(&D3D12_RANGE { Begin: 0, End: 0 })) };
     }
@@ -1632,7 +1864,9 @@ mod late {
     pub(super) fn compare(sent: &[(usize, usize, u64)], card: &[u8]) {
         let mut now = Vec::new();
         for &(src, len, at) in sent {
-            let Some(read) = card.get(at as usize..at as usize + len) else { continue };
+            let Some(read) = card.get(at as usize..at as usize + len) else {
+                continue;
+            };
             now.clear();
             now.resize(len, 0);
             if !crate::host::read_into(src as *const u8, &mut now) {
@@ -1676,7 +1910,9 @@ mod late {
             if pages.insert(page, 0).is_none() {
                 COUNTS[3].fetch_add(1, Ordering::Relaxed);
                 let forgotten = FORGOTTEN.lock().unwrap_or_else(|e| e.into_inner());
-                let again = forgotten.as_ref().is_some_and(|f| f.get(&page).is_some_and(|&t| t > 0));
+                let again = forgotten
+                    .as_ref()
+                    .is_some_and(|f| f.get(&page).is_some_and(|&t| t > 0));
                 if again {
                     COUNTS[11].fetch_add(1, Ordering::Relaxed);
                 }
@@ -1782,12 +2018,14 @@ pub(super) mod put_off {
         super::late::COUNTS[6].fetch_add(fills.len() as u64, Ordering::Relaxed);
         super::late::COUNTS[7].fetch_add(1, Ordering::Relaxed);
         let value = NEXT.fetch_add(1, Ordering::Relaxed) + 1;
-        JOBS.lock().unwrap_or_else(|e| e.into_inner()).push_back(Job {
-            card: Fence(card.clone()),
-            after,
-            fills,
-            value,
-        });
+        JOBS.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push_back(Job {
+                card: Fence(card.clone()),
+                after,
+                fills,
+                value,
+            });
         MOVED.notify_one();
         Some((fence.0.clone(), value))
     }
@@ -1811,7 +2049,9 @@ pub(super) mod put_off {
             unsafe {
                 if job.card.0.GetCompletedValue() < job.after {
                     match event {
-                        Some(event) if job.card.0.SetEventOnCompletion(job.after, event).is_ok() => {
+                        Some(event)
+                            if job.card.0.SetEventOnCompletion(job.after, event).is_ok() =>
+                        {
                             WaitForSingleObject(event, INFINITE);
                         }
                         _ => {
@@ -1829,7 +2069,9 @@ pub(super) mod put_off {
                 }
             });
             if done.is_err() {
-                tracing::warn!("a fill put off to the card's turn failed: the card runs its submission anyway");
+                tracing::warn!(
+                    "a fill put off to the card's turn failed: the card runs its submission anyway"
+                );
             }
             // (Write-combined upload memory: out to memory before the card is
             // let go.)
@@ -1862,7 +2104,11 @@ impl Slots {
     /// street, two descriptors each: on several threads, a slot always on
     /// the same one, in the steps' order.)
     pub(super) fn write(self) {
-        let Slots { ops, between, parts } = self;
+        let Slots {
+            ops,
+            between,
+            parts,
+        } = self;
         // SAFETY: a live buffer.
         let buffer_gpu = unsafe { between.GetGPUVirtualAddress() };
         crate::land::each_view(true, parts, &|part| {
@@ -1941,7 +2187,13 @@ impl Host {
             return None;
         }
         // ([`three`]: a buffer copy left to submission is reason enough to look.)
-        let copying = three() && runs.iter().any(|l| l.deferred().copies.iter().any(|s| matches!(s, Step::Copy(..))));
+        let copying = three()
+            && runs.iter().any(|l| {
+                l.deferred()
+                    .copies
+                    .iter()
+                    .any(|s| matches!(s, Step::Copy(..)))
+            });
         let (written, copies) = {
             let line = line();
             if line.blocking().is_empty() && !copying {
@@ -2002,13 +2254,21 @@ impl Host {
             return Err(PLACED_SOURCE);
         }
         let serve = placed_fills();
-        let by_source = stage2 && !serve && placed_reads() && read_behind_placed(&mut does, written) > 0;
+        let by_source =
+            stage2 && !serve && placed_reads() && read_behind_placed(&mut does, written) > 0;
         if (by_source || guard && !serve) && placed_read_on_cpu(&does, written) {
             return Err(PLACED_READER);
         }
         let mut served = Vec::new();
         let chosen = if stage2 {
-            plan_with(&does, stage(), placed_order() || by_source || serve, serve, &mut None, &mut served)?
+            plan_with(
+                &does,
+                stage(),
+                placed_order() || by_source || serve,
+                serve,
+                &mut None,
+                &mut served,
+            )?
         } else {
             Vec::new()
         };
@@ -2016,14 +2276,24 @@ impl Host {
         let mut copies3: Vec<(usize, Arc<Shadow>, Arc<Shadow>)> = Vec::new();
         if three() {
             let mut by2 = vec![false; does.len()];
-            for i in chosen.iter().map(|&(i, _)| i).chain(served.iter().map(|&(i, _)| i)) {
+            for i in chosen
+                .iter()
+                .map(|&(i, _)| i)
+                .chain(served.iter().map(|&(i, _)| i))
+            {
                 by2[i] = true;
             }
             let mut room = HashMap::default();
             let mut cands = Vec::new();
             let mut sides = Vec::new();
             for (i, d) in does.iter().enumerate() {
-                let Does::Copy { dst, src, len, asked: false } = *d else {
+                let Does::Copy {
+                    dst,
+                    src,
+                    len,
+                    asked: false,
+                } = *d
+                else {
                     continue;
                 };
                 if by2[i] {
@@ -2034,8 +2304,11 @@ impl Host {
                 let card = from.0 == Side::Card && to.0 == Side::Card;
                 let (s, t) = (from.1.clone(), to.1.clone());
                 let flights = card
-                    && (s.as_ref().is_some_and(|s| s.writes_pending_in(src, src + len))
-                        || t.as_ref().is_some_and(|t| t.writes_pending_in(dst, dst + len)));
+                    && (s
+                        .as_ref()
+                        .is_some_and(|s| s.writes_pending_in(src, src + len))
+                        || t.as_ref()
+                            .is_some_and(|t| t.writes_pending_in(dst, dst + len)));
                 cands.push(Cand {
                     i,
                     src: from.0,
@@ -2046,7 +2319,8 @@ impl Host {
                     lands: t.as_ref().is_some_and(|t| t.declared_writes_land()),
                     flights,
                     heap: card && crate::descriptor::in_shader_heap(dst, len),
-                    mapped: !card || mapped(src, src + len, &mut room) && mapped(dst, dst + len, &mut room),
+                    mapped: !card
+                        || mapped(src, src + len, &mut room) && mapped(dst, dst + len, &mut room),
                 });
                 sides.push((s, t));
             }
@@ -2074,7 +2348,8 @@ impl Host {
         if !learned.is_empty()
             && (!put_off::on()
                 || learned.iter().any(|&i| {
-                    matches!(does[i], Does::Fill { asked: true, .. }) || chosen.iter().any(|&(c, _)| c == i)
+                    matches!(does[i], Does::Fill { asked: true, .. })
+                        || chosen.iter().any(|&(c, _)| c == i)
                 }))
         {
             late::COUNTS[2].fetch_add(1, Ordering::Relaxed);
@@ -2171,7 +2446,14 @@ impl Host {
                         return Err("not all of what it reads is mapped");
                     }
                     let number = read_at.len();
-                    read_at.push(Place { from: place.0, src, len, level, slot: false, at: 0 });
+                    read_at.push(Place {
+                        from: place.0,
+                        src,
+                        len,
+                        level,
+                        slot: false,
+                        at: 0,
+                    });
                     read_from.push(from.clone());
                     places.insert(place, number);
                     number
@@ -2188,7 +2470,11 @@ impl Host {
             });
         }
         let read_spans = lay_out(&mut read_at, join_gap());
-        let end = read_spans.iter().map(|s| s.at + s.len as u64).max().unwrap_or(0);
+        let end = read_spans
+            .iter()
+            .map(|s| s.at + s.len as u64)
+            .max()
+            .unwrap_or(0);
         if end > BETWEEN {
             return Err("too much at once");
         }
@@ -2223,7 +2509,9 @@ impl Host {
                 _ => None,
             };
             for (shadow, at) in std::iter::once((&op.from.0, op.from.1)).chain(to) {
-                let span = spans.entry(Arc::as_ptr(shadow) as usize).or_insert_with(|| (shadow.clone(), at, at + op.len));
+                let span = spans
+                    .entry(Arc::as_ptr(shadow) as usize)
+                    .or_insert_with(|| (shadow.clone(), at, at + op.len));
                 (span.1, span.2) = (span.1.min(at), span.2.max(at + op.len));
             }
         }
@@ -2234,7 +2522,9 @@ impl Host {
                 continue;
             };
             for (shadow, at) in [(s, src), (t, dst)] {
-                let span = spans.entry(Arc::as_ptr(shadow) as usize).or_insert_with(|| (shadow.clone(), at, at + len));
+                let span = spans
+                    .entry(Arc::as_ptr(shadow) as usize)
+                    .or_insert_with(|| (shadow.clone(), at, at + len));
                 (span.1, span.2) = (span.1.min(at), span.2.max(at + len));
             }
         }
@@ -2258,7 +2548,13 @@ impl Host {
             };
             t.gpu_writes(&own.list, dst as u64, len as u64);
             copied.push((t.clone(), dst, dst + len));
-            direct.push((&t.buffer, t.offset(dst as u64), &s.buffer, s.offset(src as u64), len as u64));
+            direct.push((
+                &t.buffer,
+                t.offset(dst as u64),
+                &s.buffer,
+                s.offset(src as u64),
+                len as u64,
+            ));
             bytes3 += len as u64;
         }
         #[cfg(feature = "diagnostics")]
@@ -2312,7 +2608,9 @@ impl Host {
             for op in ops.iter().filter(|op| op.level == level) {
                 let len = op.len as u64;
                 match &op.to {
-                    To::Copy(to, dst) => writes.push((&to.buffer, to.offset(*dst as u64), op.at, len)),
+                    To::Copy(to, dst) => {
+                        writes.push((&to.buffer, to.offset(*dst as u64), op.at, len))
+                    }
                     To::Buffer(buffer, offset) => writes.push((buffer, *offset, op.at, len)),
                     To::Slot(..) => {}
                 }
@@ -2330,7 +2628,14 @@ impl Host {
             // (The buffer between is readable as constants and as a copy
             // source after the last level.)
             // SAFETY: an open list; both buffers live and `BETWEEN` long.
-            { let _m = crate::marks::copy(&*own.list.list, "ours: card steps, back"); unsafe { own.list.list.CopyBufferRegion(back, 0, &own.between, 0, end) }; }
+            {
+                let _m = crate::marks::copy(&*own.list.list, "ours: card steps, back");
+                unsafe {
+                    own.list
+                        .list
+                        .CopyBufferRegion(back, 0, &own.between, 0, end)
+                };
+            }
             let mut seen: HashMap<(usize, usize), ()> = HashMap::default();
             for op in ops.iter().filter(|op| !matches!(op.to, To::Copy(..))) {
                 if seen.insert((op.from.1, op.len), ()).is_none() {
@@ -2380,22 +2685,33 @@ impl Host {
         for s in &shown {
             crate::descriptor::constant_slot(s.heap, s.index, &s.shadow.buffer, s.gpu, s.len);
         }
-        let copies = ops.iter().filter(|op| matches!(op.to, To::Copy(..))).count();
+        let copies = ops
+            .iter()
+            .filter(|op| matches!(op.to, To::Copy(..)))
+            .count();
         DONE[0].fetch_add((ops.len() - copies) as u64, Ordering::Relaxed);
         DONE[1].fetch_add(copies as u64, Ordering::Relaxed);
         DONE[2].fetch_add(ops.iter().map(|op| op.len as u64).sum(), Ordering::Relaxed);
         SERVED.fetch_add(shown.len() as u64, Ordering::Relaxed);
         READS.fetch_add(read_spans.len() as u64, Ordering::Relaxed);
         COPIED[2].fetch_add(forwards.len() as u64, Ordering::Relaxed);
-        COPIED[3].fetch_add(forwards.iter().map(|f| (f.end - f.at) as u64).sum(), Ordering::Relaxed);
+        COPIED[3].fetch_add(
+            forwards.iter().map(|f| (f.end - f.at) as u64).sum(),
+            Ordering::Relaxed,
+        );
         THREE[0].fetch_add(direct.len() as u64, Ordering::Relaxed);
         THREE[1].fetch_add(bytes3, Ordering::Relaxed);
         #[cfg(feature = "diagnostics")]
         noted(&ops);
         spent.end();
-        let put_off: std::collections::HashSet<(usize, usize), std::hash::BuildHasherDefault<AddressHash>> =
-            learned.iter().map(|&i| steps[i]).collect();
-        let steps: std::collections::HashSet<(usize, usize), std::hash::BuildHasherDefault<AddressHash>> = chosen
+        let put_off: std::collections::HashSet<
+            (usize, usize),
+            std::hash::BuildHasherDefault<AddressHash>,
+        > = learned.iter().map(|&i| steps[i]).collect();
+        let steps: std::collections::HashSet<
+            (usize, usize),
+            std::hash::BuildHasherDefault<AddressHash>,
+        > = chosen
             .iter()
             .map(|&(i, _)| steps[i])
             .chain(served.iter().map(|&(i, _)| steps[i]))
@@ -2445,8 +2761,16 @@ impl Host {
         name(&between, || "copies of title memory on the card".into());
         crate::cardledger::retag(&between, crate::cardledger::Kind::Scratch);
         let list = self.new_list().ok()?;
-        let back = if late::on() { self.read_back_buffer(BETWEEN) } else { None };
-        Some(Own { list, between, back })
+        let back = if late::on() {
+            self.read_back_buffer(BETWEEN)
+        } else {
+            None
+        };
+        Some(Own {
+            list,
+            between,
+            back,
+        })
     }
 }
 
@@ -2493,10 +2817,19 @@ pub(super) fn log(frames: f64) {
     }
     let refusals = std::mem::take(&mut *REFUSALS.lock().unwrap_or_else(|e| e.into_inner()));
     if !refusals.is_empty() {
-        let all: Vec<String> = refusals.iter().map(|(why, n)| format!("{:.2} {why}", f64::from(*n) / frames)).collect();
-        tracing::info!("submissions refused for the card's steps, per frame: {}", all.join("; "));
+        let all: Vec<String> = refusals
+            .iter()
+            .map(|(why, n)| format!("{:.2} {why}", f64::from(*n) / frames))
+            .collect();
+        tracing::info!(
+            "submissions refused for the card's steps, per frame: {}",
+            all.join("; ")
+        );
     }
-    let d: Vec<f64> = DONE.iter().map(|d| d.swap(0, Ordering::Relaxed) as f64 / frames).collect();
+    let d: Vec<f64> = DONE
+        .iter()
+        .map(|d| d.swap(0, Ordering::Relaxed) as f64 / frames)
+        .collect();
     tracing::info!(
         "steps done on the card instead of waiting for flights, per frame (DARNER_CARD_STEPS={}): {:.2} fills, {:.2} buffer \
          copies, {:.1} KB in {:.1} copies into the buffer between (DARNER_CARD_STEPS_JOIN={}); {:.2} submissions refused \
@@ -2510,7 +2843,10 @@ pub(super) fn log(frames: f64) {
         d[3],
         d[4],
     );
-    let c: Vec<f64> = COPIED.iter().map(|c| c.swap(0, Ordering::Relaxed) as f64 / frames).collect();
+    let c: Vec<f64> = COPIED
+        .iter()
+        .map(|c| c.swap(0, Ordering::Relaxed) as f64 / frames)
+        .collect();
     if stage() >= 2 {
         tracing::info!(
             "card steps, copies done on the card read before they landed, per frame (DARNER_CARD_FORWARD={}): {:.2}              submissions refused for a refresh of another host copy, {:.2} for a read on the CPU; {:.2} brought into the              other host copy on the card, {:.1} KB",
@@ -2532,7 +2868,13 @@ pub(super) fn log(frames: f64) {
         let c: Vec<f64> = late::COUNTS
             .iter()
             .enumerate()
-            .map(|(i, c)| if matches!(i, 3 | 10 | 11) { 0.0 } else { c.swap(0, Ordering::Relaxed) as f64 / frames })
+            .map(|(i, c)| {
+                if matches!(i, 3 | 10 | 11) {
+                    0.0
+                } else {
+                    c.swap(0, Ordering::Relaxed) as f64 / frames
+                }
+            })
             .collect();
         tracing::info!(
             "card steps, places the title writes after sending (DARNER_CARD_STEPS_LEARN), per frame: {:.1} fills on the card \
@@ -2562,13 +2904,21 @@ pub(super) fn log(frames: f64) {
     }
     #[cfg(feature = "diagnostics")]
     {
-        let noted = NOTED.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_default();
+        let noted = NOTED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+            .unwrap_or_default();
         let mut noted: Vec<_> = noted.into_iter().collect();
         noted.sort_unstable_by_key(|(_, e)| std::cmp::Reverse(e.0));
         for ((len, from, to), (n, src, dst)) in noted.into_iter().take(5) {
             let n = n as f64 / frames;
             if to.1 == 0 {
-                tracing::info!("done on the card, per frame: {n:.2} fills of {len:#x} bytes from the host copy of {:#x}+{:#x} (last {src:#x})", from.0, from.1);
+                tracing::info!(
+                    "done on the card, per frame: {n:.2} fills of {len:#x} bytes from the host copy of {:#x}+{:#x} (last {src:#x})",
+                    from.0,
+                    from.1
+                );
             } else {
                 tracing::info!(
                     "done on the card, per frame: {n:.2} copies of {len:#x} bytes from the host copy of {:#x}+{:#x} (last {src:#x}) \
@@ -2588,7 +2938,14 @@ mod tests {
     use super::*;
 
     fn place(from: usize, src: usize, len: usize, level: u32, slot: bool) -> Place {
-        Place { from, src, len, level, slot, at: 0 }
+        Place {
+            from,
+            src,
+            len,
+            level,
+            slot,
+            at: 0,
+        }
     }
 
     /// Every place's bytes lie in a span of its host copy and level, as far
@@ -2608,7 +2965,8 @@ mod tests {
                 })
                 .unwrap_or_else(|| panic!("no span holds {p:?}: {spans:?}"));
         }
-        let mut by_at: Vec<(u64, u64)> = spans.iter().map(|s| (s.at, s.at + s.len as u64)).collect();
+        let mut by_at: Vec<(u64, u64)> =
+            spans.iter().map(|s| (s.at, s.at + s.len as u64)).collect();
         by_at.sort_unstable();
         assert!(by_at.windows(2).all(|w| w[0].1 <= w[1].0), "{by_at:?}");
     }
@@ -2617,8 +2975,17 @@ mod tests {
     /// title's ring: one copy instead of one each.
     #[test]
     fn places_next_to_each_other_are_one_copy() {
-        let mut places: Vec<Place> =
-            (0..40).map(|n| place(7, 0x1000 + n * 0x300, if n % 2 == 0 { 0x290 } else { 0x1e0 }, 0, true)).collect();
+        let mut places: Vec<Place> = (0..40)
+            .map(|n| {
+                place(
+                    7,
+                    0x1000 + n * 0x300,
+                    if n % 2 == 0 { 0x290 } else { 0x1e0 },
+                    0,
+                    true,
+                )
+            })
+            .collect();
         let spans = lay_out(&mut places, 4096);
         assert_eq!(spans.len(), 1);
         laid_out_right(&places, &spans);
@@ -2660,17 +3027,29 @@ mod tests {
     /// No joining: every place its own copy on 256 bytes, as before.
     #[test]
     fn no_gap_is_a_copy_for_each_place() {
-        let mut places: Vec<Place> = (0..5).rev().map(|n| place(7, 0x1010 + n * 0x100, 0x80, 0, n % 2 == 0)).collect();
+        let mut places: Vec<Place> = (0..5)
+            .rev()
+            .map(|n| place(7, 0x1010 + n * 0x100, 0x80, 0, n % 2 == 0))
+            .collect();
         let spans = lay_out(&mut places, 0);
         assert_eq!(spans.len(), 5);
-        assert!(places.iter().enumerate().all(|(i, p)| p.at == i as u64 * 256));
+        assert!(
+            places
+                .iter()
+                .enumerate()
+                .all(|(i, p)| p.at == i as u64 * 256)
+        );
         laid_out_right(&places, &spans);
     }
 
     /// Places that overlap or repeat share the bytes.
     #[test]
     fn overlapping_places_share_bytes() {
-        let mut places = vec![place(7, 0x2000, 0x200, 0, true), place(7, 0x2100, 0x200, 0, false), place(7, 0x2000, 0x40, 0, true)];
+        let mut places = vec![
+            place(7, 0x2000, 0x200, 0, true),
+            place(7, 0x2100, 0x200, 0, false),
+            place(7, 0x2000, 0x40, 0, true),
+        ];
         let spans = lay_out(&mut places, 4096);
         assert_eq!(spans.len(), 1);
         assert_eq!(spans[0].len, 0x300);
@@ -2679,26 +3058,51 @@ mod tests {
 
     #[test]
     fn largest_join_gap_does_not_wrap() {
-        let mut places = vec![place(7, 0x1000, 0x100, 0, true), place(7, 0x4000, 0x100, 0, true)];
+        let mut places = vec![
+            place(7, 0x1000, 0x100, 0, true),
+            place(7, 0x4000, 0x100, 0, true),
+        ];
         let spans = lay_out(&mut places, usize::MAX);
         assert_eq!(spans.len(), 1);
         laid_out_right(&places, &spans);
     }
 
     fn copy(dst: usize, src: usize, len: usize, asked: bool) -> Does {
-        Does::Copy { dst, src, len, asked }
+        Does::Copy {
+            dst,
+            src,
+            len,
+            asked,
+        }
     }
 
     fn fill(src: usize, len: usize, asked: bool) -> Does {
-        Does::Fill { src, len, asked, to: true, slot: true }
+        Does::Fill {
+            src,
+            len,
+            asked,
+            to: true,
+            slot: true,
+        }
     }
 
     fn stuck(src: usize, len: usize) -> Does {
-        Does::Fill { src, len, asked: false, to: false, slot: false }
+        Does::Fill {
+            src,
+            len,
+            asked: false,
+            to: false,
+            slot: false,
+        }
     }
 
     /// [`plan_with`] without fills served by copies at their place.
-    fn plan(does: &[Does], stage: u32, by_order: bool, behind: &mut Option<(usize, usize)>) -> Result<Vec<(usize, u32)>, &'static str> {
+    fn plan(
+        does: &[Does],
+        stage: u32,
+        by_order: bool,
+        behind: &mut Option<(usize, usize)>,
+    ) -> Result<Vec<(usize, u32)>, &'static str> {
         plan_with(does, stage, by_order, false, behind, &mut Vec::new())
     }
 
@@ -2770,15 +3174,26 @@ mod tests {
         let does = [
             copy(1000, 5000, 100, false),
             fill(2000, 64, true),
-            Does::Refresh { shadow: 1, from: 0, to: 9000 },
+            Does::Refresh {
+                shadow: 1,
+                from: 0,
+                to: 9000,
+            },
             copy(3000, 6000, 100, true),
             fill(1000, 64, false),
-            Does::Read { from: 3100, to: 4000, asked: false },
+            Does::Read {
+                from: 3100,
+                to: 4000,
+                asked: false,
+            },
             stuck(3100, 5),
         ];
         assert_eq!(planned(&does), [(1, 0), (3, 0)]);
         // Two fills of the same bytes.
-        assert_eq!(plan(&[fill(0, 64, true), fill(32, 64, true)], 1, true, &mut None), Ok(vec![(0, 0), (1, 0)]));
+        assert_eq!(
+            plan(&[fill(0, 64, true), fill(32, 64, true)], 1, true, &mut None),
+            Ok(vec![(0, 0), (1, 0)])
+        );
         assert_eq!(plan(&[fill(0, 64, false)], 1, true, &mut None), Ok(vec![]));
         // Ends that touch are apart.
         let does = [
@@ -2798,11 +3213,23 @@ mod tests {
         // Reads what it writes, behind and ahead of it.
         assert_eq!(planned(&[taken, fill(1099, 64, false)]), [(0, 0), (1, 1)]);
         assert_eq!(planned(&[fill(1099, 64, false), taken]), [(0, 0), (1, 1)]);
-        assert_eq!(planned(&[taken, copy(7000, 1050, 10, false)]), [(0, 0), (1, 1)]);
+        assert_eq!(
+            planned(&[taken, copy(7000, 1050, 10, false)]),
+            [(0, 0), (1, 1)]
+        );
         // Writes what it reads, and what it writes.
-        assert_eq!(planned(&[copy(5099, 9000, 1, false), taken]), [(0, 0), (1, 1)]);
-        assert_eq!(planned(&[taken, copy(5099, 9000, 1, false)]), [(0, 0), (1, 1)]);
-        assert_eq!(planned(&[taken, copy(999, 9000, 2, false)]), [(0, 0), (1, 1)]);
+        assert_eq!(
+            planned(&[copy(5099, 9000, 1, false), taken]),
+            [(0, 0), (1, 1)]
+        );
+        assert_eq!(
+            planned(&[taken, copy(5099, 9000, 1, false)]),
+            [(0, 0), (1, 1)]
+        );
+        assert_eq!(
+            planned(&[taken, copy(999, 9000, 2, false)]),
+            [(0, 0), (1, 1)]
+        );
         // The same list twice.
         assert_eq!(planned(&[taken, taken]), [(0, 0), (1, 1)]);
         // A chain, with steps apart from it in between, and two fills of one
@@ -2817,7 +3244,10 @@ mod tests {
             copy(1000, 2005, 5, false),
             fill(1000, 100, false),
         ];
-        assert_eq!(planned(&does), [(1, 0), (2, 1), (4, 2), (5, 2), (6, 2), (7, 3)]);
+        assert_eq!(
+            planned(&does),
+            [(1, 0), (2, 1), (4, 2), (5, 2), (6, 2), (7, 3)]
+        );
         // A fill is in nobody's way.
         assert_eq!(planned(&[taken, fill(5000, 100, false)]), [(0, 0)]);
         // A copy ahead that a taken one only shares its source with.
@@ -2828,18 +3258,28 @@ mod tests {
     /// bytes behind it, not of what did ahead of it.
     #[test]
     fn copies_at_their_place_stand_in_the_way_of_what_is_behind_them() {
-        let placed = Does::Placed { dst: 2000, src: 3000, len: 64 };
+        let placed = Does::Placed {
+            dst: 2000,
+            src: 3000,
+            len: 64,
+        };
         let behind = |does: &[Does]| {
             let mut found = None;
             let refused = plan(does, 2, true, &mut found);
             assert!(refused.is_ok() || found.is_some() && refused == Err(BEHIND_PLACED));
-            assert_eq!(plan(does, 2, false, &mut None).is_err(), does.len() > 1 && !matches!(does, [_, Does::Fill { src: 5000, .. }]));
+            assert_eq!(
+                plan(does, 2, false, &mut None).is_err(),
+                does.len() > 1 && !matches!(does, [_, Does::Fill { src: 5000, .. }])
+            );
             found
         };
         assert_eq!(behind(&[fill(2032, 64, true), placed]), None);
         assert_eq!(behind(&[placed, fill(2032, 64, true)]), Some((0, 1)));
         assert_eq!(behind(&[placed, fill(5000, 64, true)]), None);
-        assert_eq!(behind(&[fill(2000, 8, true), placed, fill(2000, 8, true)]), Some((1, 2)));
+        assert_eq!(
+            behind(&[fill(2000, 8, true), placed, fill(2000, 8, true)]),
+            Some((1, 2))
+        );
         // One that writes what it copies from, and one that writes over it.
         assert_eq!(behind(&[copy(3000, 5000, 8, true), placed]), None);
         assert_eq!(behind(&[placed, copy(3000, 5000, 8, true)]), Some((0, 1)));
@@ -2859,30 +3299,87 @@ mod tests {
     /// behind the copy that touches its bytes refuses as before.
     #[test]
     fn fills_behind_a_copy_at_its_place_are_shown_its_bytes() {
-        let placed = Does::Placed { dst: 2000, src: 3000, len: 64 };
+        let placed = Does::Placed {
+            dst: 2000,
+            src: 3000,
+            len: 64,
+        };
         // Inside it, at its ends, and twice.
-        assert_eq!(serving(&[placed, fill(2032, 32, true)]), Ok((vec![], vec![(1, 0)])));
-        assert_eq!(serving(&[placed, fill(2000, 64, true), fill(2000, 8, true)]), Ok((vec![], vec![(1, 0), (2, 0)])));
+        assert_eq!(
+            serving(&[placed, fill(2032, 32, true)]),
+            Ok((vec![], vec![(1, 0)]))
+        );
+        assert_eq!(
+            serving(&[placed, fill(2000, 64, true), fill(2000, 8, true)]),
+            Ok((vec![], vec![(1, 0), (2, 0)]))
+        );
         // Beside it, the others are still done in front; ahead of it, it
         // reads what was there before.
-        assert_eq!(serving(&[placed, fill(2000, 8, true), fill(5000, 8, true)]), Ok((vec![(2, 0)], vec![(1, 0)])));
-        assert_eq!(serving(&[fill(2000, 8, true), placed]), Ok((vec![(0, 0)], vec![])));
+        assert_eq!(
+            serving(&[placed, fill(2000, 8, true), fill(5000, 8, true)]),
+            Ok((vec![(2, 0)], vec![(1, 0)]))
+        );
+        assert_eq!(
+            serving(&[fill(2000, 8, true), placed]),
+            Ok((vec![(0, 0)], vec![]))
+        );
         // Without the switch, refused as before.
-        assert_eq!(plan(&[placed, fill(2032, 32, true)], 2, true, &mut None), Err(BEHIND_PLACED));
+        assert_eq!(
+            plan(&[placed, fill(2032, 32, true)], 2, true, &mut None),
+            Err(BEHIND_PLACED)
+        );
         // Past its end: part of it is not the copy's.
         assert_eq!(serving(&[placed, fill(2032, 64, true)]), Err(BEHIND_PLACED));
         // A later copy at its place over part of it decides, and does not
         // hold all of it.
-        let over = Does::Placed { dst: 2040, src: 4000, len: 8 };
-        assert_eq!(serving(&[placed, over, fill(2000, 64, true)]), Err(BEHIND_PLACED));
-        assert_eq!(serving(&[placed, over, fill(2040, 8, true)]), Ok((vec![], vec![(2, 1)])));
+        let over = Does::Placed {
+            dst: 2040,
+            src: 4000,
+            len: 8,
+        };
+        assert_eq!(
+            serving(&[placed, over, fill(2000, 64, true)]),
+            Err(BEHIND_PLACED)
+        );
+        assert_eq!(
+            serving(&[placed, over, fill(2040, 8, true)]),
+            Ok((vec![], vec![(2, 1)]))
+        );
         // Something behind it reads its bytes on the CPU: title memory, where
         // they are only once the flights have landed.
-        assert_eq!(serving(&[placed, fill(2000, 8, true), Does::Read { from: 2010, to: 2012, asked: false }]), Err(BEHIND_PLACED));
-        assert_eq!(serving(&[placed, fill(2000, 8, true), fill(2050, 4, false)]), Err(BEHIND_PLACED));
-        assert_eq!(serving(&[placed, fill(2000, 8, true), Does::Placed { dst: 6000, src: 2010, len: 8 }]), Err(BEHIND_PLACED));
+        assert_eq!(
+            serving(&[
+                placed,
+                fill(2000, 8, true),
+                Does::Read {
+                    from: 2010,
+                    to: 2012,
+                    asked: false
+                }
+            ]),
+            Err(BEHIND_PLACED)
+        );
+        assert_eq!(
+            serving(&[placed, fill(2000, 8, true), fill(2050, 4, false)]),
+            Err(BEHIND_PLACED)
+        );
+        assert_eq!(
+            serving(&[
+                placed,
+                fill(2000, 8, true),
+                Does::Placed {
+                    dst: 6000,
+                    src: 2010,
+                    len: 8
+                }
+            ]),
+            Err(BEHIND_PLACED)
+        );
         // A copy behind it in its way still refuses.
-        assert_eq!(serving(&[placed, fill(2000, 8, true), copy(2000, 5000, 8, true)]), Err(BEHIND_PLACED));
+        assert_eq!(
+            serving(&[placed, fill(2000, 8, true), copy(2000, 5000, 8, true)]),
+            Err(BEHIND_PLACED)
+        );
     }
 
     /// Whatever the steps, done level by level (in a level every read
@@ -2899,13 +3396,21 @@ mod tests {
         for _ in 0..4000 {
             let does: Vec<Does> = (0..2 + random(9))
                 .map(|_| {
-                    let (at, other, len) = (random(60) as usize, random(60) as usize, 1 + random(8) as usize);
+                    let (at, other, len) = (
+                        random(60) as usize,
+                        random(60) as usize,
+                        1 + random(8) as usize,
+                    );
                     let asked = random(4) == 0;
                     match random(8) {
                         0..4 => copy(at, other, len, asked),
                         4..6 => fill(at, len, asked),
                         6 => stuck(at, len),
-                        _ => Does::Read { from: at, to: at + len, asked: false },
+                        _ => Does::Read {
+                            from: at,
+                            to: at + len,
+                            asked: false,
+                        },
                     }
                 })
                 .collect();
@@ -2943,11 +3448,19 @@ mod tests {
             }
             let mut card = cpu.clone();
             for level in 0..=chosen.iter().map(|c| c.1).max().unwrap_or(0) {
-                let of: Vec<usize> = chosen.iter().filter(|c| c.1 == level).map(|c| c.0).collect();
+                let of: Vec<usize> = chosen
+                    .iter()
+                    .filter(|c| c.1 == level)
+                    .map(|c| c.0)
+                    .collect();
                 let before = card.clone();
                 for i in of {
                     let ((from, to), (dst, _)) = reads_writes(&does[i]).unwrap();
-                    assert_eq!(before[from..to], wanted[i][..], "step {i} of {does:?}: {chosen:?}");
+                    assert_eq!(
+                        before[from..to],
+                        wanted[i][..],
+                        "step {i} of {does:?}: {chosen:?}"
+                    );
                     if matches!(does[i], Does::Copy { .. }) {
                         card[dst..dst + to - from].copy_from_slice(&before[from..to]);
                     }
@@ -2962,10 +3475,20 @@ mod tests {
     /// the way.
     #[test]
     fn a_fill_behind_a_copy_at_its_place_reads_where_the_copy_does() {
-        let fill = |src| Does::Fill { src, len: 0x100, asked: true, to: true, slot: true };
+        let fill = |src| Does::Fill {
+            src,
+            len: 0x100,
+            asked: true,
+            to: true,
+            slot: true,
+        };
         let mut does = vec![
             fill(0x1000),
-            Does::Placed { dst: 0x1000, src: 0x9000, len: 0x200 },
+            Does::Placed {
+                dst: 0x1000,
+                src: 0x9000,
+                len: 0x200,
+            },
             fill(0x1080),
             fill(0x1180),
         ];
@@ -2980,18 +3503,48 @@ mod tests {
         assert!(plan(&does, 2, true, &mut None).is_ok());
         // A buffer copy between them that writes what the fill reads: left alone.
         let mut does = vec![
-            Does::Placed { dst: 0x1000, src: 0x9000, len: 0x200 },
-            Does::Copy { dst: 0x1040, src: 0x5000, len: 0x80, asked: false },
+            Does::Placed {
+                dst: 0x1000,
+                src: 0x9000,
+                len: 0x200,
+            },
+            Does::Copy {
+                dst: 0x1040,
+                src: 0x5000,
+                len: 0x80,
+                asked: false,
+            },
             fill(0x1080),
         ];
         assert_eq!(read_behind_placed(&mut does, &[(0x1000, 0x1200)]), 0);
         // Nothing in the air writes any of it: the CPU's fill is right.
-        let mut does = vec![Does::Placed { dst: 0x1000, src: 0x9000, len: 0x200 }, Does::Fill { src: 0x1080, len: 0x100, asked: false, to: true, slot: true }];
+        let mut does = vec![
+            Does::Placed {
+                dst: 0x1000,
+                src: 0x9000,
+                len: 0x200,
+            },
+            Does::Fill {
+                src: 0x1080,
+                len: 0x100,
+                asked: false,
+                to: true,
+                slot: true,
+            },
+        ];
         assert_eq!(read_behind_placed(&mut does, &[(0x4000, 0x5000)]), 0);
         // Two copies in a row: the bytes are followed back through both.
         let mut does = vec![
-            Does::Placed { dst: 0x9000, src: 0x7000, len: 0x200 },
-            Does::Placed { dst: 0x1000, src: 0x9000, len: 0x200 },
+            Does::Placed {
+                dst: 0x9000,
+                src: 0x7000,
+                len: 0x200,
+            },
+            Does::Placed {
+                dst: 0x1000,
+                src: 0x9000,
+                len: 0x200,
+            },
             fill(0x1080),
         ];
         assert_eq!(read_behind_placed(&mut does, &[(0x1000, 0x1200)]), 1);
@@ -3025,29 +3578,49 @@ mod tests {
         let does = [
             copy(0x10_000, 0x20_000, 0x1000, false),
             fill(0x50_000, 64, false),
-            Does::Read { from: 0x60_000, to: 0x61_000, asked: false },
+            Does::Read {
+                from: 0x60_000,
+                to: 0x61_000,
+                asked: false,
+            },
             // Reads only what the first copy reads.
             copy(0x30_000, 0x20_800, 0x100, false),
         ];
-        assert_eq!(picked3(&does, &[cand(0, 1, 2), cand(3, 1, 2)]), vec![Ok(()), Ok(())]);
+        assert_eq!(
+            picked3(&does, &[cand(0, 1, 2), cand(3, 1, 2)]),
+            vec![Ok(()), Ok(())]
+        );
     }
 
     #[test]
     fn three_refuses_a_side_not_in_the_cards_memory() {
         let does = [copy(0x10_000, 0x20_000, 0x100, false)];
-        for (side, why) in [(Side::None, R3_NONE), (Side::InPlace, R3_IN_PLACE), (Side::Pc, R3_PC), (Side::System, R3_SYSTEM)] {
+        for (side, why) in [
+            (Side::None, R3_NONE),
+            (Side::InPlace, R3_IN_PLACE),
+            (Side::Pc, R3_PC),
+            (Side::System, R3_SYSTEM),
+        ] {
             let mut src = cand(0, 1, 2);
             src.src = side;
             let mut dst = cand(0, 1, 2);
             dst.dst = side;
             assert_eq!(picked3(&does, &[src]), vec![Err(why)], "source {side:?}");
-            assert_eq!(picked3(&does, &[dst]), vec![Err(why)], "destination {side:?}");
+            assert_eq!(
+                picked3(&does, &[dst]),
+                vec![Err(why)],
+                "destination {side:?}"
+            );
         }
     }
 
     #[test]
     fn three_refuses_each_check_of_the_copy_itself() {
-        let does = [copy(0x10_000, 0x20_000, 0x100, false), copy(0x10_000, 0x10_080, 0x100, false), copy(0x40_000, 0x50_000, 0, false)];
+        let does = [
+            copy(0x10_000, 0x20_000, 0x100, false),
+            copy(0x10_000, 0x10_080, 0x100, false),
+            copy(0x40_000, 0x50_000, 0, false),
+        ];
         let with = |f: fn(&mut Cand)| {
             let mut c = cand(0, 1, 2);
             f(&mut c);
@@ -3060,26 +3633,52 @@ mod tests {
         assert_eq!(with(|c| c.dst_buf = c.src_buf), vec![Err(R3_ONE_BUFFER)]);
         assert_eq!(picked3(&does[1..2], &[cand(0, 1, 2)]), vec![Err(R3_SELF)]);
         assert_eq!(picked3(&does[2..], &[cand(0, 1, 2)]), vec![Err(R3_EMPTY)]);
-        assert_eq!(pick3(&does[..1], &[cand(0, 1, 2)], |at, len| (at, len) == (0x10_000, 0x100)), vec![Err(R3_TEXTURE)]);
+        assert_eq!(
+            pick3(&does[..1], &[cand(0, 1, 2)], |at, len| (at, len)
+                == (0x10_000, 0x100)),
+            vec![Err(R3_TEXTURE)]
+        );
     }
 
     #[test]
     fn three_refuses_all_when_a_step_of_ours_runs() {
-        let does = [copy(0x10_000, 0x20_000, 0x100, false), Does::Run, copy(0x30_000, 0x40_000, 0x100, false)];
-        assert_eq!(picked3(&does, &[cand(0, 1, 2), cand(2, 1, 2)]), vec![Err(R3_RUN), Err(R3_RUN)]);
+        let does = [
+            copy(0x10_000, 0x20_000, 0x100, false),
+            Does::Run,
+            copy(0x30_000, 0x40_000, 0x100, false),
+        ];
+        assert_eq!(
+            picked3(&does, &[cand(0, 1, 2), cand(2, 1, 2)]),
+            vec![Err(R3_RUN), Err(R3_RUN)]
+        );
     }
 
     #[test]
     fn three_refuses_overlapping_copies() {
         // The second reads what the first writes: each is in the other's way.
-        let chain = [copy(0x10_000, 0x20_000, 0x100, false), copy(0x30_000, 0x10_080, 0x100, false)];
-        assert_eq!(picked3(&chain, &[cand(0, 1, 2), cand(1, 3, 4)]), vec![Err(R3_OVERLAP), Err(R3_OVERLAP)]);
+        let chain = [
+            copy(0x10_000, 0x20_000, 0x100, false),
+            copy(0x30_000, 0x10_080, 0x100, false),
+        ];
+        assert_eq!(
+            picked3(&chain, &[cand(0, 1, 2), cand(1, 3, 4)]),
+            vec![Err(R3_OVERLAP), Err(R3_OVERLAP)]
+        );
         // Two writes of the same bytes.
-        let twice = [copy(0x10_000, 0x20_000, 0x100, false), copy(0x10_040, 0x40_000, 0x100, false)];
-        assert_eq!(picked3(&twice, &[cand(0, 1, 2), cand(1, 3, 2)]), vec![Err(R3_OVERLAP), Err(R3_OVERLAP)]);
+        let twice = [
+            copy(0x10_000, 0x20_000, 0x100, false),
+            copy(0x10_040, 0x40_000, 0x100, false),
+        ];
+        assert_eq!(
+            picked3(&twice, &[cand(0, 1, 2), cand(1, 3, 2)]),
+            vec![Err(R3_OVERLAP), Err(R3_OVERLAP)]
+        );
         // A copy that stays on the CPU (flights hold it up, stage 2 did not take it) and writes
         // the source.
-        let stayed = [copy(0x20_000, 0x70_000, 0x10, true), copy(0x10_000, 0x20_000, 0x100, false)];
+        let stayed = [
+            copy(0x20_000, 0x70_000, 0x10, true),
+            copy(0x10_000, 0x20_000, 0x100, false),
+        ];
         assert_eq!(picked3(&stayed, &[cand(1, 1, 2)]), vec![Err(R3_OVERLAP)]);
     }
 
@@ -3090,7 +3689,11 @@ mod tests {
     #[test]
     fn three_leaves_a_source_the_submission_writes_on_the_cpu() {
         let ahead = [
-            Does::Placed { dst: 0x20_000, src: 0x90_000, len: 0x40 },
+            Does::Placed {
+                dst: 0x20_000,
+                src: 0x90_000,
+                len: 0x40,
+            },
             copy(0x10_000, 0x20_000, 0x100, false),
         ];
         assert_eq!(picked3(&ahead, &[cand(1, 1, 2)]), vec![Err(R3_WRITTEN)]);
@@ -3100,17 +3703,36 @@ mod tests {
         ];
         assert_eq!(picked3(&behind, &[cand(0, 1, 2)]), vec![Err(R3_OVERLAP)]);
         // Read where it is (title memory as the title left it, sent ahead): taken.
-        let alone = [fill(0x20_000, 0x100, false), copy(0x10_000, 0x20_000, 0x100, false)];
+        let alone = [
+            fill(0x20_000, 0x100, false),
+            copy(0x10_000, 0x20_000, 0x100, false),
+        ];
         assert_eq!(picked3(&alone, &[cand(1, 1, 2)]), vec![Ok(())]);
     }
 
     #[test]
     fn three_refuses_a_destination_read_behind_it_only() {
         let copied = copy(0x10_000, 0x20_000, 0x100, false);
-        let texture = Does::Read { from: 0x10_080, to: 0x10_200, asked: false };
-        let refresh_other = Does::Refresh { shadow: 9, from: 0x10_000, to: 0x10_100 };
-        let refresh_same = Does::Refresh { shadow: 7, from: 0x10_000, to: 0x10_100 };
-        let placed = Does::Placed { dst: 0x80_000, src: 0x10_010, len: 0x10 };
+        let texture = Does::Read {
+            from: 0x10_080,
+            to: 0x10_200,
+            asked: false,
+        };
+        let refresh_other = Does::Refresh {
+            shadow: 9,
+            from: 0x10_000,
+            to: 0x10_100,
+        };
+        let refresh_same = Does::Refresh {
+            shadow: 7,
+            from: 0x10_000,
+            to: 0x10_100,
+        };
+        let placed = Does::Placed {
+            dst: 0x80_000,
+            src: 0x10_010,
+            len: 0x10,
+        };
         for (step, why) in [
             (texture, R3_READ_BEHIND),
             (stuck(0x10_0f0, 0x20), R3_READ_BEHIND),
@@ -3118,25 +3740,51 @@ mod tests {
             (placed, R3_READ_BEHIND),
             (refresh_other, R3_REFRESHED),
         ] {
-            assert_eq!(picked3(&[copied, step], &[cand(0, 1, 2)]), vec![Err(why)], "{step:?} behind");
-            assert_eq!(picked3(&[step, copied], &[cand(1, 1, 2)]), vec![Ok(())], "{step:?} ahead");
+            assert_eq!(
+                picked3(&[copied, step], &[cand(0, 1, 2)]),
+                vec![Err(why)],
+                "{step:?} behind"
+            );
+            assert_eq!(
+                picked3(&[step, copied], &[cand(1, 1, 2)]),
+                vec![Ok(())],
+                "{step:?} ahead"
+            );
         }
-        assert_eq!(picked3(&[copied, refresh_same], &[cand(0, 1, 2)]), vec![Ok(())]);
+        assert_eq!(
+            picked3(&[copied, refresh_same], &[cand(0, 1, 2)]),
+            vec![Ok(())]
+        );
     }
 
     #[test]
     fn three_refuses_a_buffer_read_by_one_copy_and_written_by_another() {
-        let does = [copy(0x10_000, 0x20_000, 0x100, false), copy(0x30_000, 0x40_000, 0x100, false)];
+        let does = [
+            copy(0x10_000, 0x20_000, 0x100, false),
+            copy(0x30_000, 0x40_000, 0x100, false),
+        ];
         // The second reads buffer 2, which the first writes (other bytes of it).
-        assert_eq!(picked3(&does, &[cand(0, 1, 2), cand(1, 2, 3)]), vec![Ok(()), Err(R3_BUFFERS)]);
+        assert_eq!(
+            picked3(&does, &[cand(0, 1, 2), cand(1, 2, 3)]),
+            vec![Ok(()), Err(R3_BUFFERS)]
+        );
         // The second writes buffer 1, which the first reads.
-        assert_eq!(picked3(&does, &[cand(0, 1, 2), cand(1, 4, 1)]), vec![Ok(()), Err(R3_BUFFERS)]);
+        assert_eq!(
+            picked3(&does, &[cand(0, 1, 2), cand(1, 4, 1)]),
+            vec![Ok(()), Err(R3_BUFFERS)]
+        );
         // Read by both, written by both: one state each.
-        assert_eq!(picked3(&does, &[cand(0, 1, 2), cand(1, 1, 2)]), vec![Ok(()), Ok(())]);
+        assert_eq!(
+            picked3(&does, &[cand(0, 1, 2), cand(1, 1, 2)]),
+            vec![Ok(()), Ok(())]
+        );
         // A refused copy does not hold its buffers.
         let mut refused = cand(0, 1, 2);
         refused.lands = false;
-        assert_eq!(picked3(&does, &[refused, cand(1, 2, 1)]), vec![Err(R3_STAYS), Ok(())]);
+        assert_eq!(
+            picked3(&does, &[refused, cand(1, 2, 1)]),
+            vec![Err(R3_STAYS), Ok(())]
+        );
     }
 
     #[test]
@@ -3145,24 +3793,83 @@ mod tests {
         assert!(plan(&[taken, Does::Run], 2, true, &mut None).is_err());
         // A texture that itself waits for flights; a fill that cannot be
         // taken but waits.
-        assert!(plan(&[taken, Does::Read { from: 1, to: 2, asked: true }], 2, true, &mut None).is_err());
-        assert!(plan(&[Does::Fill { src: 1, len: 1, asked: true, to: false, slot: false }], 2, true, &mut None).is_err());
+        assert!(
+            plan(
+                &[
+                    taken,
+                    Does::Read {
+                        from: 1,
+                        to: 2,
+                        asked: true
+                    }
+                ],
+                2,
+                true,
+                &mut None
+            )
+            .is_err()
+        );
+        assert!(
+            plan(
+                &[Does::Fill {
+                    src: 1,
+                    len: 1,
+                    asked: true,
+                    to: false,
+                    slot: false
+                }],
+                2,
+                true,
+                &mut None
+            )
+            .is_err()
+        );
         // Reads on the CPU of what it writes: behind it, not ahead of it.
-        for read in [Does::Read { from: 900, to: 1001, asked: false }, stuck(1050, 3)] {
-            assert!(plan(&[taken, read], 2, true, &mut None).is_err(), "{read:?} behind");
+        for read in [
+            Does::Read {
+                from: 900,
+                to: 1001,
+                asked: false,
+            },
+            stuck(1050, 3),
+        ] {
+            assert!(
+                plan(&[taken, read], 2, true, &mut None).is_err(),
+                "{read:?} behind"
+            );
             assert_eq!(planned(&[read, taken]), [(1, 0)], "{read:?} ahead");
         }
         // Also of what is taken along.
-        assert!(plan(&[taken, copy(3000, 1000, 10, false), stuck(3005, 1)], 2, true, &mut None).is_err());
+        assert!(
+            plan(
+                &[taken, copy(3000, 1000, 10, false), stuck(3005, 1)],
+                2,
+                true,
+                &mut None
+            )
+            .is_err()
+        );
         // Into itself, and copies without stage 2.
         assert!(plan(&[copy(1000, 1050, 100, true)], 2, true, &mut None).is_err());
         assert!(plan(&[taken], 1, true, &mut None).is_err());
-        assert!(plan(&[fill(1000, 4, true), copy(1000, 5000, 100, false)], 1, true, &mut None).is_err());
+        assert!(
+            plan(
+                &[fill(1000, 4, true), copy(1000, 5000, 100, false)],
+                1,
+                true,
+                &mut None
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn a_refresh_of_another_host_copy_is_seen() {
-        let does = [Does::Refresh { shadow: 7, from: 100, to: 200 }];
+        let does = [Does::Refresh {
+            shadow: 7,
+            from: 100,
+            to: 200,
+        }];
         assert!(!elsewhere(&does, 7, 100, 200));
         assert!(elsewhere(&does, 8, 199, 300));
         assert!(!elsewhere(&does, 8, 200, 300));
@@ -3172,7 +3879,12 @@ mod tests {
     /// before it lands.
     #[test]
     fn what_no_host_copy_holds_is_refused() {
-        let writers = [Writer { shadow: None, from: 100, to: 108, copy: false }];
+        let writers = [Writer {
+            shadow: None,
+            from: 100,
+            to: 108,
+            copy: false,
+        }];
         assert!(holder(&writers, 104, 120).is_err());
     }
 
@@ -3184,7 +3896,14 @@ mod tests {
         use crate::memcalls::sys::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc};
         const LEN: usize = 64 << 10;
         // SAFETY: private committed test pages kept alive for the registered Shadow.
-        let start = unsafe { VirtualAlloc(std::ptr::null(), LEN, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) } as usize;
+        let start = unsafe {
+            VirtualAlloc(
+                std::ptr::null(),
+                LEN,
+                MEM_RESERVE | MEM_COMMIT,
+                PAGE_READWRITE,
+            )
+        } as usize;
         assert_ne!(start, 0);
         crate::shadow::register(start, start as u64, LEN as u64);
         let shadow = crate::shadow::find(start as u64, 64).expect("registered shadow");
@@ -3203,11 +3922,16 @@ mod tests {
         })];
         let active = writers(&items);
         assert!(
-            active.iter().any(|w| w.shadow.is_none() && (w.from, w.to) == (start + 256, start + 512) && !w.copy),
+            active.iter().any(|w| w.shadow.is_none()
+                && (w.from, w.to) == (start + 256, start + 512)
+                && !w.copy),
             "writers must record Writer {{ shadow: None }} for flight.texture_back_ranges"
         );
         // Overlapping the pending texture readback refuses the stale Shadow copy.
-        assert_eq!(holder(&active, start + 300, start + 364).err(), Some("a read-back or a value behind a flight is written there"));
+        assert_eq!(
+            holder(&active, start + 300, start + 364).err(),
+            Some("a read-back or a value behind a flight is written there")
+        );
         // Non-overlapping bytes in the same Shadow remain accessible.
         assert!(holder(&active, start + 1024, start + 1088).is_ok());
     }
@@ -3223,8 +3947,12 @@ mod tests {
         let (a, a_data) = host.shared_buffer(1 << 16).unwrap();
         let (b, b_data) = host.shared_buffer(1 << 16).unwrap();
         // SAFETY: mappings of 64 KiB.
-        let (a_bytes, b_bytes) =
-            unsafe { (std::slice::from_raw_parts_mut(a_data, 1 << 16), std::slice::from_raw_parts_mut(b_data, 1 << 16)) };
+        let (a_bytes, b_bytes) = unsafe {
+            (
+                std::slice::from_raw_parts_mut(a_data, 1 << 16),
+                std::slice::from_raw_parts_mut(b_data, 1 << 16),
+            )
+        };
         for (i, (x, y)) in a_bytes.iter_mut().zip(b_bytes.iter_mut()).enumerate() {
             (*x, *y) = (i as u8 ^ (i >> 8) as u8, 0xee);
         }
@@ -3235,11 +3963,22 @@ mod tests {
             Some(&[]),
             &own.list.list,
             &own.between,
-            &[(&a, 33, 0, 100), (&a, 2000, 256, 100), (&a, 5001, 512, 7), (&a, 9, 1024, 4)],
+            &[
+                (&a, 33, 0, 100),
+                (&a, 2000, 256, 100),
+                (&a, 5001, 512, 7),
+                (&a, 9, 1024, 4),
+            ],
             &[(&a, 2000, 0, 100), (&a, 33, 256, 100), (&b, 77, 512, 7)],
         );
         // A level behind it, of what it wrote.
-        record(None, &own.list.list, &own.between, &[(&b, 77, 2048, 7)], &[(&b, 1077, 2048, 7)]);
+        record(
+            None,
+            &own.list.list,
+            &own.between,
+            &[(&b, 77, 2048, 7)],
+            &[(&b, 1077, 2048, 7)],
+        );
         own.list.close();
         // A list behind it that uses the buffers in other ways.
         let next = host.new_list().unwrap();
@@ -3259,7 +3998,10 @@ mod tests {
         assert_eq!(b_bytes[1077..1084], was[5001..5008]);
         assert_eq!(b_bytes[4096..4196], was[2000..2100]);
         // SAFETY: a mapping of 64 KiB.
-        assert_eq!(unsafe { std::slice::from_raw_parts(out_data, 4) }, &was[9..13]);
+        assert_eq!(
+            unsafe { std::slice::from_raw_parts(out_data, 4) },
+            &was[9..13]
+        );
         assert!(b_bytes[..77].iter().all(|&x| x == 0xee));
         a_bytes[2000..2100].copy_from_slice(&was[2000..2100]);
         a_bytes[33..133].copy_from_slice(&was[33..133]);
@@ -3284,25 +4026,46 @@ mod tests {
         // Without it (`TEST_UNWATCHED=1`) the title's bytes cannot be put in
         // under a flight's writes: the flights that declared them are waited
         // for.
-        let write_watch = if std::env::var_os("TEST_UNWATCHED").is_some() { 0 } else { 0x20_0000 };
+        let write_watch = if std::env::var_os("TEST_UNWATCHED").is_some() {
+            0
+        } else {
+            0x20_0000
+        };
         let Some(host) = host() else {
             return;
         };
-        assert!(relay_exact() && stage() == 2, "set DARNER_RELAY=2 DARNER_CARD_STEPS=2");
+        assert!(
+            relay_exact() && stage() == 2,
+            "set DARNER_RELAY=2 DARNER_CARD_STEPS=2"
+        );
         // Two title buffers: in the first a copy within it, from it into the
         // second, and back.
         let (title, start) = {
             // SAFETY: memory of our own, never freed.
-            let base = unsafe { VirtualAlloc(std::ptr::null(), LEN, MEM_RESERVE | MEM_COMMIT | write_watch, PAGE_READWRITE) }.cast::<u8>();
+            let base = unsafe {
+                VirtualAlloc(
+                    std::ptr::null(),
+                    LEN,
+                    MEM_RESERVE | MEM_COMMIT | write_watch,
+                    PAGE_READWRITE,
+                )
+            }
+            .cast::<u8>();
             assert!(!base.is_null());
             // SAFETY: `LEN` bytes just committed.
-            (unsafe { std::slice::from_raw_parts_mut(base, LEN) }, base as usize)
+            (
+                unsafe { std::slice::from_raw_parts_mut(base, LEN) },
+                base as usize,
+            )
         };
         const HALF: usize = LEN / 2;
         crate::shadow::register(0x1111, start as u64, HALF as u64);
         crate::shadow::register(0x2222, (start + HALF) as u64, HALF as u64);
         let first = crate::shadow::find(start as u64, 64).unwrap();
-        let (slow_from, slow_to) = (host.uav_buffer(64 << 20).unwrap(), host.uav_buffer(64 << 20).unwrap());
+        let (slow_from, slow_to) = (
+            host.uav_buffer(64 << 20).unwrap(),
+            host.uav_buffer(64 << 20).unwrap(),
+        );
         let before = DONE[1].load(Ordering::Relaxed);
         let mut lists = Vec::new();
         for round in 0..8usize {
@@ -3323,10 +4086,19 @@ mod tests {
             // SAFETY: an open list; live buffers.
             unsafe {
                 for _ in 0..24 {
-                    a.list.CopyBufferRegion(&slow_to, 0, &slow_from, 0, 64 << 20);
+                    a.list
+                        .CopyBufferRegion(&slow_to, 0, &slow_from, 0, 64 << 20);
                 }
-                a.list.CopyBufferRegion(&first.buffer, 4500, &upload, 0, 300);
-                crate::barstat::rb(&a.list, &[transition(&first.buffer, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON)]);
+                a.list
+                    .CopyBufferRegion(&first.buffer, 4500, &upload, 0, 300);
+                crate::barstat::rb(
+                    &a.list,
+                    &[transition(
+                        &first.buffer,
+                        D3D12_RESOURCE_STATE_COPY_DEST,
+                        D3D12_RESOURCE_STATE_COMMON,
+                    )],
+                );
             }
             a.close();
             host.execute_own(&a);
@@ -3340,20 +4112,44 @@ mod tests {
             }
             // Into the second buffer, and within the first.
             let b = host.new_list().unwrap();
-            b.defer_copy((start + HALF + 100) as *mut u8, (start + 4001) as *const u8, 1500);
-            b.defer_copy((start + 900_001) as *mut u8, (start + 4400) as *const u8, 777);
-            b.defer_copy((start + HALF + 10_000) as *mut u8, (start + 1_700_000) as *const u8, 8000);
+            b.defer_copy(
+                (start + HALF + 100) as *mut u8,
+                (start + 4001) as *const u8,
+                1500,
+            );
+            b.defer_copy(
+                (start + 900_001) as *mut u8,
+                (start + 4400) as *const u8,
+                777,
+            );
+            b.defer_copy(
+                (start + HALF + 10_000) as *mut u8,
+                (start + 1_700_000) as *const u8,
+                8000,
+            );
             // What depends on them: a copy of the first copy, upload memory
             // filled from that, and the first one's bytes copied over.
-            b.defer_copy((start + 1_500_000) as *mut u8, (start + HALF + 600) as *const u8, 700);
+            b.defer_copy(
+                (start + 1_500_000) as *mut u8,
+                (start + HALF + 600) as *const u8,
+                700,
+            );
             let (staging, staged) = b.upload(host, 4096).unwrap();
             b.defer_fill_buffer(&staging, staged, (start + 1_500_100) as *const u8, 500);
-            b.defer_copy((start + HALF + 300) as *mut u8, (start + 8000) as *const u8, 64);
+            b.defer_copy(
+                (start + HALF + 300) as *mut u8,
+                (start + 8000) as *const u8,
+                64,
+            );
             b.close();
             host.execute_own(&b);
             // What the first wrote, read by the next submission.
             let c = host.new_list().unwrap();
-            c.defer_copy((start + 1_200_000) as *mut u8, (start + HALF + 100) as *const u8, 1500);
+            c.defer_copy(
+                (start + 1_200_000) as *mut u8,
+                (start + HALF + 100) as *const u8,
+                1500,
+            );
             c.close();
             let number = host.execute_own(&c);
             settle_now(WHY_SYNC);
@@ -3365,29 +4161,56 @@ mod tests {
                     _ => seed(i),
                 })
                 .collect();
-            assert!(title[4000..6000] == wanted[..], "what the flight wrote, round {round}");
+            assert!(
+                title[4000..6000] == wanted[..],
+                "what the flight wrote, round {round}"
+            );
             // (The copy over the first one's bytes came last.)
             let mut over = wanted[1..1501].to_vec();
             over[200..264].fill(0);
-            assert!(title[HALF + 100..HALF + 1600] == over[..], "the copy to the other buffer, round {round}");
-            assert!(title[1_500_000..1_500_700] == wanted[501..1201], "the copy behind a copy, round {round}");
+            assert!(
+                title[HALF + 100..HALF + 1600] == over[..],
+                "the copy to the other buffer, round {round}"
+            );
+            assert!(
+                title[1_500_000..1_500_700] == wanted[501..1201],
+                "the copy behind a copy, round {round}"
+            );
             // SAFETY: the mapping, which the flight wrote and has landed.
             let staged = unsafe { std::slice::from_raw_parts(staged, 500) };
-            assert!(staged == &wanted[601..1101], "the fill behind it, round {round}");
-            assert!(title[900_001..900_778] == wanted[400..1177], "the copy within the buffer, round {round}");
-            assert!(title[1_200_000..1_201_500] == over[..], "the copy of the copy, round {round}");
+            assert!(
+                staged == &wanted[601..1101],
+                "the fill behind it, round {round}"
+            );
+            assert!(
+                title[900_001..900_778] == wanted[400..1177],
+                "the copy within the buffer, round {round}"
+            );
+            assert!(
+                title[1_200_000..1_201_500] == over[..],
+                "the copy of the copy, round {round}"
+            );
             assert!(title[HALF..HALF + 100].iter().all(|&x| x == 0));
             assert!(title[HALF + 1600..HALF + 10_000].iter().all(|&x| x == 0));
             assert!(title[HALF + 18_000..].iter().all(|&x| x == 0));
             let runs = &title[HALF + 10_000..HALF + 18_000];
-            assert!(runs.chunks(2).all(|b| b == [1 + round as u8, 0]), "the runs, round {round}");
+            assert!(
+                runs.chunks(2).all(|b| b == [1 + round as u8, 0]),
+                "the runs, round {round}"
+            );
             a.keep(&upload);
             lists.extend([a, b, c]);
         }
         assert_eq!(host.log_messages(), None);
         let done = DONE[1].load(Ordering::Relaxed) - before;
-        eprintln!("{done} of 48 copies were done on the card, {} submissions waited", DONE[3].load(Ordering::Relaxed));
-        eprintln!("settles for title memory under shader writes: {}", LATE_STATS[WHY_STALE].load(Ordering::Relaxed));
+        eprintln!(
+            "{done} of 48 copies were done on the card, {} submissions waited",
+            DONE[3].load(Ordering::Relaxed)
+        );
+        eprintln!(
+            "settles for title memory under shader writes: {}",
+            LATE_STATS[WHY_STALE].load(Ordering::Relaxed)
+        );
         assert!(done >= 20, "only {done} copies were done on the card");
     }
 
@@ -3410,7 +4233,12 @@ void main() {
 "#;
 
     fn root_cbv_pipeline(host: &Host) -> (ID3D12RootSignature, ID3D12PipelineState) {
-        let code = compile(ROOT_CBV_SHADER, windows::core::s!("main"), windows::core::s!("cs_5_1")).unwrap();
+        let code = compile(
+            ROOT_CBV_SHADER,
+            windows::core::s!("main"),
+            windows::core::s!("cs_5_1"),
+        )
+        .unwrap();
         // SAFETY: valid compiled bytecode with embedded root signature.
         unsafe {
             let root: ID3D12RootSignature = host.device.CreateRootSignature(0, &code).unwrap();
@@ -3454,11 +4282,20 @@ void main() {
         let src_cpu = (cpu_base + 0x30) as *const u8;
         let src1 = (uav_base + 0x50) as *const u8;
 
-        let gpu0 = list.fill_scratch_shared((src0 as usize, 0x20), src0, 0x20).unwrap();
+        let gpu0 = list
+            .fill_scratch_shared((src0 as usize, 0x20), src0, 0x20)
+            .unwrap();
         let gpu0_dup = list.fill_scratch(src0, 0x20).unwrap();
-        assert_eq!(gpu0_dup, gpu0, "duplicate fill_scratch must reuse the first slot");
-        let gpu_cpu = list.fill_scratch_shared((src_cpu as usize, 0x20), src_cpu, 0x20).unwrap();
-        let gpu1 = list.fill_scratch_shared((src1 as usize, 0x20), src1, 0x20).unwrap();
+        assert_eq!(
+            gpu0_dup, gpu0,
+            "duplicate fill_scratch must reuse the first slot"
+        );
+        let gpu_cpu = list
+            .fill_scratch_shared((src_cpu as usize, 0x20), src_cpu, 0x20)
+            .unwrap();
+        let gpu1 = list
+            .fill_scratch_shared((src1 as usize, 0x20), src1, 0x20)
+            .unwrap();
 
         assert_eq!(gpu0 % 256, 0);
         assert_eq!(gpu_cpu, gpu0 + 256);
@@ -3474,7 +4311,14 @@ void main() {
         // A buffer fill (`slot: false`) behind a `Placed` copy must report `BEHIND_PLACED`
         // under `DARNER_PLACED_FILLS` so `cut_for` can split multi-list submissions.
         assert_eq!(
-            serving(&[Does::Placed { dst: uav_base, src: uav_base + 0x400, len: 0x100 }, does[0]]),
+            serving(&[
+                Does::Placed {
+                    dst: uav_base,
+                    src: uav_base + 0x400,
+                    len: 0x100
+                },
+                does[0]
+            ]),
             Err(BEHIND_PLACED)
         );
 
@@ -3527,11 +4371,17 @@ void main() {
         }
         // SAFETY: open list, live buffers.
         unsafe {
-            writer.list.CopyBufferRegion(&uav_buf, 0x10, &patch, 0, 0x20);
-            writer.list.CopyBufferRegion(&uav_buf, 0x200, &patch, 0x40, 0x20);
             writer
                 .list
-                .ResourceBarrier(&[transition(&uav_buf, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON)]);
+                .CopyBufferRegion(&uav_buf, 0x10, &patch, 0, 0x20);
+            writer
+                .list
+                .CopyBufferRegion(&uav_buf, 0x200, &patch, 0x40, 0x20);
+            writer.list.ResourceBarrier(&[transition(
+                &uav_buf,
+                D3D12_RESOURCE_STATE_COPY_DEST,
+                D3D12_RESOURCE_STATE_COMMON,
+            )]);
         }
         writer.close();
 
@@ -3545,7 +4395,13 @@ void main() {
             &[(&chunk0, 0, 0, 0x20), (&uav_buf, 0x50, 256, 0x20)],
         );
         // Level 1: fill slot 2 (`+512`) in the SAME shared_scratch chunk from `+0x50`.
-        record(None, &own.list.list, &own.between, &[(&uav_buf, 0x50, 512, 0x20)], &[(&chunk1, 512, 512, 0x20)]);
+        record(
+            None,
+            &own.list.list,
+            &own.between,
+            &[(&uav_buf, 0x50, 512, 0x20)],
+            &[(&chunk1, 512, 512, 0x20)],
+        );
         own.list.close();
 
         let (out_buf, out_data) = host.shared_buffer(256).unwrap();
@@ -3557,7 +4413,8 @@ void main() {
             list.list.SetComputeRootConstantBufferView(0, gpu0);
             list.list.SetComputeRootConstantBufferView(1, gpu_cpu);
             list.list.SetComputeRootConstantBufferView(2, gpu1);
-            list.list.SetComputeRootUnorderedAccessView(3, out_buf.GetGPUVirtualAddress());
+            list.list
+                .SetComputeRootUnorderedAccessView(3, out_buf.GetGPUVirtualAddress());
             list.list.Dispatch(1, 1, 1);
         }
         list.close();
@@ -3570,11 +4427,24 @@ void main() {
         let want_cpu: Vec<u8> = (0..0x20u8).map(|i| 0x40 + i).collect();
         let want1: Vec<u8> = (0..0x20u8).map(|i| 0xc0 + i).collect();
         assert_eq!(&got[0..32], &want0[..], "b0 from +0x10");
-        assert_eq!(&got[32..64], &want_cpu[..], "b1 CPU-filled slot in same chunk");
+        assert_eq!(
+            &got[32..64],
+            &want_cpu[..],
+            "b1 CPU-filled slot in same chunk"
+        );
         assert_eq!(&got[64..96], &want1[..], "b2 from +0x50 at level 1");
-        assert!(chunk_slice[0x20..256].iter().all(|&x| x == 0xa5), "padding after slot 0 clobbered");
-        assert!(chunk_slice[256 + 0x20..512].iter().all(|&x| x == 0xa5), "padding after CPU slot clobbered");
-        assert!(chunk_slice[512 + 0x20..768].iter().all(|&x| x == 0xa5), "padding after slot 2 clobbered");
+        assert!(
+            chunk_slice[0x20..256].iter().all(|&x| x == 0xa5),
+            "padding after slot 0 clobbered"
+        );
+        assert!(
+            chunk_slice[256 + 0x20..512].iter().all(|&x| x == 0xa5),
+            "padding after CPU slot clobbered"
+        );
+        assert!(
+            chunk_slice[512 + 0x20..768].iter().all(|&x| x == 0xa5),
+            "padding after slot 2 clobbered"
+        );
 
         // Pooling & oversized allocation checks on `shared_scratch`.
         let raw_chunk = chunk0.as_raw();
@@ -3582,10 +4452,20 @@ void main() {
         POOL.lock().unwrap().push(own);
         list.reset();
         let list2 = host.new_list().unwrap();
-        let _ = list2.fill_scratch_shared((src0 as usize, 0x20), src0, 0x20).unwrap();
-        let reused_raw = list2.shared_scratch.lock().unwrap().chunks[0].0.buffer.as_raw();
-        assert_eq!(reused_raw, raw_chunk, "SPARE_SHARED must recycle reset shared_scratch chunks");
-        let (big_buf, big_gpu, big_at, _) = list2.scratch_alloc_from(&list2.shared_scratch, SCRATCH_CHUNK + 256, true).unwrap();
+        let _ = list2
+            .fill_scratch_shared((src0 as usize, 0x20), src0, 0x20)
+            .unwrap();
+        let reused_raw = list2.shared_scratch.lock().unwrap().chunks[0]
+            .0
+            .buffer
+            .as_raw();
+        assert_eq!(
+            reused_raw, raw_chunk,
+            "SPARE_SHARED must recycle reset shared_scratch chunks"
+        );
+        let (big_buf, big_gpu, big_at, _) = list2
+            .scratch_alloc_from(&list2.shared_scratch, SCRATCH_CHUNK + 256, true)
+            .unwrap();
         let big_buf = big_buf.unwrap();
         assert_eq!(big_at, 0);
         assert_eq!(big_gpu % 256, 0);
@@ -3625,7 +4505,10 @@ void main() {
                 let stderr = String::from_utf8_lossy(&out.stderr);
                 let stdout = String::from_utf8_lossy(&out.stdout);
                 eprint!("{stderr}");
-                assert!(out.status.success(), "child ({mode}) failed:\nstdout:\n{stdout}\nstderr:\n{stderr}");
+                assert!(
+                    out.status.success(),
+                    "child ({mode}) failed:\nstdout:\n{stdout}\nstderr:\n{stderr}"
+                );
             }
             return;
         };
@@ -3642,16 +4525,30 @@ void main() {
         const ROUNDS: usize = 8;
         let (title, start) = {
             // SAFETY: private test allocation, kept for child process lifetime.
-            let base = unsafe { VirtualAlloc(std::ptr::null(), LEN, MEM_RESERVE | MEM_COMMIT | 0x20_0000, PAGE_READWRITE) }.cast::<u8>();
+            let base = unsafe {
+                VirtualAlloc(
+                    std::ptr::null(),
+                    LEN,
+                    MEM_RESERVE | MEM_COMMIT | 0x20_0000,
+                    PAGE_READWRITE,
+                )
+            }
+            .cast::<u8>();
             assert!(!base.is_null());
             // SAFETY: `LEN` committed bytes.
-            (unsafe { std::slice::from_raw_parts_mut(base, LEN) }, base as usize)
+            (
+                unsafe { std::slice::from_raw_parts_mut(base, LEN) },
+                base as usize,
+            )
         };
         crate::shadow::register(0x3333, start as u64, HALF as u64);
         crate::shadow::register(0x4444, (start + HALF) as u64, HALF as u64);
         let uav_shadow = crate::shadow::find(start as u64, 64).unwrap();
         let (root, pso) = root_cbv_pipeline(host);
-        let (slow_from, slow_to) = (host.uav_buffer(64 << 20).unwrap(), host.uav_buffer(64 << 20).unwrap());
+        let (slow_from, slow_to) = (
+            host.uav_buffer(64 << 20).unwrap(),
+            host.uav_buffer(64 << 20).unwrap(),
+        );
 
         let fills_before = DONE[0].load(Ordering::Relaxed);
         let refused_before = DONE[3].load(Ordering::Relaxed);
@@ -3668,7 +4565,9 @@ void main() {
                 // SAFETY: within 256-byte upload buffer.
                 unsafe {
                     patch_data.add(i).write(0xa0 ^ (round * 29 + i) as u8);
-                    patch_data.add(0x40 + i).write(0xd0 ^ (round * 37 + i) as u8);
+                    patch_data
+                        .add(0x40 + i)
+                        .write(0xd0 ^ (round * 37 + i) as u8);
                 }
             }
             let flight = host.new_list().unwrap();
@@ -3677,10 +4576,16 @@ void main() {
             // SAFETY: open list, live buffers.
             unsafe {
                 for _ in 0..24 {
-                    flight.list.CopyBufferRegion(&slow_to, 0, &slow_from, 0, 64 << 20);
+                    flight
+                        .list
+                        .CopyBufferRegion(&slow_to, 0, &slow_from, 0, 64 << 20);
                 }
-                flight.list.CopyBufferRegion(&uav_shadow.buffer, 0x18, &patch, 0, 0x10);
-                flight.list.CopyBufferRegion(&uav_shadow.buffer, 0x50, &patch, 0x40, 0x10);
+                flight
+                    .list
+                    .CopyBufferRegion(&uav_shadow.buffer, 0x18, &patch, 0, 0x10);
+                flight
+                    .list
+                    .CopyBufferRegion(&uav_shadow.buffer, 0x50, &patch, 0x40, 0x10);
                 flight.list.ResourceBarrier(&[transition(
                     &uav_shadow.buffer,
                     D3D12_RESOURCE_STATE_COPY_DEST,
@@ -3699,9 +4604,15 @@ void main() {
             }
             let (out_buf, out_data) = host.shared_buffer(256).unwrap();
             let pass = host.new_list().unwrap();
-            let gpu0 = pass.fill_scratch((start + 0x10) as *const u8, 0x20).unwrap();
-            let gpu_cpu = pass.fill_scratch((start + HALF + 0x30) as *const u8, 0x20).unwrap();
-            let gpu1 = pass.fill_scratch((start + 0x50) as *const u8, 0x20).unwrap();
+            let gpu0 = pass
+                .fill_scratch((start + 0x10) as *const u8, 0x20)
+                .unwrap();
+            let gpu_cpu = pass
+                .fill_scratch((start + HALF + 0x30) as *const u8, 0x20)
+                .unwrap();
+            let gpu1 = pass
+                .fill_scratch((start + 0x50) as *const u8, 0x20)
+                .unwrap();
             // SAFETY: open list, live buffers and pipeline.
             unsafe {
                 std::ptr::write_bytes(out_data, 0, 256);
@@ -3710,7 +4621,8 @@ void main() {
                 pass.list.SetComputeRootConstantBufferView(0, gpu0);
                 pass.list.SetComputeRootConstantBufferView(1, gpu_cpu);
                 pass.list.SetComputeRootConstantBufferView(2, gpu1);
-                pass.list.SetComputeRootUnorderedAccessView(3, out_buf.GetGPUVirtualAddress());
+                pass.list
+                    .SetComputeRootUnorderedAccessView(3, out_buf.GetGPUVirtualAddress());
                 pass.list.Dispatch(1, 1, 1);
             }
             pass.keep(&out_buf);
@@ -3733,7 +4645,9 @@ void main() {
                     }
                 })
                 .collect();
-            let want_cpu: Vec<u8> = (0..0x20usize).map(|i| 0x60 ^ (round * 11 + i) as u8).collect();
+            let want_cpu: Vec<u8> = (0..0x20usize)
+                .map(|i| 0x60 ^ (round * 11 + i) as u8)
+                .collect();
             let want1: Vec<u8> = (0..0x20usize)
                 .map(|i| {
                     if i < 0x10 {
@@ -3761,11 +4675,24 @@ void main() {
              card_fills={fills_done} refused={refused} read_wait={read_wait_us} us samples_us={submit_us:?}"
         );
         if shared_on {
-            assert_eq!(refused, 0, "expected 0 refusals with DARNER_SCRATCH_SHARED=1");
-            assert_eq!(fills_done, (ROUNDS * 2) as u64, "expected 2 GPU fills per round");
-            assert_eq!(read_wait_us, 0, "expected 0 us WHY_READ wait with DARNER_SCRATCH_SHARED=1");
+            assert_eq!(
+                refused, 0,
+                "expected 0 refusals with DARNER_SCRATCH_SHARED=1"
+            );
+            assert_eq!(
+                fills_done,
+                (ROUNDS * 2) as u64,
+                "expected 2 GPU fills per round"
+            );
+            assert_eq!(
+                read_wait_us, 0,
+                "expected 0 us WHY_READ wait with DARNER_SCRATCH_SHARED=1"
+            );
         } else {
-            assert_eq!(refused, ROUNDS as u64, "expected 1 refusal per round with DARNER_SCRATCH_SHARED=0");
+            assert_eq!(
+                refused, ROUNDS as u64,
+                "expected 1 refusal per round with DARNER_SCRATCH_SHARED=0"
+            );
             assert_eq!(fills_done, 0);
         }
     }
@@ -3798,7 +4725,12 @@ void main(uint3 tid : SV_DispatchThreadID) {
     }
 }
 "#;
-        let code = compile(UAV_WRITER, windows::core::s!("main"), windows::core::s!("cs_5_1")).unwrap();
+        let code = compile(
+            UAV_WRITER,
+            windows::core::s!("main"),
+            windows::core::s!("cs_5_1"),
+        )
+        .unwrap();
         // SAFETY: valid compiled bytecode with embedded root signature.
         let (root, pso) = unsafe {
             let root: ID3D12RootSignature = host.device.CreateRootSignature(0, &code).unwrap();
@@ -3806,7 +4738,10 @@ void main(uint3 tid : SV_DispatchThreadID) {
                 .device
                 .CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
                     pRootSignature: std::mem::transmute_copy(&root),
-                    CS: D3D12_SHADER_BYTECODE { pShaderBytecode: code.as_ptr().cast(), BytecodeLength: code.len() },
+                    CS: D3D12_SHADER_BYTECODE {
+                        pShaderBytecode: code.as_ptr().cast(),
+                        BytecodeLength: code.len(),
+                    },
                     ..Default::default()
                 })
                 .unwrap();
@@ -3829,8 +4764,12 @@ void main(uint3 tid : SV_DispatchThreadID) {
         unsafe {
             writer.list.SetComputeRootSignature(&root);
             writer.list.SetPipelineState(&pso);
-            writer.list.SetComputeRootUnorderedAccessView(0, src_l0.GetGPUVirtualAddress());
-            writer.list.SetComputeRootUnorderedAccessView(1, src_l1.GetGPUVirtualAddress());
+            writer
+                .list
+                .SetComputeRootUnorderedAccessView(0, src_l0.GetGPUVirtualAddress());
+            writer
+                .list
+                .SetComputeRootUnorderedAccessView(1, src_l1.GetGPUVirtualAddress());
             writer.list.Dispatch(256, 1, 1);
         }
         writer.close();
@@ -3845,7 +4784,13 @@ void main(uint3 tid : SV_DispatchThreadID) {
             &[(&dst_l0, 0, 0, 16)],
         );
         // Level 1 reads `src_l1` (not in level 0's reads/writes) into `dst_l1`.
-        record(None, &own.list.list, &own.between, &[(&src_l1, 0, 256, 16)], &[(&dst_l1, 0, 256, 16)]);
+        record(
+            None,
+            &own.list.list,
+            &own.between,
+            &[(&src_l1, 0, 256, 16)],
+            &[(&dst_l1, 0, 256, 16)],
+        );
         own.list.close();
 
         // Submit `writer` and `own.list` in back-to-back `ExecuteCommandLists`
@@ -3870,8 +4815,14 @@ void main(uint3 tid : SV_DispatchThreadID) {
         // SAFETY: GPU execution finished (`host.execute` waited).
         let got_l0 = unsafe { std::slice::from_raw_parts(dst_l0_ptr.cast::<u32>(), 4) };
         let got_l1 = unsafe { std::slice::from_raw_parts(dst_l1_ptr.cast::<u32>(), 4) };
-        assert_eq!(got_l0, &[0x1122_3344, 0x5566_7788, 0x99aa_bbcc, 0xddee_ff00]);
-        assert_eq!(got_l1, &[0x0102_0304, 0x0506_0708, 0x090a_0b0c, 0x0d0e_0f10]);
+        assert_eq!(
+            got_l0,
+            &[0x1122_3344, 0x5566_7788, 0x99aa_bbcc, 0xddee_ff00]
+        );
+        assert_eq!(
+            got_l1,
+            &[0x0102_0304, 0x0506_0708, 0x090a_0b0c, 0x0d0e_0f10]
+        );
         POOL.lock().unwrap().push(own);
     }
 }

@@ -49,7 +49,10 @@ const FETCH_FSR: &str = include_str!("../../../scripts/get-amd-fsr.ps1");
 const FETCH_D3D12: &str = include_str!("../../../scripts/get-d3d12.ps1");
 
 /// The two AMD files FSR 3 frame generation loads.
-const FSR_FILES: [&str; 2] = ["amd_fidelityfx_loader_dx12.dll", "amd_fidelityfx_framegeneration_dx12.dll"];
+const FSR_FILES: [&str; 2] = [
+    "amd_fidelityfx_loader_dx12.dll",
+    "amd_fidelityfx_framegeneration_dx12.dll",
+];
 
 /// The AMD PC upscaler DLL (FidelityFX SDK 2.x, used for FSR 4 / FSR 3.1).
 const FSR_UPSCALER_FILE: &str = "amd_fidelityfx_upscaler_dx12.dll";
@@ -289,9 +292,13 @@ const LOW_RAM_GB: u64 = 20;
 #[cfg(windows)]
 fn pc_ram_gb() -> Option<u64> {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-    let mut status = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    let mut status = MEMORYSTATUSEX {
+        dwLength: size_of::<MEMORYSTATUSEX>() as u32,
+        ..Default::default()
+    };
     // SAFETY: a sized structure of ours.
-    (unsafe { GlobalMemoryStatusEx(&mut status) } != 0).then(|| status.ullTotalPhys.div_ceil(1 << 30))
+    (unsafe { GlobalMemoryStatusEx(&mut status) } != 0)
+        .then(|| status.ullTotalPhys.div_ceil(1 << 30))
 }
 
 #[cfg(not(windows))]
@@ -321,7 +328,9 @@ pub(crate) fn linux_tmpfs_mirrors() -> Option<std::path::PathBuf> {
     std::fs::create_dir_all(&folder).ok()?;
     // Files of a run that crashed stay in RAM until removed: `cpu_mirror_files` removes them,
     // here and in the cache folder.
-    println!("cpu mirrors    on tmpfs (/dev/shm, {room_gb} GB free): no disk file system locks (DARNER_MIRRORS_TMPFS=0 for the cache folder)");
+    println!(
+        "cpu mirrors    on tmpfs (/dev/shm, {room_gb} GB free): no disk file system locks (DARNER_MIRRORS_TMPFS=0 for the cache folder)"
+    );
     Some(folder)
 }
 
@@ -343,7 +352,15 @@ fn free_gb(path: &std::path::Path) -> Option<u64> {
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
     let mut free = 0u64;
     // SAFETY: a NUL-terminated path and one out value of ours; the others may be null.
-    (unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) } != 0).then_some(free >> 30)
+    (unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut free,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    } != 0)
+        .then_some(free >> 30)
 }
 
 const PRELOAD_JOBS: &str = "DARNER_PRELOAD_JOBS";
@@ -414,7 +431,9 @@ static UNANSWERED: Unanswered = std::sync::Mutex::new(None);
 fn answer(wait: Option<std::time::Duration>) -> Option<String> {
     answer_from(&UNANSWERED, wait, |typed_early| {
         if typed_early {
-            use windows_sys::Win32::System::Console::{FlushConsoleInputBuffer, GetStdHandle, STD_INPUT_HANDLE};
+            use windows_sys::Win32::System::Console::{
+                FlushConsoleInputBuffer, GetStdHandle, STD_INPUT_HANDLE,
+            };
             // SAFETY: the process's own input handle; one that is no console's only makes the call fail.
             unsafe { FlushConsoleInputBuffer(GetStdHandle(STD_INPUT_HANDLE)) };
         }
@@ -434,7 +453,10 @@ fn answer_from(
     use std::sync::mpsc::{RecvTimeoutError, TryRecvError, channel};
     // A line that is already there was typed before this question was shown: not its answer,
     // and neither are the lines typed after it, which no read has taken yet.
-    let unanswered = kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+    let unanswered = kept
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
     let early = unanswered.as_ref().map(|rx| rx.try_recv());
     let typed_early = matches!(early, Some(Ok(_)));
     let waiting = unanswered.filter(|_| matches!(early, Some(Err(TryRecvError::Empty))));
@@ -458,7 +480,9 @@ fn answer_from(
     match rx.recv_timeout(wait) {
         Ok(line) => Some(line),
         Err(RecvTimeoutError::Timeout) => {
-            *kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(rx);
+            *kept
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(rx);
             None
         }
         Err(RecvTimeoutError::Disconnected) => None,
@@ -468,7 +492,8 @@ fn answer_from(
 /// Whether the first-start offer is still due: auto-detect never wrote to this file (no
 /// `DARNER_MENU_AUTO` mark) and the offer was not made before.
 fn auto_offer_due(lines: &[(String, String)]) -> bool {
-    darner_hle::rig::auto_mark(lines).is_none() && darner_hle::settings::saved(lines, AUTO_OFFERED).is_none()
+    darner_hle::rig::auto_mark(lines).is_none()
+        && darner_hle::settings::saved(lines, AUTO_OFFERED).is_none()
 }
 
 /// Offers auto-detect's picks for this PC once, at the first start in `home` from a console
@@ -498,7 +523,9 @@ fn offer_auto_detect(home: &Path) {
     // here for ever: the answer is read on a thread of its own and given up on after a while.
     let Some(answer) = answer(Some(OFFER_WAIT)) else {
         println!();
-        println!("No answer: not applied. `darner rig --write` or F1 AUTO-DETECT applies them later.");
+        println!(
+            "No answer: not applied. `darner rig --write` or F1 AUTO-DETECT applies them later."
+        );
         if let Err(e) = darner_hle::settings::write(&file, &offered_note(&file)) {
             println!("could not note the offer in {}: {e}", file.display());
         }
@@ -539,11 +566,28 @@ fn offered_note(file: &Path) -> Vec<(&'static str, &'static str)> {
 /// Nothing is written to the file; the picks are worked out again at every start, so the
 /// settings-version question ([`players_own`]) never sees them. The lines to print: one for each
 /// switch set with its reason, one for each left to the player.
-fn auto_switches(s: &mut BTreeMap<String, String>, menu: &[(String, String)], o: &Play) -> Vec<String> {
-    let more: Vec<String> = o.more.iter().map(|m| darner_core::renamed::new_names(m)).collect();
+fn auto_switches(
+    s: &mut BTreeMap<String, String>,
+    menu: &[(String, String)],
+    o: &Play,
+) -> Vec<String> {
+    let more: Vec<String> = o
+        .more
+        .iter()
+        .map(|m| darner_core::renamed::new_names(m))
+        .collect();
     // The last word wins: --set over the settings file (which `s` already holds).
-    let file = menu.iter().rev().find(|(k, _)| k == AUTO_SWITCHES).map(|(_, v)| v.trim().to_owned());
-    let set = more.iter().rev().filter_map(|m| m.split_once('=')).find(|(k, _)| k.trim() == AUTO_SWITCHES).map(|(_, v)| v.trim().to_owned());
+    let file = menu
+        .iter()
+        .rev()
+        .find(|(k, _)| k == AUTO_SWITCHES)
+        .map(|(_, v)| v.trim().to_owned());
+    let set = more
+        .iter()
+        .rev()
+        .filter_map(|m| m.split_once('='))
+        .find(|(k, _)| k.trim() == AUTO_SWITCHES)
+        .map(|(_, v)| v.trim().to_owned());
     let in_s = s.remove(AUTO_SWITCHES).map(|v| v.trim().to_owned());
     if set.or(in_s).or(file).as_deref() != Some("1") {
         return Vec::new();
@@ -551,7 +595,10 @@ fn auto_switches(s: &mut BTreeMap<String, String>, menu: &[(String, String)], o:
     #[cfg(windows)]
     {
         let hw = darner_hle::rig::detect_in_game();
-        let x = s.get("DARNER_FRAMEGEN_X").and_then(|x| x.parse::<u32>().ok()).unwrap_or(0);
+        let x = s
+            .get("DARNER_FRAMEGEN_X")
+            .and_then(|x| x.parse::<u32>().ok())
+            .unwrap_or(0);
         apply_auto(s, menu, &more, darner_hle::rig::per_start(&hw, x))
     }
     #[cfg(not(windows))]
@@ -569,7 +616,11 @@ fn apply_auto(
 ) -> Vec<String> {
     let mut lines = Vec::new();
     for (key, value, reason) in picks {
-        let theirs = menu.iter().any(|(k, _)| k == key) || more.iter().filter_map(|m| m.split_once('=')).any(|(k, _)| k.trim() == key);
+        let theirs = menu.iter().any(|(k, _)| k == key)
+            || more
+                .iter()
+                .filter_map(|m| m.split_once('='))
+                .any(|(k, _)| k.trim() == key);
         if theirs {
             lines.push(format!("auto switch {key}: left as you set it (settings file or --set); auto-detect would use {value} ({reason})."));
             continue;
@@ -578,7 +629,9 @@ fn apply_auto(
             // As a `--set` of it does: the 80 % cap kept for frame generation that may not run goes.
             s.remove("DARNER_FRAMEGEN_ROOM_RESERVE");
         }
-        lines.push(format!("auto switch {key}={value}: {reason} (this start only, not saved)."));
+        lines.push(format!(
+            "auto switch {key}={value}: {reason} (this start only, not saved)."
+        ));
         s.insert(key.to_owned(), value);
     }
     lines
@@ -586,7 +639,9 @@ fn apply_auto(
 
 /// A `DARNER_...` variable (in any case, as Windows reads the names) that is not a kept path.
 fn stale_switch(name: &str) -> bool {
-    name.get(.."DARNER_".len()).is_some_and(|p| p.eq_ignore_ascii_case("DARNER_")) && !KEPT.iter().any(|kept| name.eq_ignore_ascii_case(kept))
+    name.get(.."DARNER_".len())
+        .is_some_and(|p| p.eq_ignore_ascii_case("DARNER_"))
+        && !KEPT.iter().any(|kept| name.eq_ignore_ascii_case(kept))
 }
 
 const FG_TYPES: [&str; 4] = ["auto", "dlss", "fsr", "fsr4"];
@@ -602,7 +657,11 @@ const MNK_BINDINGS: &str = include_str!("../../../bindings.ini");
 /// between by a second start or by the player) was emptied and written over by the second,
 /// and the keys the player had set were gone.
 fn default_bindings(file: &Path) -> std::io::Result<()> {
-    match std::fs::OpenOptions::new().write(true).create_new(true).open(file) {
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(file)
+    {
         Ok(mut new) => new.write_all(MNK_BINDINGS.as_bytes()),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
         Err(e) => Err(e),
@@ -610,7 +669,14 @@ fn default_bindings(file: &Path) -> std::io::Result<()> {
 }
 
 const RESOLUTIONS: [&str; 3] = ["1440", "1080to1440", "4k"];
-const DLSS_MODES: [&str; 6] = ["off", "dlaa", "quality", "balanced", "performance", "ultraperformance"];
+const DLSS_MODES: [&str; 6] = [
+    "off",
+    "dlaa",
+    "quality",
+    "balanced",
+    "performance",
+    "ultraperformance",
+];
 const REFLEX_MODES: [&str; 3] = ["off", "on", "boost"];
 /// The Series S scene heights the F1 menu offers and the DLSS mode of each: the picture
 /// is 1920x1080, the scene that mode's share of it (720: the game's own size, and what
@@ -621,7 +687,12 @@ const REFLEX_MODES: [&str; 3] = ["off", "on", "boost"];
 /// No 1080: with its scene at DLAA's 1920x1080 the Series S title stops during the boot
 /// screens (`Mode::on_console`, #707, #710), so DLAA asked on Series S (the DLSS line,
 /// `--dlss dlaa`, a 1080 saved before) is 720's quality.
-const S_SIZES: [(&str, &str); 4] = [("720", "quality"), ("626", "balanced"), ("540", "performance"), ("360", "ultraperformance")];
+const S_SIZES: [(&str, &str); 4] = [
+    ("720", "quality"),
+    ("626", "balanced"),
+    ("540", "performance"),
+    ("360", "ultraperformance"),
+];
 
 #[derive(clap::Args, Clone, Debug)]
 pub(crate) struct Play {
@@ -689,10 +760,20 @@ const SHADER_FOLDERS: [&str; 2] = ["shaders", "pipelines"];
 /// cache, which Windows' Disk Cleanup (DirectX Shader Cache) clears.
 pub(crate) fn clear_shaders() -> Result<()> {
     let cfg = darner_core::Config::load()?;
-    println!("Clearing the shader cache in {} ...", cfg.cache_dir.display());
-    let freed = clear_shaders_in(&cfg.cache_dir)
-        .with_context(|| format!("clearing the shader cache in {} (is the game still running?)", cfg.cache_dir.display()))?;
-    println!("Shader cache cleared: {:.0} MB freed. Shaders are made again as you play, or all at once with a preload.", freed as f64 / 1e6);
+    println!(
+        "Clearing the shader cache in {} ...",
+        cfg.cache_dir.display()
+    );
+    let freed = clear_shaders_in(&cfg.cache_dir).with_context(|| {
+        format!(
+            "clearing the shader cache in {} (is the game still running?)",
+            cfg.cache_dir.display()
+        )
+    })?;
+    println!(
+        "Shader cache cleared: {:.0} MB freed. Shaders are made again as you play, or all at once with a preload.",
+        freed as f64 / 1e6
+    );
     Ok(())
 }
 
@@ -714,10 +795,18 @@ pub(crate) fn clear_stale_shaders(named_cache: bool) {
     if named_cache || std::env::var_os("DARNER_KEEP_OLD_SHADERS").is_some_and(|v| v == "1") {
         return;
     }
-    let Some(id) = darner_hle::modules::d3d12x::shader_translator_id() else { return };
-    let Ok(cfg) = darner_core::Config::load() else { return };
+    let Some(id) = darner_hle::modules::d3d12x::shader_translator_id() else {
+        return;
+    };
+    let Ok(cfg) = darner_core::Config::load() else {
+        return;
+    };
     let env_is_1 = |name: &str| std::env::var_os(name).is_some_and(|v| v == "1");
-    match clear_stale_in(&cfg.cache_dir, &id, keeps_marks(env_is_1(KEEP_MARKS), env_is_1("DARNER_WARM_SHARED"))) {
+    match clear_stale_in(
+        &cfg.cache_dir,
+        &id,
+        keeps_marks(env_is_1(KEEP_MARKS), env_is_1("DARNER_WARM_SHARED")),
+    ) {
         Ok(Some(freed)) => println!(
             "This update translates shaders differently: the old shader cache ({:.0} MB) was deleted; shaders are made again.",
             freed as f64 / 1e6
@@ -802,7 +891,9 @@ fn clear_stale_artifacts_in(cache: &Path, keep_marks: bool) -> std::io::Result<O
 }
 
 fn dir_size(dir: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
     entries
         .flatten()
         .map(|e| match e.file_type() {
@@ -835,21 +926,22 @@ pub(crate) fn preload(exe: &Path, warmup_mark: Option<&Path>) {
     let folder = exe.parent().map(Path::to_path_buf).unwrap_or_default();
     let began = std::time::Instant::now();
     // In a window of its own (`preload_ui`): how far it is, and a button to play now.
-    let done = match std::env::current_exe().map(|program| crate::preload_ui::run(&program, &folder)) {
-        Ok(crate::preload_ui::Outcome::Finished(done)) => done,
-        Ok(crate::preload_ui::Outcome::PlayNow) => {
-            keep_progress(warmup_mark);
-            let minutes = format!("{:.1}", began.elapsed().as_secs_f64() / 60.0);
-            println!("{}", tr_format("play.preload.play_now", &[&minutes]));
-            return;
-        }
-        Ok(crate::preload_ui::Outcome::Quit) => {
-            keep_progress(warmup_mark);
-            println!("{}", tr("play.preload.quit"));
-            std::process::exit(0);
-        }
-        Err(e) => Err(e),
-    };
+    let done =
+        match std::env::current_exe().map(|program| crate::preload_ui::run(&program, &folder)) {
+            Ok(crate::preload_ui::Outcome::Finished(done)) => done,
+            Ok(crate::preload_ui::Outcome::PlayNow) => {
+                keep_progress(warmup_mark);
+                let minutes = format!("{:.1}", began.elapsed().as_secs_f64() / 60.0);
+                println!("{}", tr_format("play.preload.play_now", &[&minutes]));
+                return;
+            }
+            Ok(crate::preload_ui::Outcome::Quit) => {
+                keep_progress(warmup_mark);
+                println!("{}", tr("play.preload.quit"));
+                std::process::exit(0);
+            }
+            Err(e) => Err(e),
+        };
     if !matches!(&done, Ok(s) if s.success()) {
         keep_progress(warmup_mark);
     }
@@ -860,14 +952,23 @@ pub(crate) fn preload(exe: &Path, warmup_mark: Option<&Path>) {
 /// (`preload_resume`), for the next start to say how much is left. A record that cannot be
 /// written is said and costs nothing: the next start asks as it always did.
 fn keep_progress(mark: Option<&Path>) {
-    let Some(mark) = mark.filter(|_| crate::preload_resume::on()) else { return };
+    let Some(mark) = mark.filter(|_| crate::preload_resume::on()) else {
+        return;
+    };
     let partial = crate::preload_ui::partial();
     if let Err(e) = crate::preload_resume::write(mark, &partial) {
-        println!("DARNER_PRELOAD_RESUME: could not write {}: {e}", crate::preload_resume::path_for(mark).display());
+        println!(
+            "DARNER_PRELOAD_RESUME: could not write {}: {e}",
+            crate::preload_resume::path_for(mark).display()
+        );
     }
 }
 
-fn finish_preload(done: std::io::Result<std::process::ExitStatus>, warmup_mark: Option<&Path>, minutes: f64) {
+fn finish_preload(
+    done: std::io::Result<std::process::ExitStatus>,
+    warmup_mark: Option<&Path>,
+    minutes: f64,
+) {
     let minutes = format!("{minutes:.1}");
     match done {
         Ok(s) if s.success() => {
@@ -886,11 +987,21 @@ fn finish_preload(done: std::io::Result<std::process::ExitStatus>, warmup_mark: 
 
 /// The marker records a completed preload. Its presence alone matters.
 fn write_mark(mark: &Path) {
-    let written = mark.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| {
-        std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(mark)
-    });
+    let written = mark
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(mark)
+        });
     if let Err(e) = written {
-        println!("{}", tr_format("play.preload.marker_failed", &[&mark.display(), &e]));
+        println!(
+            "{}",
+            tr_format("play.preload.marker_failed", &[&mark.display(), &e])
+        );
     }
 }
 
@@ -904,7 +1015,9 @@ pub(crate) fn record_preload(shared: bool) {
     if darner_core::folders::cache_named() {
         return;
     }
-    let (Ok(home), Ok(program)) = (home(), std::env::current_exe()) else { return };
+    let (Ok(home), Ok(program)) = (home(), std::env::current_exe()) else {
+        return;
+    };
     let by_content = shared.then(|| shared_mark(&home)).flatten();
     if let Some(mark) = done_mark(&home, &program, by_content) {
         write_mark(&mark);
@@ -923,7 +1036,9 @@ fn title_folder_in(folder: &Path, configured: Option<&Path>) -> bool {
     let canonical = |p: &Path| std::fs::canonicalize(p).ok();
     folder.is_dir()
         && (folder.join(GAME).is_file()
-            || configured.and_then(canonical).is_some_and(|c| canonical(folder) == Some(c)))
+            || configured
+                .and_then(canonical)
+                .is_some_and(|c| canonical(folder) == Some(c)))
 }
 
 /// `path` without the verbatim prefix `fs::canonicalize` gives it on Windows:
@@ -946,7 +1061,8 @@ fn without_verbatim_prefix(path: &Path) -> PathBuf {
 /// before it to end, a minute at most.
 #[cfg(windows)]
 pub(crate) fn one_at_a_time() -> Result<()> {
-    let restart = std::env::var_os("DARNER_MENU_PLAY").is_some() || std::env::var_os("DARNER_RELAUNCHED_FROM").is_some();
+    let restart = std::env::var_os("DARNER_MENU_PLAY").is_some()
+        || std::env::var_os("DARNER_RELAUNCHED_FROM").is_some();
     let held = one_at_a_time_in(&home()?, restart)?;
     // Held for the life of the process.
     std::mem::forget(held);
@@ -957,11 +1073,16 @@ pub(crate) fn one_at_a_time() -> Result<()> {
 #[cfg(windows)]
 fn one_at_a_time_in(home: &Path, restart: bool) -> Result<Option<OwnedMutex>> {
     use std::hash::{Hash, Hasher};
-    use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, WAIT_ABANDONED, WAIT_OBJECT_0};
+    use windows_sys::Win32::Foundation::{
+        ERROR_ALREADY_EXISTS, GetLastError, WAIT_ABANDONED, WAIT_OBJECT_0,
+    };
     use windows_sys::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     home.to_string_lossy().to_lowercase().hash(&mut hasher);
-    let name: Vec<u16> = format!("Local\\darner-play-{:016x}", hasher.finish()).encode_utf16().chain([0]).collect();
+    let name: Vec<u16> = format!("Local\\darner-play-{:016x}", hasher.finish())
+        .encode_utf16()
+        .chain([0])
+        .collect();
     // SAFETY: a NUL-terminated name.
     let (mutex, existed) = unsafe {
         let m = CreateMutexW(std::ptr::null(), 1, name.as_ptr());
@@ -1013,7 +1134,8 @@ pub(crate) fn home() -> Result<PathBuf> {
     if let Some(home) = darner_core::config::home_override() {
         return Ok(home);
     }
-    let base = std::env::var_os("LOCALAPPDATA").context("no %LOCALAPPDATA% to keep settings and logs in")?;
+    let base = std::env::var_os("LOCALAPPDATA")
+        .context("no %LOCALAPPDATA% to keep settings and logs in")?;
     Ok(PathBuf::from(base).join("darner"))
 }
 
@@ -1025,7 +1147,8 @@ pub fn pad_settings() {
     let text = std::fs::read_to_string(home.join("darner-settings.txt")).unwrap_or_default();
     // The last line of a setting wins, as at a start.
     for (k, v) in parse_menu(&text).into_iter().rev() {
-        let pads = k.starts_with("DARNER_PAD_") || k == "DARNER_GENERIC_PADS" || k == "DARNER_DUALSENSE";
+        let pads =
+            k.starts_with("DARNER_PAD_") || k == "DARNER_GENERIC_PADS" || k == "DARNER_DUALSENSE";
         if pads && std::env::var_os(&k).is_none() {
             // SAFETY: called before any other thread is started.
             unsafe { std::env::set_var(k, v) };
@@ -1065,11 +1188,26 @@ fn fetched_streamline(dir: &Path) -> bool {
 /// where `get-dlss` puts them, or beside this program (a repository's
 /// `nvidia-sdk`, or the files themselves).
 fn streamline_dir(here: &Path) -> Option<PathBuf> {
-    let named = std::env::var_os("DARNER_STREAMLINE_DIR").filter(|v| !v.is_empty()).map(PathBuf::from);
+    let named = std::env::var_os("DARNER_STREAMLINE_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
     // Ours only once a fetch finished there; a folder of one's own may hold less (DLSS alone).
-    let ours = nvidia_home().ok().map(|d| d.join("Streamline").join("bin").join("x64")).filter(|d| fetched_streamline(d));
-    let beside = [here.join("nvidia-sdk").join("Streamline").join("bin").join("x64"), here.to_path_buf()];
-    named.into_iter().chain(ours).chain(beside).find(|d| has_streamline(d))
+    let ours = nvidia_home()
+        .ok()
+        .map(|d| d.join("Streamline").join("bin").join("x64"))
+        .filter(|d| fetched_streamline(d));
+    let beside = [
+        here.join("nvidia-sdk")
+            .join("Streamline")
+            .join("bin")
+            .join("x64"),
+        here.to_path_buf(),
+    ];
+    named
+        .into_iter()
+        .chain(ours)
+        .chain(beside)
+        .find(|d| has_streamline(d))
 }
 
 /// Where `darner get-fsr` puts AMD's files.
@@ -1089,10 +1227,22 @@ fn has_pc_fsr(dir: &Path) -> bool {
 /// where `get-fsr` puts them, or beside this program (a `fidelityfx` folder,
 /// a repository's `amd-sdk`, or the files themselves).
 fn fidelityfx_dir(here: &Path, need_upscaler: bool) -> Option<PathBuf> {
-    let named = std::env::var_os("DARNER_FIDELITYFX_DIR").filter(|v| !v.is_empty()).map(PathBuf::from);
+    let named = std::env::var_os("DARNER_FIDELITYFX_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
     let ours = amd_home().ok();
-    let beside = [here.join("fidelityfx"), here.join("amd-sdk").join("FidelityFX").join("bin"), here.to_path_buf()];
-    named.into_iter().chain(ours).chain(beside).find(|d| if need_upscaler { has_pc_fsr(d) } else { has_fsr(d) })
+    let beside = [
+        here.join("fidelityfx"),
+        here.join("amd-sdk").join("FidelityFX").join("bin"),
+        here.to_path_buf(),
+    ];
+    named.into_iter().chain(ours).chain(beside).find(|d| {
+        if need_upscaler {
+            has_pc_fsr(d)
+        } else {
+            has_fsr(d)
+        }
+    })
 }
 
 /// F1's ULTRA PERFORMANCE row: on, a start takes the cheapest picture and passes
@@ -1101,7 +1251,9 @@ const ULTRA: &str = "DARNER_MENU_ULTRA";
 /// F1's PRESETS row (the menu sets the rows of each); `ultra` is ULTRA PERFORMANCE, which
 /// also overrides here. Not saved, an older file's `DARNER_MENU_ULTRA=1` is that preset.
 const PRESET: &str = "DARNER_MENU_PRESET";
-const PRESETS: [&str; 7] = ["custom", "ultra", "low", "medium", "high", "veryhigh", "max"];
+const PRESETS: [&str; 7] = [
+    "custom", "ultra", "low", "medium", "high", "veryhigh", "max",
+];
 /// F1's RAY TRACING row: `off`, `software` (`DARNER_BVH_BUILDER=1`) or `hardware`
 /// (`DARNER_HW_RT=1`; the two never run together, crate `darner-gpu`, hwrt.rs). Not saved,
 /// those two lines of an older file stand.
@@ -1120,7 +1272,10 @@ const ULTRA_OFF: &[&str] = &[
 ];
 /// ... the card memory it keeps under (6 GB in all, at most 1.5 GB of it for the title's
 /// memory arenas, which go to the PC's memory past that) ...
-const ULTRA_MEMORY: &[(&str, &str)] = &[("DARNER_VRAM_BUDGET_MB", "6144"), ("DARNER_MEMORY_CARD_MB", "1536")];
+const ULTRA_MEMORY: &[(&str, &str)] = &[
+    ("DARNER_VRAM_BUDGET_MB", "6144"),
+    ("DARNER_MEMORY_CARD_MB", "1536"),
+];
 /// ... and the passes it leaves out: face relocation and heat haze (as the default does).
 const ULTRA_LEAVE_OUT: &str = "02384a60fda6f2d0,731a39171b568298";
 
@@ -1165,7 +1320,10 @@ const UPDATE_CHECK: &str = "DARNER_UPDATE_CHECK";
 /// start has nothing to ask.
 pub(crate) fn settings_version() -> (&'static str, &'static str) {
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    (SETTINGS_VERSION_KEY, VERSION.get_or_init(|| SETTINGS_VERSION.to_string()))
+    (
+        SETTINGS_VERSION_KEY,
+        VERSION.get_or_init(|| SETTINGS_VERSION.to_string()),
+    )
 }
 /// The player's own choices, which the one-time question never offers to remove: the
 /// picture (resolution, DLSS, ray tracing, frame generation, preset, texture quality, the
@@ -1251,7 +1409,9 @@ pub(crate) fn migrated(text: &str) -> Option<(String, Vec<String>)> {
     for line in text.lines() {
         match key_of(line) {
             Some(k) if k == SETTINGS_VERSION_KEY => {}
-            Some(k) if k.starts_with("DARNER_") && !players_own(&k) => gone.push(line.trim().to_owned()),
+            Some(k) if k.starts_with("DARNER_") && !players_own(&k) => {
+                gone.push(line.trim().to_owned())
+            }
             _ => {
                 kept.push_str(line);
                 kept.push_str("\r\n");
@@ -1271,7 +1431,10 @@ fn write_whole(file: &Path, text: &str) -> std::io::Result<()> {
     } else {
         file.to_owned()
     };
-    let dir = target.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let dir = target
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
     let mut pending = tempfile::NamedTempFile::new_in(dir)?;
     pending.write_all(text.as_bytes())?;
     pending.as_file().sync_all()?;
@@ -1284,8 +1447,12 @@ fn write_whole(file: &Path, text: &str) -> std::io::Result<()> {
 /// (`darner-settings.txt.before-v1`). What to tell the player. A file that
 /// cannot be read or written is left alone.
 fn migrate_settings(file: &Path) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(file) else { return Vec::new() };
-    let Some((new, gone)) = migrated(&text) else { return Vec::new() };
+    let Ok(text) = std::fs::read_to_string(file) else {
+        return Vec::new();
+    };
+    let Some((new, gone)) = migrated(&text) else {
+        return Vec::new();
+    };
     // The player decides: asked once, with the lines named. "No" keeps every
     // line and only notes the version, so the question does not come again.
     if !gone.is_empty() && !ask_reset(&gone) {
@@ -1295,7 +1462,10 @@ fn migrate_settings(file: &Path) -> Vec<String> {
         }
         same.push_str(&format!("{SETTINGS_VERSION_KEY}={SETTINGS_VERSION}\r\n"));
         let _ = write_whole(file, &same);
-        return vec!["Settings kept as they are (the recommended defaults of this version were declined).".to_owned()];
+        return vec![
+            "Settings kept as they are (the recommended defaults of this version were declined)."
+                .to_owned(),
+        ];
     }
     if !gone.is_empty() {
         let backup = file.with_file_name(format!("darner-settings.txt.before-v{SETTINGS_VERSION}"));
@@ -1324,7 +1494,9 @@ fn migrate_settings(file: &Path) -> Vec<String> {
 fn ask_reset(gone: &[String]) -> bool {
     #[cfg(windows)]
     {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{IDYES, MB_ICONQUESTION, MB_SETFOREGROUND, MB_YESNO, MessageBoxW};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            IDYES, MB_ICONQUESTION, MB_SETFOREGROUND, MB_YESNO, MessageBoxW,
+        };
         let mut text = tr("play.settings.reset_intro").to_owned();
         for line in gone.iter().take(24) {
             text.push_str("    ");
@@ -1332,13 +1504,27 @@ fn ask_reset(gone: &[String]) -> bool {
             text.push('\n');
         }
         if gone.len() > 24 {
-            text.push_str(&tr_format("play.settings.reset_overflow", &[&(gone.len() - 24)]));
+            text.push_str(&tr_format(
+                "play.settings.reset_overflow",
+                &[&(gone.len() - 24)],
+            ));
         }
         text.push_str(tr("play.settings.reset_prompt"));
-        let wide = |t: &str| t.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let wide = |t: &str| {
+            t.encode_utf16()
+                .chain(std::iter::once(0))
+                .collect::<Vec<u16>>()
+        };
         let (text, caption) = (wide(&text), wide(tr("play.settings.reset_title")));
         // SAFETY: both strings are NUL-terminated and live through the call; no owner window.
-        let answer = unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), caption.as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) };
+        let answer = unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                text.as_ptr(),
+                caption.as_ptr(),
+                MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND,
+            )
+        };
         answer == IDYES
     }
     #[cfg(not(windows))]
@@ -1355,9 +1541,16 @@ fn parse_menu(text: &str) -> Vec<(String, String)> {
         // Quote marks around a value, or one left at its end, are not part of it: lines copied
         // from a chat came as `DARNER_X="1"`, and `DARNER_HEAP_TWIN=0'` turned the switch to
         // an unknown value with nothing said (linze07, 2026-12-03).
-        .map(|(k, v)| (k.trim().to_owned(), v.trim().trim_matches(['"', '\'', '`']).trim().to_owned()))
+        .map(|(k, v)| {
+            (
+                k.trim().to_owned(),
+                v.trim().trim_matches(['"', '\'', '`']).trim().to_owned(),
+            )
+        })
         .filter(|(k, _)| {
-            k.starts_with("DARNER_") && k.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+            k.starts_with("DARNER_")
+                && k.bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
         })
         .collect()
 }
@@ -1365,23 +1558,39 @@ fn parse_menu(text: &str) -> Vec<(String, String)> {
 /// The settings of a start and whether it is the Series S profile: the
 /// options, what the menu saved over them (`menu`), `--set` over both.
 /// `streamline`: the folder with NVIDIA's files, if there is one.
-fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (BTreeMap<String, String>, bool) {
-    let saved = |k: &str| menu.iter().rev().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+fn settings(
+    o: &Play,
+    menu: &[(String, String)],
+    streamline: Option<&Path>,
+) -> (BTreeMap<String, String>, bool) {
+    let saved = |k: &str| {
+        menu.iter()
+            .rev()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| v.as_str())
+    };
     // F1's ULTRA PERFORMANCE: the cheapest of everything, whatever the other rows say.
     let preset = saved(PRESET).filter(|p| PRESETS.contains(p));
     let ultra = preset.map_or(saved(ULTRA) == Some("1"), |p| p == "ultra");
     let series_s = ultra || saved("DARNER_MENU_CONSOLE").map_or(o.series_s, |c| c == "series-s");
-    let res = saved("DARNER_MENU_RES").filter(|r| RESOLUTIONS.contains(r)).unwrap_or(&o.res);
+    let res = saved("DARNER_MENU_RES")
+        .filter(|r| RESOLUTIONS.contains(r))
+        .unwrap_or(&o.res);
     let saved_dlss = saved("DARNER_MENU_DLSS").filter(|d| DLSS_MODES.contains(d));
     let mut dlss = saved_dlss.unwrap_or(&o.dlss);
     // Series S picture: the scene's size, which with DLSS on is its mode (the menu keeps the
     // two matched); not saved yet, it is the DLSS mode's. DLAA has none (`S_SIZES`): 720.
-    let s_res = (if ultra { Some("540") } else { saved("DARNER_MENU_S_RES") })
-        .and_then(|r| S_SIZES.iter().find(|(h, _)| *h == r))
-        .or_else(|| S_SIZES.iter().find(|(_, m)| *m == dlss))
-        .map_or("720", |(h, _)| *h);
+    let s_res = (if ultra {
+        Some("540")
+    } else {
+        saved("DARNER_MENU_S_RES")
+    })
+    .and_then(|r| S_SIZES.iter().find(|(h, _)| *h == r))
+    .or_else(|| S_SIZES.iter().find(|(_, m)| *m == dlss))
+    .map_or("720", |(h, _)| *h);
     // Series S picture above 1920x1080 (needs DLSS, like the sizes above).
-    let s_out = saved("DARNER_MENU_S_OUT").filter(|o| series_s && s_output_switches(Some(o)).is_some());
+    let s_out =
+        saved("DARNER_MENU_S_OUT").filter(|o| series_s && s_output_switches(Some(o)).is_some());
     if ultra {
         // DLSS's upscaling makes 960x540 the scene; without NVIDIA's files the start falls
         // back to the game's own 1280x720 (the other sizes need DLSS). Not 640x360: there the
@@ -1404,7 +1613,9 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
             times = n;
         }
     }
-    let fg_type = saved("DARNER_MENU_FG_TYPE").filter(|t| FG_TYPES.contains(t)).unwrap_or(&o.fg_type);
+    let fg_type = saved("DARNER_MENU_FG_TYPE")
+        .filter(|t| FG_TYPES.contains(t))
+        .unwrap_or(&o.fg_type);
     let pc_fsr = fg_type == "fsr4";
     let fps = saved("DARNER_MENU_FPS")
         .and_then(|f| f.parse::<u32>().ok())
@@ -1417,7 +1628,10 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
         _ => o.reflex.as_str(),
     };
 
-    let mut s: BTreeMap<String, String> = SETTINGS.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+    let mut s: BTreeMap<String, String> = SETTINGS
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
     let mut set = |k: &str, v: &str| drop(s.insert(k.to_owned(), v.to_owned()));
     if !series_s {
         match res {
@@ -1429,12 +1643,16 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
     let (mut dlss_on, mut framegen_x) = (false, None);
     if pc_fsr {
         set("DARNER_PC_FSR", "1");
-        set("DARNER_DLSS_MODE", if dlss == "off" { "quality" } else { dlss });
+        set(
+            "DARNER_DLSS_MODE",
+            if dlss == "off" { "quality" } else { dlss },
+        );
         for (k, v) in s_output_switches(s_out).unwrap_or_default() {
             set(k, v);
         }
     }
-    if !pc_fsr && dlss != "off"
+    if !pc_fsr
+        && dlss != "off"
         && let Some(dir) = streamline
     {
         dlss_on = true;
@@ -1464,7 +1682,10 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
             // Frame generation takes 1.5 to 2 GB of the card's memory, which the layer
             // otherwise fills with textures: on from the start it is left a fifth of the
             // budget; ready but off, a little less is held back.
-            set("DARNER_TEXTURE_ROOM_PERCENT", if framegen { "80" } else { "86" });
+            set(
+                "DARNER_TEXTURE_ROOM_PERCENT",
+                if framegen { "80" } else { "86" },
+            );
             set("DARNER_FRAMEGEN_ROOM_RESERVE", "1");
             // On from the start: the textures placed while the world loads stop earlier
             // still, for what comes onto the card after them (`pool::park_card_target`).
@@ -1495,7 +1716,10 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
         let x = *framegen_x.get_or_insert(if framegen { times } else { 0 });
         set("DARNER_FRAMEGEN_X", &x.to_string());
         if !s.contains_key("DARNER_TEXTURE_ROOM_PERCENT") {
-            s.insert("DARNER_TEXTURE_ROOM_PERCENT".to_owned(), if framegen { "80" } else { "86" }.to_owned());
+            s.insert(
+                "DARNER_TEXTURE_ROOM_PERCENT".to_owned(),
+                if framegen { "80" } else { "86" }.to_owned(),
+            );
             s.insert("DARNER_FRAMEGEN_ROOM_RESERVE".to_owned(), "1".to_owned());
         }
     }
@@ -1503,11 +1727,18 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
         && let Some(dir) = streamline
     {
         s.insert("DARNER_REFLEX".to_owned(), reflex.to_owned());
-        s.entry("DARNER_STREAMLINE_DIR".to_owned()).or_insert_with(|| dir.to_string_lossy().into_owned());
+        s.entry("DARNER_STREAMLINE_DIR".to_owned())
+            .or_insert_with(|| dir.to_string_lossy().into_owned());
     }
     let mut set = |k: &str, v: &str| drop(s.insert(k.to_owned(), v.to_owned()));
-    set("DARNER_FRAME_INTERVAL_US", &(1_000_000.0 / f64::from(fps)).round().to_string());
-    for (k, v) in menu.iter().filter(|(k, _)| !k.starts_with("DARNER_MENU_") && k != "DARNER_REFLEX") {
+    set(
+        "DARNER_FRAME_INTERVAL_US",
+        &(1_000_000.0 / f64::from(fps)).round().to_string(),
+    );
+    for (k, v) in menu
+        .iter()
+        .filter(|(k, _)| !k.starts_with("DARNER_MENU_") && k != "DARNER_REFLEX")
+    {
         // The old plain factor remains a fallback for files with no F1 choice.
         if k == "DARNER_FRAMEGEN_X" && saved_framegen.is_some() {
             continue;
@@ -1534,14 +1765,20 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
         }
     }
     // (`--set VICTORY_X=1`, the name from before the rename, sets `DARNER_X`: scripts keep working.)
-    let more: Vec<String> = o.more.iter().map(|m| darner_core::renamed::new_names(m)).collect();
+    let more: Vec<String> = o
+        .more
+        .iter()
+        .map(|m| darner_core::renamed::new_names(m))
+        .collect();
     for (k, v) in more.iter().filter_map(|m| m.split_once('=')) {
         if k.trim() == "DARNER_TEXTURE_ROOM_PERCENT" {
             s.remove("DARNER_FRAMEGEN_ROOM_RESERVE");
         }
         s.insert(k.trim().to_owned(), v.trim().to_owned());
     }
-    if s.get("DARNER_REFLEX").is_some_and(|v| matches!(v.as_str(), "" | "off")) {
+    if s.get("DARNER_REFLEX")
+        .is_some_and(|v| matches!(v.as_str(), "" | "off"))
+    {
         s.remove("DARNER_REFLEX");
     }
     if ultra {
@@ -1571,7 +1808,14 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
     // For the menu: what it shows as the current choices.
     let mut set = |k: &str, v: &str| drop(s.insert(k.to_owned(), v.to_owned()));
     set(ULTRA, if ultra { "1" } else { "0" });
-    set(PRESET, if ultra { "ultra" } else { preset.unwrap_or("custom") });
+    set(
+        PRESET,
+        if ultra {
+            "ultra"
+        } else {
+            preset.unwrap_or("custom")
+        },
+    );
     let rt = if s.get("DARNER_HW_RT").is_some_and(|v| v == "1") {
         "hardware"
     } else if s.get("DARNER_BVH_BUILDER").is_some_and(|v| v == "1") {
@@ -1589,13 +1833,33 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
         s.remove("DARNER_ASPECT");
     }
     let mut set = |k: &str, v: &str| drop(s.insert(k.to_owned(), v.to_owned()));
-    set("DARNER_MENU_CONSOLE", if series_s { "series-s" } else { "series-x" });
+    set(
+        "DARNER_MENU_CONSOLE",
+        if series_s { "series-s" } else { "series-x" },
+    );
     set("DARNER_MENU_RES", res);
-    set("DARNER_MENU_S_RES", if dlss_on || pc_fsr { s_res } else { "720" });
-    set("DARNER_MENU_S_OUT", s_out.filter(|_| dlss_on || pc_fsr).unwrap_or(""));
+    set(
+        "DARNER_MENU_S_RES",
+        if dlss_on || pc_fsr { s_res } else { "720" },
+    );
+    set(
+        "DARNER_MENU_S_OUT",
+        s_out.filter(|_| dlss_on || pc_fsr).unwrap_or(""),
+    );
     // A failed SDK download disables the runtime for this start. F1 still edits the saved mode.
-    set("DARNER_MENU_DLSS", if dlss_on || pc_fsr { dlss } else { saved_dlss.unwrap_or("off") });
-    let menu_framegen = if pc_fsr && framegen { times } else { framegen_x.unwrap_or(0) };
+    set(
+        "DARNER_MENU_DLSS",
+        if dlss_on || pc_fsr {
+            dlss
+        } else {
+            saved_dlss.unwrap_or("off")
+        },
+    );
+    let menu_framegen = if pc_fsr && framegen {
+        times
+    } else {
+        framegen_x.unwrap_or(0)
+    };
     set("DARNER_MENU_FRAMEGEN", &menu_framegen.to_string());
     set("DARNER_MENU_FG_TYPE", fg_type);
     set("DARNER_MENU_FPS", &fps.to_string());
@@ -1624,7 +1888,10 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
 fn s_output_switches(saved: Option<&str>) -> Option<&'static [(&'static str, &'static str)]> {
     match saved? {
         "1440" => Some(&[("DARNER_NATIVE_1440P", "1")]),
-        "4k" => Some(&[("DARNER_NATIVE_1440P", "1"), ("DARNER_NATIVE_SIZE", "3840x2160")]),
+        "4k" => Some(&[
+            ("DARNER_NATIVE_1440P", "1"),
+            ("DARNER_NATIVE_SIZE", "3840x2160"),
+        ]),
         _ => None,
     }
 }
@@ -1639,9 +1906,17 @@ pub(crate) fn stamp(seconds: u64) -> String {
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
-    let (day, month) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    let (day, month) = (
+        doy - (153 * mp + 2) / 5 + 1,
+        if mp < 10 { mp + 3 } else { mp - 9 },
+    );
     let year = yoe + era * 400 + i64::from(month <= 2);
-    format!("{year:04}{month:02}{day:02}-{:02}{:02}{:02}", rest / 3600, rest % 3600 / 60, rest % 60)
+    format!(
+        "{year:04}{month:02}{day:02}-{:02}{:02}{:02}",
+        rest / 3600,
+        rest % 3600 / 60,
+        rest % 60
+    )
 }
 
 /// A new log file's name under `logs`, the ten newest of ours kept. The
@@ -1656,14 +1931,25 @@ fn log_file(logs: &Path) -> Result<PathBuf> {
         .into_iter()
         .flatten()
         .flatten()
-        .filter_map(|e| Some((log_stamp(&e.file_name().to_string_lossy())?.to_owned(), e.path())))
+        .filter_map(|e| {
+            Some((
+                log_stamp(&e.file_name().to_string_lossy())?.to_owned(),
+                e.path(),
+            ))
+        })
         .collect();
     old.sort();
     for (_, gone) in old.iter().rev().skip(9) {
         let _ = std::fs::remove_file(gone);
     }
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    Ok(logs.join(format!("{LOG_PREFIX}{}-{}.log", stamp(now), std::process::id())))
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    Ok(logs.join(format!(
+        "{LOG_PREFIX}{}-{}.log",
+        stamp(now),
+        std::process::id()
+    )))
 }
 
 /// The start of the built-in launcher's log names (scripts\build-darner.ps1's
@@ -1674,7 +1960,9 @@ const LOG_PREFIX: &str = "darner-play-";
 /// 2026-11-27, then `victory-nvidia-play-` until the name was Darner (the
 /// folder carried over keeps them). `None` for other files.
 fn log_stamp(name: &str) -> Option<&str> {
-    [LOG_PREFIX, "victory-nvidia-play-", "play-"].iter().find_map(|prefix| name.strip_prefix(prefix))
+    [LOG_PREFIX, "victory-nvidia-play-", "play-"]
+        .iter()
+        .find_map(|prefix| name.strip_prefix(prefix))
 }
 
 /// Preparation can fail before the tracing subscriber has a log file.
@@ -1683,8 +1971,11 @@ pub(crate) fn record_startup_error(error: &anyhow::Error) {
     let write = || -> Result<PathBuf> {
         let log = log_file(&home()?.join("logs"))?;
         let version = darner_hle::start_notice::BUILD;
-        std::fs::write(&log, format!("# version={version}\nError preparing to play: {error:#}\n"))
-            .with_context(|| format!("writing {}", log.display()))?;
+        std::fs::write(
+            &log,
+            format!("# version={version}\nError preparing to play: {error:#}\n"),
+        )
+        .with_context(|| format!("writing {}", log.display()))?;
         Ok(log)
     };
     match write() {
@@ -1737,7 +2028,11 @@ fn release_of(build: &str) -> Option<&str> {
     }
     let digits = tag.strip_prefix('v')?;
     let parts: Vec<&str> = digits.split('.').collect();
-    (parts.len() == 4 && parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))).then_some(tag)
+    (parts.len() == 4
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())))
+    .then_some(tag)
 }
 
 /// Whether `latest` (a release tag) is newer than the release `build` stands on.
@@ -1751,7 +2046,11 @@ fn newer_release<'a>(build: &str, latest: &'a str) -> Option<&'a str> {
 /// The `tag_name` of the API's release JSON.
 fn tag_name(json: &str) -> Option<&str> {
     let at = json.find("\"tag_name\"")? + "\"tag_name\"".len();
-    let rest = json[at..].trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
+    let rest = json[at..]
+        .trim_start()
+        .strip_prefix(':')?
+        .trim_start()
+        .strip_prefix('"')?;
     Some(&rest[..rest.find('"')?])
 }
 
@@ -1768,8 +2067,16 @@ fn update_check_off(menu: &[(String, String)], more: &[String], environment: Opt
             (k.trim() == UPDATE_CHECK).then(|| v.trim().to_owned())
         })
         .next_back();
-    let saved = menu.iter().rev().find(|(k, _)| k == UPDATE_CHECK).map(|(_, v)| v.trim()).filter(|v| !v.is_empty());
-    set.as_deref().or(saved).or(environment).is_some_and(|v| v.trim() == "0")
+    let saved = menu
+        .iter()
+        .rev()
+        .find(|(k, _)| k == UPDATE_CHECK)
+        .map(|(_, v)| v.trim())
+        .filter(|v| !v.is_empty());
+    set.as_deref()
+        .or(saved)
+        .or(environment)
+        .is_some_and(|v| v.trim() == "0")
 }
 
 /// Looks up the newest release in the background while the game starts, and when it is
@@ -1783,17 +2090,43 @@ fn check_for_update(off: bool) {
     }
     std::thread::spawn(|| {
         let mut curl = std::process::Command::new("curl.exe");
-        curl.args(["-s", "-f", "--max-time", "5", "-H", "Accept: application/json", LATEST_RELEASE_API]);
+        curl.args([
+            "-s",
+            "-f",
+            "--max-time",
+            "5",
+            "-H",
+            "Accept: application/json",
+            LATEST_RELEASE_API,
+        ]);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             curl.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         }
-        let Ok(out) = curl.stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output() else { return };
+        let Ok(out) = curl
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+        else {
+            return;
+        };
         let json = String::from_utf8_lossy(&out.stdout);
-        let Some(newer) = tag_name(&json).and_then(|latest| newer_release(darner_hle::start_notice::BUILD, latest)) else { return };
-        println!("A newer Darner is out: {newer} (this is {}). Get it from {DOWNLOAD_AT}", darner_hle::start_notice::BUILD);
-        let line = format!("NEW VERSION {newer} IS OUT: {}", DOWNLOAD_AT.trim_start_matches("https://").to_ascii_uppercase());
+        let Some(newer) = tag_name(&json)
+            .and_then(|latest| newer_release(darner_hle::start_notice::BUILD, latest))
+        else {
+            return;
+        };
+        println!(
+            "A newer Darner is out: {newer} (this is {}). Get it from {DOWNLOAD_AT}",
+            darner_hle::start_notice::BUILD
+        );
+        let line = format!(
+            "NEW VERSION {newer} IS OUT: {}",
+            DOWNLOAD_AT
+                .trim_start_matches("https://")
+                .to_ascii_uppercase()
+        );
         darner_hle::start_notice::add(&[&line]);
     });
 }
@@ -1906,14 +2239,18 @@ fn mfg_home() -> Result<PathBuf> {
 /// reads it, past a mark in the name.) Not the workstation cards: an "RTX 2000 Ada Generation"
 /// runs DLSS Frame Generation itself (#312).
 fn older_rtx(name: &str) -> bool {
-    darner_hle::streamline::rtx_generation(name).is_some_and(|(series, workstation)| !workstation && matches!(series, 20 | 30))
+    darner_hle::streamline::rtx_generation(name)
+        .is_some_and(|(series, workstation)| !workstation && matches!(series, 20 | 30))
 }
 
 /// What [`prepare`] sets on an AMD card whose player set neither the relay nor placed constants,
 /// by `DARNER_AMD_LOSS_GUARD` (`relay0` when unset: the relay at stage 0; `split`: placed
 /// constants off where the card has GPU upload heaps, else the relay at stage 0; `off`: nothing).
 /// `upload_heaps` is asked only for `split`.
-fn amd_loss_guard(guard: Option<&str>, upload_heaps: impl FnOnce() -> bool) -> Vec<(&'static str, &'static str)> {
+fn amd_loss_guard(
+    guard: Option<&str>,
+    upload_heaps: impl FnOnce() -> bool,
+) -> Vec<(&'static str, &'static str)> {
     match guard.map(str::trim) {
         Some("off" | "0") => Vec::new(),
         Some("split") if upload_heaps() => vec![("DARNER_PLACED_CONSTANTS", "0")],
@@ -1925,14 +2262,20 @@ fn amd_loss_guard(guard: Option<&str>, upload_heaps: impl FnOnce() -> bool) -> V
 /// hardware-rt`, as [`card_has_hardware_rt`]). `false` when it cannot tell.
 #[cfg(windows)]
 fn card_has_upload_heaps() -> bool {
-    let Ok(program) = std::env::current_exe() else { return false };
+    let Ok(program) = std::env::current_exe() else {
+        return false;
+    };
     std::process::Command::new(program)
         .arg("hardware-rt")
         .env_remove("DARNER_LOG_FILE")
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .output()
-        .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).lines().any(|l| l.trim() == "gpu upload heaps"))
+        .is_ok_and(|out| {
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .any(|l| l.trim() == "gpu upload heaps")
+        })
 }
 
 #[cfg(not(windows))]
@@ -1944,7 +2287,10 @@ fn card_has_upload_heaps() -> bool {
 /// `--set`, or the environment; not a default of darner.exe's.
 fn player_set(menu: &[(String, String)], o: &Play, key: &str) -> bool {
     menu.iter().any(|(k, _)| k == key)
-        || o.more.iter().map(|m| darner_core::renamed::new_names(m)).any(|m| m.split_once('=').is_some_and(|(k, _)| k.trim() == key))
+        || o.more
+            .iter()
+            .map(|m| darner_core::renamed::new_names(m))
+            .any(|m| m.split_once('=').is_some_and(|(k, _)| k.trim() == key))
         || std::env::var_os(key).is_some()
 }
 
@@ -1980,10 +2326,21 @@ fn amd_fsr4_card(name: &str) -> bool {
     if !amd_card(name) {
         return false;
     }
-    let clean: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { ' ' }).collect();
+    let clean: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_uppercase()
+            } else {
+                ' '
+            }
+        })
+        .collect();
     let words: Vec<&str> = clean.split_whitespace().collect();
     for pair in words.windows(2) {
-        if pair[0] == "RX" && pair[1].len() == 4 && pair[1].bytes().all(|b| b.is_ascii_digit())
+        if pair[0] == "RX"
+            && pair[1].len() == 4
+            && pair[1].bytes().all(|b| b.is_ascii_digit())
             && matches!(pair[1].as_bytes()[0], b'6' | b'7' | b'9')
         {
             return true;
@@ -1991,8 +2348,17 @@ fn amd_fsr4_card(name: &str) -> bool {
     }
     words.iter().any(|w| {
         let b = w.as_bytes();
-        (b.len() == 5 && b[0] == b'8' && b[1] == b'0' && b[2].is_ascii_digit() && b[3].is_ascii_digit() && b[4] == b'S')
-            || (b.len() == 4 && b[0] == b'8' && b[1].is_ascii_digit() && b[2].is_ascii_digit() && b[3] == b'M')
+        (b.len() == 5
+            && b[0] == b'8'
+            && b[1] == b'0'
+            && b[2].is_ascii_digit()
+            && b[3].is_ascii_digit()
+            && b[4] == b'S')
+            || (b.len() == 4
+                && b[0] == b'8'
+                && b[1].is_ascii_digit()
+                && b[2].is_ascii_digit()
+                && b[3] == b'M')
     })
 }
 
@@ -2015,7 +2381,9 @@ pub(crate) fn get_mfg() -> Result<()> {
     let to = mfg_home()?;
     let _ = std::fs::remove_file(to.join("declined"));
     fetch_mfg(&to)?;
-    println!("Turn it on in the game: F1, MFG UNLOCKER, ON (or `darner play --set DARNER_MFG_UNLOCKER=1`).");
+    println!(
+        "Turn it on in the game: F1, MFG UNLOCKER, ON (or `darner play --set DARNER_MFG_UNLOCKER=1`)."
+    );
     Ok(())
 }
 
@@ -2028,11 +2396,21 @@ fn offer_mfg(card: &str, menu_file: &Path) -> bool {
     if declined.exists() || !can_ask() {
         return false;
     }
-    println!("This card ({card}) runs DLSS, but NVIDIA's DLSS frame generation only on RTX 40 and later.");
-    println!("MFG Unlocker, someone else's mod (github.com/dashdogy/MFG-Unlocker, MIT licence, about 5 MB),");
-    println!("unlocks it on RTX 20 and 30 cards. NVIDIA does not support that, and it was not tested with");
-    println!("this game. On, it is downloaded now and loaded by darner.exe at every start with DLSS frame");
-    println!("generation on or ready; F1, MFG UNLOCKER turns it off again. Off, the game uses AMD's FSR 3");
+    println!(
+        "This card ({card}) runs DLSS, but NVIDIA's DLSS frame generation only on RTX 40 and later."
+    );
+    println!(
+        "MFG Unlocker, someone else's mod (github.com/dashdogy/MFG-Unlocker, MIT licence, about 5 MB),"
+    );
+    println!(
+        "unlocks it on RTX 20 and 30 cards. NVIDIA does not support that, and it was not tested with"
+    );
+    println!(
+        "this game. On, it is downloaded now and loaded by darner.exe at every start with DLSS frame"
+    );
+    println!(
+        "generation on or ready; F1, MFG UNLOCKER turns it off again. Off, the game uses AMD's FSR 3"
+    );
     println!("frame generation (2x) on this card.");
     print!("{}", tr("play.mfg.enable_prompt"));
     let _ = std::io::stdout().flush();
@@ -2095,14 +2473,22 @@ fn mfg_loaded(s: &BTreeMap<String, String>) -> bool {
 /// Backspace opens its menu.
 fn load_mfg_dll(dll: &Path) {
     match darner_hle::streamline::load_mfg("MFG Unlocker (F1, MFG UNLOCKER)", dll) {
-        Ok(()) => println!("MFG Unlocker loaded ({}). Backspace opens its menu.", dll.display()),
-        Err(code) => println!("MFG Unlocker did not load (Windows error {code}): running without it."),
+        Ok(()) => println!(
+            "MFG Unlocker loaded ({}). Backspace opens its menu.",
+            dll.display()
+        ),
+        Err(code) => {
+            println!("MFG Unlocker did not load (Windows error {code}): running without it.")
+        }
     }
 }
 
 /// Loads MFG Unlocker (`DARNER_MFG_UNLOCKER_DLL`, set by [`prepare`] with the option on).
 pub(crate) fn load_mfg() {
-    let Some(dll) = std::env::var_os("DARNER_MFG_UNLOCKER_DLL").filter(|v| !v.is_empty()).map(PathBuf::from) else {
+    let Some(dll) = std::env::var_os("DARNER_MFG_UNLOCKER_DLL")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+    else {
         return;
     };
     load_mfg_dll(&dll);
@@ -2121,8 +2507,12 @@ pub(crate) fn load_mfg_from_menu() {
         return;
     }
     if !on("DARNER_FRAMEGEN") {
-        println!("MFG Unlocker is on but not loaded: this start has no DLSS frame generation (off, or");
-        println!("AMD's FSR 3 picked), the one thing it unlocks. A start with it on or ready loads it.");
+        println!(
+            "MFG Unlocker is on but not loaded: this start has no DLSS frame generation (off, or"
+        );
+        println!(
+            "AMD's FSR 3 picked), the one thing it unlocks. A start with it on or ready loads it."
+        );
         return;
     }
     if let Some(dll) = mfg_dll() {
@@ -2143,14 +2533,22 @@ pub(crate) fn load_mods() {
     let mut dlls: Vec<PathBuf> = listed
         .flatten()
         .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dll")))
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("dll"))
+        })
         .collect();
     dlls.sort();
     for dll in dlls {
-        let name = dll.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = dll
+            .file_stem()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         match darner_hle::streamline::load_mod(&format!("mod {name} (darner\\mods)"), &dll) {
             Ok(()) => println!("Mod {name} loaded ({}).", dll.display()),
-            Err(code) => println!("Mod {name} did not load (Windows error {code}): running without it."),
+            Err(code) => {
+                println!("Mod {name} did not load (Windows error {code}): running without it.")
+            }
         }
     }
 }
@@ -2159,7 +2557,11 @@ pub(crate) fn load_mods() {
 /// Direct3D 12 runtime (main.rs's `D3D12SDKPath`).
 fn d3d12_dir() -> Result<PathBuf> {
     let program = std::env::current_exe().context("this program's own path")?;
-    Ok(program.parent().map(Path::to_path_buf).unwrap_or_default().join("D3D12"))
+    Ok(program
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default()
+        .join("D3D12"))
 }
 
 /// The highest shader model the game's GPU runs, and that GPU's name, asked by
@@ -2182,14 +2584,20 @@ fn shader_model() -> Option<((u32, u32), Option<String>)> {
 /// for the same reason as [`shader_model`]). `false` when it cannot tell.
 #[cfg(windows)]
 fn card_has_hardware_rt() -> bool {
-    let Ok(program) = std::env::current_exe() else { return false };
+    let Ok(program) = std::env::current_exe() else {
+        return false;
+    };
     std::process::Command::new(program)
         .arg("hardware-rt")
         .env_remove("DARNER_LOG_FILE")
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .output()
-        .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).lines().any(|l| l.trim() == "dxr 1.1"))
+        .is_ok_and(|out| {
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .any(|l| l.trim() == "dxr 1.1")
+        })
 }
 
 /// The F1 menu's RAY TRACING (`DARNER_BVH_BUILDER=1`) on the card's ray tracing cores where it
@@ -2201,7 +2609,10 @@ fn card_has_hardware_rt() -> bool {
 /// could apply. Whether it did.
 fn prefer_hardware_rt(s: &mut BTreeMap<String, String>, card: impl FnOnce() -> bool) -> bool {
     let on = |k: &str| s.get(k).is_some_and(|v| v == "1");
-    if !on("DARNER_BVH_BUILDER") || s.contains_key("DARNER_HW_RT") || s.get("DARNER_RT_HARDWARE").is_some_and(|v| v == "0") {
+    if !on("DARNER_BVH_BUILDER")
+        || s.contains_key("DARNER_HW_RT")
+        || s.get("DARNER_RT_HARDWARE").is_some_and(|v| v == "0")
+    {
         return false;
     }
     if !card() {
@@ -2217,19 +2628,26 @@ fn prefer_hardware_rt(s: &mut BTreeMap<String, String>, card: impl FnOnce() -> b
 #[cfg(windows)]
 pub(crate) fn prefer_hardware_rt_env() {
     let names = ["DARNER_BVH_BUILDER", "DARNER_HW_RT", "DARNER_RT_HARDWARE"];
-    let mut s: BTreeMap<String, String> =
-        names.iter().filter_map(|&k| std::env::var(k).ok().map(|v| (k.to_owned(), v))).collect();
+    let mut s: BTreeMap<String, String> = names
+        .iter()
+        .filter_map(|&k| std::env::var(k).ok().map(|v| (k.to_owned(), v)))
+        .collect();
     if prefer_hardware_rt(&mut s, card_has_hardware_rt) {
         // SAFETY: before the title starts, from the thread that starts it; nothing has read the
         // switch yet (`darner_gpu::hwrt::requested` reads it once, at the HLE module list).
         unsafe { std::env::set_var("DARNER_HW_RT", "1") };
-        println!("Ray tracing runs on this card's ray tracing cores (DARNER_HW_RT=1; DARNER_RT_HARDWARE=0: in shaders).");
+        println!(
+            "Ray tracing runs on this card's ray tracing cores (DARNER_HW_RT=1; DARNER_RT_HARDWARE=0: in shaders)."
+        );
         // In the play log too: its header names the switches as the menu set them (BVH_BUILDER,
         // no HW_RT), so a shared log read as "software" ray tracing was hardware all along.
         if let Some(log) = std::env::var_os("DARNER_LOG_FILE") {
             use std::io::Write;
             if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(log) {
-                let _ = writeln!(f, "# ray tracing: on the card's cores (DARNER_HW_RT=1 from F1 RAY TRACING; DARNER_RT_HARDWARE=0 keeps it in shaders)");
+                let _ = writeln!(
+                    f,
+                    "# ray tracing: on the card's cores (DARNER_HW_RT=1 from F1 RAY TRACING; DARNER_RT_HARDWARE=0 keeps it in shaders)"
+                );
             }
         }
     }
@@ -2239,15 +2657,24 @@ pub(crate) fn prefer_hardware_rt_env() {
 /// asked (its `card ...` line), so that a refusal names the card it measured (#1035).
 fn read_shader_model(text: &str) -> Option<((u32, u32), Option<String>)> {
     let (major, minor) = text.lines().rev().find_map(|l| l.trim().split_once('.'))?;
-    let card = text.lines().find_map(|l| l.trim().strip_prefix("card ")).map(str::trim).filter(|c| !c.is_empty());
-    Some(((major.parse().ok()?, minor.parse().ok()?), card.map(str::to_owned)))
+    let card = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("card "))
+        .map(str::trim)
+        .filter(|c| !c.is_empty());
+    Some((
+        (major.parse().ok()?, minor.parse().ok()?),
+        card.map(str::to_owned),
+    ))
 }
 
 /// Runs the fetcher: Microsoft's D3D12Core.dll from nuget.org into `to`.
 fn fetch_d3d12(to: &Path) -> Result<()> {
-    std::fs::create_dir_all(to).with_context(|| format!("creating {} (beside darner.exe)", to.display()))?;
+    std::fs::create_dir_all(to)
+        .with_context(|| format!("creating {} (beside darner.exe)", to.display()))?;
     let script = std::env::temp_dir().join(format!("darner-get-d3d12-{}.ps1", std::process::id()));
-    std::fs::write(&script, FETCH_D3D12).with_context(|| format!("writing {}", script.display()))?;
+    std::fs::write(&script, FETCH_D3D12)
+        .with_context(|| format!("writing {}", script.display()))?;
     let status = run_fetcher(&script, to).context("starting Windows PowerShell")?;
     let _ = std::fs::remove_file(&script);
     anyhow::ensure!(
@@ -2287,7 +2714,11 @@ fn check_shader_model() -> Result<()> {
     // None: no device was made at all (Windows 10 22H2 with main.rs's D3D12SDKVersion and no
     // D3D12\ beside darner.exe), so there is no shader model to answer: fetch as below 6.6.
     let asked = shader_model();
-    let on = asked.as_ref().and_then(|(_, card)| card.as_deref()).map(|c| format!(" on {c}")).unwrap_or_default();
+    let on = asked
+        .as_ref()
+        .and_then(|(_, card)| card.as_deref())
+        .map(|c| format!(" on {c}"))
+        .unwrap_or_default();
     let found = asked.map(|(model, _)| model);
     let to = d3d12_dir()?;
     let had = to.join("D3D12Core.dll").is_file();
@@ -2298,21 +2729,36 @@ fn check_shader_model() -> Result<()> {
     if !had {
         match found {
             Some(found) if found < needed => {
-                println!("This PC's Direct3D 12 runs shader model {}.{}{on}, and the game's translated shaders need 6.6.", found.0, found.1);
-                println!("Windows 10's own Direct3D 12 stops at 6.5; Microsoft's newer runtime (the D3D12 Agility SDK)");
+                println!(
+                    "This PC's Direct3D 12 runs shader model {}.{}{on}, and the game's translated shaders need 6.6.",
+                    found.0, found.1
+                );
+                println!(
+                    "Windows 10's own Direct3D 12 stops at 6.5; Microsoft's newer runtime (the D3D12 Agility SDK)"
+                );
                 println!("runs 6.6.");
             }
             Some(_) => {
-                println!("This is Windows 10: its own Direct3D 12 refuses root signatures the game's translated shaders");
-                println!("need, and the game would close at the start. Microsoft's newer runtime (the D3D12 Agility SDK)");
+                println!(
+                    "This is Windows 10: its own Direct3D 12 refuses root signatures the game's translated shaders"
+                );
+                println!(
+                    "need, and the game would close at the start. Microsoft's newer runtime (the D3D12 Agility SDK)"
+                );
                 println!("takes them.");
             }
             None => {
-                println!("No Direct3D 12 device could be made with this PC's own runtime, and the game's translated");
-                println!("shaders need shader model 6.6. Microsoft's newer runtime (the D3D12 Agility SDK) runs 6.6.");
+                println!(
+                    "No Direct3D 12 device could be made with this PC's own runtime, and the game's translated"
+                );
+                println!(
+                    "shaders need shader model 6.6. Microsoft's newer runtime (the D3D12 Agility SDK) runs 6.6."
+                );
             }
         }
-        println!("It is Microsoft's own, under Microsoft's licence, from nuget.org (about 22 MB, once),");
+        println!(
+            "It is Microsoft's own, under Microsoft's licence, from nuget.org (about 22 MB, once),"
+        );
         println!("and goes into {}.", to.display());
         let yes = if can_ask() {
             print!("{}", tr("play.download_single"));
@@ -2329,13 +2775,21 @@ fn check_shader_model() -> Result<()> {
                     crate::match_d3d12_core();
                     match shader_model().map(|(model, _)| model) {
                         Some(now) if now >= needed => {
-                            println!("Shader model {}.{} with Microsoft's runtime. Starting the game.", now.0, now.1);
+                            println!(
+                                "Shader model {}.{} with Microsoft's runtime. Starting the game.",
+                                now.0, now.1
+                            );
                             return Ok(());
                         }
                         Some(now) => {
-                            println!("With Microsoft's runtime the GPU{on} still runs shader model {}.{}.", now.0, now.1);
+                            println!(
+                                "With Microsoft's runtime the GPU{on} still runs shader model {}.{}.",
+                                now.0, now.1
+                            );
                         }
-                        None => println!("With Microsoft's runtime still no Direct3D 12 device could be made."),
+                        None => println!(
+                            "With Microsoft's runtime still no Direct3D 12 device could be made."
+                        ),
                     }
                 }
                 Err(e) => println!("{e:#}"),
@@ -2348,7 +2802,9 @@ fn check_shader_model() -> Result<()> {
         return Ok(());
     }
     // No answer either way: the start goes on, as it always did, and the host's log says why.
-    let Some(now) = shader_model().map(|(model, _)| model).or(found) else { return Ok(()) };
+    let Some(now) = shader_model().map(|(model, _)| model).or(found) else {
+        return Ok(());
+    };
     if now >= needed {
         return Ok(());
     }
@@ -2390,8 +2846,20 @@ fn runtime_in_place_advice(build: Option<u32>) -> String {
 /// mod's proxy: MFG Unlocker as `winmm.dll` unlocks DLSS Frame Generation on
 /// RTX 20 and 30 cards), for the log: a report then says what else ran.
 fn mod_dlls(here: &Path) -> Vec<String> {
-    const NAMES: [&str; 7] = ["winmm.dll", "version.dll", "dxgi.dll", "d3d12.dll", "xinput1_4.dll", "dinput8.dll", "winhttp.dll"];
-    NAMES.iter().filter(|n| here.join(n).is_file()).map(|n| (*n).to_owned()).collect()
+    const NAMES: [&str; 7] = [
+        "winmm.dll",
+        "version.dll",
+        "dxgi.dll",
+        "d3d12.dll",
+        "xinput1_4.dll",
+        "dinput8.dll",
+        "winhttp.dll",
+    ];
+    NAMES
+        .iter()
+        .filter(|n| here.join(n).is_file())
+        .map(|n| (*n).to_owned())
+        .collect()
 }
 
 /// RAM and page file together, in GB, that the game needs at least: while it runs
@@ -2412,8 +2880,12 @@ fn page_files_most_mb(files: &[String]) -> Option<u64> {
         }
         // From the end: a path may hold spaces.
         let mut words = file.split_whitespace().rev();
-        let (Some(max), Some(min), Some(_path)) = (words.next(), words.next(), words.next()) else { return None };
-        let (Ok(min), Ok(max)) = (min.parse::<u64>(), max.parse::<u64>()) else { return None };
+        let (Some(max), Some(min), Some(_path)) = (words.next(), words.next(), words.next()) else {
+            return None;
+        };
+        let (Ok(min), Ok(max)) = (min.parse::<u64>(), max.parse::<u64>()) else {
+            return None;
+        };
         if min == 0 && max == 0 {
             return None;
         }
@@ -2434,7 +2906,11 @@ fn memory_warning(ram: u64, files: &[String]) -> Option<String> {
     if total_gb >= MEMORY_NEEDED_GB as f64 {
         return None;
     }
-    let file = if most_mb == 0 { "no page file".to_owned() } else { format!("a page file of at most {:.0} GB", most_mb as f64 / 1024.0) };
+    let file = if most_mb == 0 {
+        "no page file".to_owned()
+    } else {
+        format!("a page file of at most {:.0} GB", most_mb as f64 / 1024.0)
+    };
     let needed_mb = (MEMORY_NEEDED_GB as f64 - ram_gb).ceil() * 1024.0;
     Some(format!(
         "Windows can give programs at most {total_gb:.0} GB of memory on this PC: {ram_gb:.0} GB of RAM and {file}.\n\
@@ -2464,8 +2940,15 @@ fn shared_marks(s: &BTreeMap<String, String>) -> bool {
 /// whatever darner.exe made it: `<home>\warmed\shared-<hash>`. `None`: no translator id.
 fn shared_mark(home: &Path) -> Option<PathBuf> {
     let id = darner_hle::modules::d3d12x::shader_translator_id()?;
-    let card = darner_shader::emit::host::hardware_adapter().map(|(_, name, _)| name).unwrap_or_default();
-    Some(shared_mark_in(home, &id, &card, darner_shader::emit::host::adapter_driver()))
+    let card = darner_shader::emit::host::hardware_adapter()
+        .map(|(_, name, _)| name)
+        .unwrap_or_default();
+    Some(shared_mark_in(
+        home,
+        &id,
+        &card,
+        darner_shader::emit::host::adapter_driver(),
+    ))
 }
 
 fn shared_mark_in(home: &Path, translator: &str, card: &str, driver: i64) -> PathBuf {
@@ -2475,7 +2958,8 @@ fn shared_mark_in(home: &Path, translator: &str, card: &str, driver: i64) -> Pat
     h.update(&[0]);
     h.update(card.as_bytes());
     h.update(&driver.to_le_bytes());
-    home.join("warmed").join(format!("shared-{}", &h.finalize().to_hex().as_str()[..16]))
+    home.join("warmed")
+        .join(format!("shared-{}", &h.finalize().to_hex().as_str()[..16]))
 }
 
 /// The mark the window waits for: the content mark (`by_content`) when there is
@@ -2489,7 +2973,8 @@ fn window_mark(home: &Path, program: &Path, by_content: Option<&Path>) -> Option
 
 /// This process was started again by an earlier one (F1's restart, or the title's own).
 fn relaunched() -> bool {
-    std::env::var_os("DARNER_MENU_PLAY").is_some() || std::env::var_os("DARNER_RELAUNCHED_FROM").is_some()
+    std::env::var_os("DARNER_MENU_PLAY").is_some()
+        || std::env::var_os("DARNER_RELAUNCHED_FROM").is_some()
 }
 
 /// The mark a completed preload leaves, there or not: the content mark (`by_content`) when the
@@ -2546,7 +3031,9 @@ pub(crate) struct Ready {
 
 impl Ready {
     pub(crate) fn log_run_error(&self, error: &anyhow::Error) -> Result<()> {
-        let mut log = std::fs::OpenOptions::new().append(true).open(&self.log)
+        let mut log = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&self.log)
             .with_context(|| format!("opening the play log {}", self.log.display()))?;
         writeln!(log, "Error: {error:#}")
             .with_context(|| format!("writing to the play log {}", self.log.display()))
@@ -2587,7 +3074,11 @@ pub(crate) fn preload_needed(ready: &Ready) -> Option<PathBuf> {
 /// What the progress record beside `mark` decides, with the switch on and a whole record there.
 /// `Finished` writes the mark (and drops the record): the start then goes on to the checks that follow.
 fn resumed(mark: &Path) -> Option<crate::preload_resume::Resume> {
-    if crate::preload_resume::on() { resumed_from_record(mark) } else { None }
+    if crate::preload_resume::on() {
+        resumed_from_record(mark)
+    } else {
+        None
+    }
 }
 
 /// Whether the start says "not fully preloaded": always, except with `DARNER_PRELOAD_RESUME` on and a
@@ -2595,24 +3086,38 @@ fn resumed(mark: &Path) -> Option<crate::preload_resume::Resume> {
 /// Reads the record only; nothing is written here.
 fn says_not_preloaded(mark: &Path, resume_on: bool) -> bool {
     !(resume_on
-        && crate::preload_resume::read(mark).is_some_and(|p| p.decide() == crate::preload_resume::Resume::Finished))
+        && crate::preload_resume::read(mark)
+            .is_some_and(|p| p.decide() == crate::preload_resume::Resume::Finished))
 }
 
 /// [`resumed`], whatever the switch says.
 fn resumed_from_record(mark: &Path) -> Option<crate::preload_resume::Resume> {
     let decision = crate::preload_resume::read(mark)?.decide();
     if decision == crate::preload_resume::Resume::Finished {
-        let written = mark.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| {
-            std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(mark).map(drop)
-        });
+        let written = mark
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| {
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .create(true)
+                    .truncate(false)
+                    .open(mark)
+                    .map(drop)
+            });
         match written {
             Ok(()) => {
                 crate::preload_resume::clear(mark);
-                println!("DARNER_PRELOAD_RESUME: the earlier preload had finished; not asking again");
+                println!(
+                    "DARNER_PRELOAD_RESUME: the earlier preload had finished; not asking again"
+                );
             }
             // Not written: the window opens as it always did.
             Err(e) => {
-                println!("{}", tr_format("play.preload.marker_failed", &[&mark.display(), &e]));
+                println!(
+                    "{}",
+                    tr_format("play.preload.marker_failed", &[&mark.display(), &e])
+                );
                 return None;
             }
         }
@@ -2625,13 +3130,20 @@ fn resumed_from_record(mark: &Path) -> Option<crate::preload_resume::Resume> {
 /// and the game records one as it plays.
 fn needs_pipelines(pipelines: &Path) -> bool {
     fn made_in(dir: &Path) -> bool {
-        std::fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
-            if e.file_type().is_ok_and(|t| t.is_dir()) {
-                made_in(&e.path())
-            } else {
-                e.file_name().to_string_lossy().starts_with("host-pipelines.bin") && e.metadata().is_ok_and(|m| m.len() > 0)
-            }
-        })
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|e| {
+                if e.file_type().is_ok_and(|t| t.is_dir()) {
+                    made_in(&e.path())
+                } else {
+                    e.file_name()
+                        .to_string_lossy()
+                        .starts_with("host-pipelines.bin")
+                        && e.metadata().is_ok_and(|m| m.len() > 0)
+                }
+            })
     }
     pipelines.join("known-pipelines.bin").is_file() && !made_in(pipelines)
 }
@@ -2644,10 +3156,20 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
     let here = program.parent().map(Path::to_path_buf).unwrap_or_default();
     let exe = match &o.exe {
         Some(exe) => exe.clone(),
-        None => [here.join(GAME), PathBuf::from(GAME)].into_iter().find(|p| p.is_file())
-            .with_context(|| tr_format("play.executable_not_found_nearby", &[&GAME, &here.display()]))?,
+        None => [here.join(GAME), PathBuf::from(GAME)]
+            .into_iter()
+            .find(|p| p.is_file())
+            .with_context(|| {
+                tr_format(
+                    "play.executable_not_found_nearby",
+                    &[&GAME, &here.display()],
+                )
+            })?,
     };
-    anyhow::ensure!(exe.is_file(), tr_format("play.executable_not_found", &[&exe.display()]));
+    anyhow::ensure!(
+        exe.is_file(),
+        tr_format("play.executable_not_found", &[&exe.display()])
+    );
     let exe =
         std::fs::canonicalize(&exe).map_or(exe, |canonical| without_verbatim_prefix(&canonical));
 
@@ -2677,7 +3199,11 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
         menu.retain(|(k, _)| !SAFE_START_LEAVES_OUT.contains(&k.as_str()));
         println!("{}", tr("play.safe_start"));
     }
-    let picked = menu.iter().rev().find(|(k, _)| k == "DARNER_MENU_DLSS").map(|(_, v)| v.clone());
+    let picked = menu
+        .iter()
+        .rev()
+        .find(|(k, _)| k == "DARNER_MENU_DLSS")
+        .map(|(_, v)| v.clone());
     let picked_reflex = menu
         .iter()
         .rev()
@@ -2692,9 +3218,13 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
         .rev()
         .find(|(k, v)| k == "DARNER_MENU_FG_TYPE" && FG_TYPES.contains(&v.as_str()))
         .map_or(effective.fg_type.clone(), |(_, v)| v.clone());
-    if amd_takes_fsr4(&fg_chosen) && darner_hle::streamline::adapter_name().is_some_and(|c| amd_fsr4_card(&c)) {
+    if amd_takes_fsr4(&fg_chosen)
+        && darner_hle::streamline::adapter_name().is_some_and(|c| amd_fsr4_card(&c))
+    {
         if fg_chosen == "fsr" {
-            println!("AMD card: FSR 3 frame generation needs DLSS, which AMD cards do not have; FSR 4 is used.");
+            println!(
+                "AMD card: FSR 3 frame generation needs DLSS, which AMD cards do not have; FSR 4 is used."
+            );
         }
         effective.fg_type = "fsr4".to_owned();
         for (k, v) in &mut menu {
@@ -2705,7 +3235,8 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
     }
     let (planned, _) = settings(&effective, &menu, Some(Path::new(".")));
     let uses_pc_fsr = planned.get("DARNER_PC_FSR").is_some_and(|v| v == "1");
-    if ((!uses_pc_fsr && planned.contains_key("DARNER_DLSS")) || planned.contains_key("DARNER_REFLEX"))
+    if ((!uses_pc_fsr && planned.contains_key("DARNER_DLSS"))
+        || planned.contains_key("DARNER_REFLEX"))
         && streamline_dir(&here).is_none()
     {
         offer_dlss(picked.as_deref().is_some_and(|d| DLSS_MODES.contains(&d)) || picked_reflex);
@@ -2723,21 +3254,32 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
         let file = home.join("bindings.ini");
         let _ = default_bindings(&file);
         if file.is_file() {
-            println!("mouse/keyboard on: keys and sensitivity in {}", file.display());
-            s.insert("DARNER_MNK_BINDINGS".to_owned(), file.to_string_lossy().into_owned());
+            println!(
+                "mouse/keyboard on: keys and sensitivity in {}",
+                file.display()
+            );
+            s.insert(
+                "DARNER_MNK_BINDINGS".to_owned(),
+                file.to_string_lossy().into_owned(),
+            );
         }
     }
     // FSR 3 / PC FSR 4: AMD's files, asked for only where they would be used.
     if s.contains_key("DARNER_FSR_FRAMEGEN") || uses_pc_fsr {
         if fidelityfx_dir(&here, uses_pc_fsr).is_none() {
-            let chosen = s.get("DARNER_MENU_FG_TYPE").is_some_and(|t| matches!(t.as_str(), "fsr" | "fsr4"));
+            let chosen = s
+                .get("DARNER_MENU_FG_TYPE")
+                .is_some_and(|t| matches!(t.as_str(), "fsr" | "fsr4"));
             let card = darner_hle::streamline::adapter_name().unwrap_or_default();
             if uses_pc_fsr || chosen || !darner_hle::streamline::dlss_framegen_card(&card) {
                 offer_fsr(if chosen || uses_pc_fsr { "" } else { &card });
             }
         }
         if let Some(dir) = fidelityfx_dir(&here, uses_pc_fsr) {
-            s.insert("DARNER_FIDELITYFX_DIR".to_owned(), dir.to_string_lossy().into_owned());
+            s.insert(
+                "DARNER_FIDELITYFX_DIR".to_owned(),
+                dir.to_string_lossy().into_owned(),
+            );
         }
     }
     // #167's structured view starts (DARNER_VIEW_START_REMAINDER) off on AMD cards unless set:
@@ -2776,7 +3318,10 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
         && !player_set(&menu, o, "DARNER_PLACED_CONSTANTS")
         && darner_hle::streamline::adapter_name().is_some_and(|c| amd_card(&c))
     {
-        let guard = s.get("DARNER_AMD_LOSS_GUARD").cloned().or_else(|| std::env::var("DARNER_AMD_LOSS_GUARD").ok());
+        let guard = s
+            .get("DARNER_AMD_LOSS_GUARD")
+            .cloned()
+            .or_else(|| std::env::var("DARNER_AMD_LOSS_GUARD").ok());
         for (k, v) in amd_loss_guard(guard.as_deref(), card_has_upload_heaps) {
             s.insert(k.to_owned(), v.to_owned());
             println!("{}", tr_format("play.amd_loss_guard", &[&k, &v]));
@@ -2797,8 +3342,14 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
     // F1's FORCE 3X ON RTX 40 (`DARNER_FORCE_MFG_RTX40=1`): MFG Unlocker on, and frame generation
     // at 3x where it was on at 2x. The layer still asks Streamline how many frames the card gives
     // and keeps 2x if the mod did not raise that (`streamline.rs`, "more frames asked").
-    let forced = s.get("DARNER_FORCE_MFG_RTX40").map(String::as_str)
-        .or_else(|| menu.iter().find(|(k, _)| k == "DARNER_FORCE_MFG_RTX40").map(|(_, v)| v.as_str()))
+    let forced = s
+        .get("DARNER_FORCE_MFG_RTX40")
+        .map(String::as_str)
+        .or_else(|| {
+            menu.iter()
+                .find(|(k, _)| k == "DARNER_FORCE_MFG_RTX40")
+                .map(|(_, v)| v.as_str())
+        })
         == Some("1");
     if forced {
         force_mfg(&mut s);
@@ -2808,10 +3359,17 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
         && let Some(dll) = mfg_dll()
     {
         if mfg_loaded(&s) {
-            s.insert("DARNER_MFG_UNLOCKER_DLL".to_owned(), dll.to_string_lossy().into_owned());
+            s.insert(
+                "DARNER_MFG_UNLOCKER_DLL".to_owned(),
+                dll.to_string_lossy().into_owned(),
+            );
         } else {
-            println!("MFG Unlocker is on but not loaded: this start has no DLSS frame generation (off, or");
-            println!("AMD's FSR 3 picked), the one thing it unlocks. A start with it on or ready loads it.");
+            println!(
+                "MFG Unlocker is on but not loaded: this start has no DLSS frame generation (off, or"
+            );
+            println!(
+                "AMD's FSR 3 picked), the one thing it unlocks. A start with it on or ready loads it."
+            );
         }
     }
     // The first start of this darner.exe (no mark for its bytes yet): every shader is made
@@ -2832,8 +3390,14 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
     // `DARNER_WARM_SHARED=1`: the preload's "done" mark is by content (translator, card, driver), not by
     // this exe's bytes: the pipelines are in the host library, which any build of the same translator reads.
     let by_content = shared_marks(&s).then(|| shared_mark(&home)).flatten();
-    let warmup_mark = if restart || named_cache || !first_start { None } else { window_mark(&home, &program, by_content.as_deref()) };
-    let preload_mark = (!restart).then(|| done_mark(&home, &program, by_content.clone())).flatten();
+    let warmup_mark = if restart || named_cache || !first_start {
+        None
+    } else {
+        window_mark(&home, &program, by_content.as_deref())
+    };
+    let preload_mark = (!restart)
+        .then(|| done_mark(&home, &program, by_content.clone()))
+        .flatten();
     if let Some(mark) = &warmup_mark
         && says_not_preloaded(mark, crate::preload_resume::on())
     {
@@ -2841,26 +3405,46 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
         println!("{}", tr("play.preload.skip_hint"));
     }
     // Where the menu saves, and how it starts the title again: with this start's options.
-    s.insert("DARNER_MENU_FILE".to_owned(), menu_file.to_string_lossy().into_owned());
+    s.insert(
+        "DARNER_MENU_FILE".to_owned(),
+        menu_file.to_string_lossy().into_owned(),
+    );
     set_restart(&mut s, &program, &exe, o);
-    let logs = std::path::absolute(home.join("logs")).context("resolving the play log directory")?;
+    let logs =
+        std::path::absolute(home.join("logs")).context("resolving the play log directory")?;
     let log = log_file(&logs)?;
     let console = if series_s { "series-s" } else { "series-x" };
     let line: Vec<String> = s.iter().map(|(k, v)| format!("{k}={v}")).collect();
     let mods_line = if mods.is_empty() {
         String::new()
     } else {
-        println!("Beside this program, loaded in its place by Windows: {} (a mod, e.g. MFG Unlocker).", mods.join(", "));
-        format!("# beside darner.exe (mods, loaded instead of Windows' own): {}\n", mods.join(" "))
+        println!(
+            "Beside this program, loaded in its place by Windows: {} (a mod, e.g. MFG Unlocker).",
+            mods.join(", ")
+        );
+        format!(
+            "# beside darner.exe (mods, loaded instead of Windows' own): {}\n",
+            mods.join(" ")
+        )
     };
     let note_lines: String = no_dlss_note.lines().map(|l| format!("# {l}\n")).collect();
     for l in no_dlss_note.lines() {
         println!("{l}");
     }
-    std::fs::write(&log, format!("# console={console} build=release version={} switches: {}\n{mods_line}{note_lines}", darner_hle::start_notice::BUILD, line.join(" ")))
-        .with_context(|| format!("writing {}", log.display()))?;
+    std::fs::write(
+        &log,
+        format!(
+            "# console={console} build=release version={} switches: {}\n{mods_line}{note_lines}",
+            darner_hle::start_notice::BUILD,
+            line.join(" ")
+        ),
+    )
+    .with_context(|| format!("writing {}", log.display()))?;
     println!("Log: {}", log.display());
-    s.insert("DARNER_LOG_FILE".to_owned(), log.to_string_lossy().into_owned());
+    s.insert(
+        "DARNER_LOG_FILE".to_owned(),
+        log.to_string_lossy().into_owned(),
+    );
 
     let leftover = leftovers(std::env::vars_os().filter_map(|(k, _)| k.into_string().ok()));
     // SAFETY: the first thing this process does: no other thread of ours runs yet.
@@ -2873,7 +3457,13 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
         }
     }
     keep_ram();
-    Ok(Ready { exe, series_s, warmup_mark, preload_mark, log })
+    Ok(Ready {
+        exe,
+        series_s,
+        warmup_mark,
+        preload_mark,
+        log,
+    })
 }
 
 /// `DARNER_KEEP_RAM_GB=<n>` (unset: nothing): a hard minimum of `n` GB for
@@ -2893,8 +3483,12 @@ fn keep_ram() {
     else {
         return;
     };
-    if std::env::var("DARNER_RAM_TRIM").is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "whole" | "soft")) {
-        println!("Memory: DARNER_KEEP_RAM_GB={gb} left off, DARNER_RAM_TRIM hands memory back instead.");
+    if std::env::var("DARNER_RAM_TRIM")
+        .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "whole" | "soft"))
+    {
+        println!(
+            "Memory: DARNER_KEEP_RAM_GB={gb} left off, DARNER_RAM_TRIM hands memory back instead."
+        );
         return;
     }
     unsafe extern "system" {
@@ -2908,13 +3502,18 @@ fn keep_ram() {
     let min = gb << 30;
     // SAFETY: our own process's pseudo handle and plain sizes.
     let (ok, error) = unsafe {
-        let ok = SetProcessWorkingSetSizeEx(GetCurrentProcess(), min, min.saturating_mul(2), FLAGS) != 0;
+        let ok =
+            SetProcessWorkingSetSizeEx(GetCurrentProcess(), min, min.saturating_mul(2), FLAGS) != 0;
         (ok, if ok { 0 } else { GetLastError() })
     };
     if ok {
-        println!("Memory: at least {gb} GB of the game's memory is kept in RAM (DARNER_KEEP_RAM_GB).");
+        println!(
+            "Memory: at least {gb} GB of the game's memory is kept in RAM (DARNER_KEEP_RAM_GB)."
+        );
     } else {
-        println!("Memory: Windows refused to keep {gb} GB in RAM (error {error}); running without it.");
+        println!(
+            "Memory: Windows refused to keep {gb} GB in RAM (error {error}); running without it."
+        );
     }
 }
 
@@ -2931,7 +3530,8 @@ pub(crate) fn apply_defaults() {
     }
     use clap::Parser;
     let Ok(home) = home() else { return };
-    let menu = parse_menu(&std::fs::read_to_string(home.join("darner-settings.txt")).unwrap_or_default());
+    let menu =
+        parse_menu(&std::fs::read_to_string(home.join("darner-settings.txt")).unwrap_or_default());
     let (s, _) = settings(&Plain::parse_from(["play"]).play, &menu, None);
     // SAFETY: before anything else is set up: no other thread of ours runs yet.
     unsafe {
@@ -2956,20 +3556,33 @@ fn restart_args(o: &Play) -> String {
     if o.series_s {
         args.push("--series-s".to_owned());
     }
-    args.extend(["--res".to_owned(), quoted(&o.res), "--dlss".to_owned(), quoted(&o.dlss)]);
+    args.extend([
+        "--res".to_owned(),
+        quoted(&o.res),
+        "--dlss".to_owned(),
+        quoted(&o.dlss),
+    ]);
     if let Some(x) = o.framegen {
         args.extend(["--framegen".to_owned(), x.to_string()]);
     }
     if o.framegen_ready && !o.no_framegen_ready {
         args.push("--framegen-ready".to_owned());
     }
-    args.extend(["--fg-type".to_owned(), quoted(&o.fg_type), "--fps".to_owned(), o.fps.to_string()]);
+    args.extend([
+        "--fg-type".to_owned(),
+        quoted(&o.fg_type),
+        "--fps".to_owned(),
+        o.fps.to_string(),
+    ]);
     if o.reflex != "off" {
         args.extend(["--reflex".to_owned(), quoted(&o.reflex)]);
     }
     for more in &o.more {
         // The running environment already carries this count. Let F1's saved choice win on restart.
-        if darner_core::renamed::new_names(more).split_once('=').is_some_and(|(key, _)| key.trim().eq_ignore_ascii_case(PRELOAD_JOBS)) {
+        if darner_core::renamed::new_names(more)
+            .split_once('=')
+            .is_some_and(|(key, _)| key.trim().eq_ignore_ascii_case(PRELOAD_JOBS))
+        {
             continue;
         }
         args.extend(["--set".to_owned(), quoted(more)]);
@@ -3076,24 +3689,41 @@ mod tests {
         let (late, unanswered) = channel();
         late.send("typed too late\n".to_string()).unwrap();
         *kept.lock().unwrap() = Some(unanswered);
-        let third = answer_from(&kept, None, |typed_early| String::from(if typed_early { "y\n" } else { "kept the rest" }));
+        let third = answer_from(&kept, None, |typed_early| {
+            String::from(if typed_early { "y\n" } else { "kept the rest" })
+        });
         assert_eq!(third.as_deref(), Some("y\n"));
     }
 
     #[test]
     fn the_update_check_follows_the_settings_file_and_set() {
         let off = |text, items: &[&str], environment| {
-            let more = items.iter().map(|item| (*item).to_owned()).collect::<Vec<_>>();
+            let more = items
+                .iter()
+                .map(|item| (*item).to_owned())
+                .collect::<Vec<_>>();
             update_check_off(&parse_menu(text), &more, environment)
         };
         assert!(!off("", &[], None));
         assert!(off("", &[], Some("0")));
-        assert!(off("DARNER_UPDATE_CHECK=1\r\nDARNER_UPDATE_CHECK=\r\n", &[], Some("0")));
+        assert!(off(
+            "DARNER_UPDATE_CHECK=1\r\nDARNER_UPDATE_CHECK=\r\n",
+            &[],
+            Some("0")
+        ));
         assert!(!off("DARNER_UPDATE_CHECK=1\r\n", &[], Some("0")));
         assert!(off("DARNER_UPDATE_CHECK=0\r\n", &[], Some("1")));
         assert!(off("", &["VICTORY_UPDATE_CHECK=0"], None));
-        assert!(!off("DARNER_UPDATE_CHECK=0\r\n", &["DARNER_UPDATE_CHECK=1"], None));
-        assert!(off("DARNER_UPDATE_CHECK=1\r\nDARNER_UPDATE_CHECK=0\r\n", &[], None));
+        assert!(!off(
+            "DARNER_UPDATE_CHECK=0\r\n",
+            &["DARNER_UPDATE_CHECK=1"],
+            None
+        ));
+        assert!(off(
+            "DARNER_UPDATE_CHECK=1\r\nDARNER_UPDATE_CHECK=0\r\n",
+            &[],
+            None
+        ));
     }
 
     /// The ten newest logs are kept whatever name they were written under,
@@ -3116,13 +3746,24 @@ mod tests {
             std::fs::write(dir.path().join(name), "").unwrap();
         }
         let new = log_file(dir.path()).unwrap();
-        assert!(new.file_name().unwrap().to_string_lossy().starts_with(LOG_PREFIX));
-        let mut left: Vec<String> =
-            std::fs::read_dir(dir.path()).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert!(
+            new.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(LOG_PREFIX)
+        );
+        let mut left: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
         left.sort();
         let mut kept: Vec<String> = names[7..].to_vec();
         kept.sort();
-        assert_eq!(left, kept, "the nine newest and the other file; the new log makes ten");
+        assert_eq!(
+            left, kept,
+            "the nine newest and the other file; the new log makes ten"
+        );
     }
 
     /// A fetch that stopped after the interposer is not a finished one.
@@ -3148,8 +3789,14 @@ mod tests {
         assert_eq!(release_of("bf4cc762"), None);
         assert_eq!(release_of("v2026.12.01.01-test"), None);
         assert_eq!(release_of("unknown"), None);
-        assert_eq!(newer_release("v2026.12.02.01", "v2026.12.03.01"), Some("v2026.12.03.01"));
-        assert_eq!(newer_release("v2026.12.02.01-7", "v2026.12.02.02"), Some("v2026.12.02.02"));
+        assert_eq!(
+            newer_release("v2026.12.02.01", "v2026.12.03.01"),
+            Some("v2026.12.03.01")
+        );
+        assert_eq!(
+            newer_release("v2026.12.02.01-7", "v2026.12.02.02"),
+            Some("v2026.12.02.02")
+        );
         assert_eq!(newer_release("v2026.12.02.01-7", "v2026.12.02.01"), None);
         assert_eq!(newer_release("v2026.12.02.01", "v2026.12.01.02"), None);
         assert_eq!(newer_release("bf4cc762", "v2026.12.03.01"), None);
@@ -3168,10 +3815,15 @@ mod tests {
         let table = &table[..table.find("\n}").unwrap()];
         for line in table.lines().filter(|l| !l.trim_start().starts_with('#')) {
             for part in line.split(';') {
-                let Some((name, value)) = part.split_once('=') else { continue };
+                let Some((name, value)) = part.split_once('=') else {
+                    continue;
+                };
                 let (name, value) = (name.trim(), value.trim().trim_matches('\''));
                 if let Some((_, ours)) = SETTINGS.iter().find(|(n, _)| *n == name) {
-                    assert_eq!(value, *ours, "scripts\\build-darner.ps1 sets {name}={value}, play mode {name}={ours}");
+                    assert_eq!(
+                        value, *ours,
+                        "scripts\\build-darner.ps1 sets {name}={value}, play mode {name}={ours}"
+                    );
                 }
             }
         }
@@ -3185,15 +3837,32 @@ mod tests {
             new,
             "# Saved\r\nDARNER_MENU_RES=1440\r\nDARNER_AMBIENT=0.8\r\nDARNER_TEXTURE_QUALITY=half\r\nDARNER_PANEL_SEE=25\r\nDARNER_UPDATE_CHECK=0\r\nDARNER_MENU_SETTINGS_VERSION=2\r\n"
         );
-        assert_eq!(gone, ["DARNER_ALIAS_TARGETS=0", "DARNER_TEX_PARK=", "DARNER_RELAY=2"]);
+        assert_eq!(
+            gone,
+            [
+                "DARNER_ALIAS_TARGETS=0",
+                "DARNER_TEX_PARK=",
+                "DARNER_RELAY=2"
+            ]
+        );
         assert!(migrated(&new).is_none());
         // Set by hand again afterwards: the player's line stays.
         assert!(migrated(&format!("{new}DARNER_ALIAS_TARGETS=0\r\n")).is_none());
         // A file of version 1 (the test build's question) is asked once more: the rule is wider now.
-        let (again, more) = migrated("DARNER_MENU_SETTINGS_VERSION=1\r\nDARNER_THIN=1\r\nDARNER_MENU_RT=off\r\n").unwrap();
-        assert_eq!((again.as_str(), more), ("DARNER_MENU_RT=off\r\nDARNER_MENU_SETTINGS_VERSION=2\r\n", vec!["DARNER_THIN=1".to_owned()]));
+        let (again, more) =
+            migrated("DARNER_MENU_SETTINGS_VERSION=1\r\nDARNER_THIN=1\r\nDARNER_MENU_RT=off\r\n")
+                .unwrap();
+        assert_eq!(
+            (again.as_str(), more),
+            (
+                "DARNER_MENU_RT=off\r\nDARNER_MENU_SETTINGS_VERSION=2\r\n",
+                vec!["DARNER_THIN=1".to_owned()]
+            )
+        );
         // Nothing to take out: only the version is added.
-        let (plain, none) = migrated("DARNER_MENU_RES=1440\r\nDARNER_LOG=warn,darner_gpu::streamline=info\r\n").unwrap();
+        let (plain, none) =
+            migrated("DARNER_MENU_RES=1440\r\nDARNER_LOG=warn,darner_gpu::streamline=info\r\n")
+                .unwrap();
         assert_eq!(
             plain,
             "DARNER_MENU_RES=1440\r\nDARNER_LOG=warn,darner_gpu::streamline=info\r\nDARNER_MENU_SETTINGS_VERSION=2\r\n"
@@ -3206,14 +3875,20 @@ mod tests {
     #[test]
     fn ray_tracing_takes_the_cards_cores_where_it_has_them() {
         let map = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
-            pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect()
         };
         let mut s = map(&[("DARNER_BVH_BUILDER", "1")]);
         assert!(prefer_hardware_rt(&mut s, || true));
         assert_eq!(s.get("DARNER_HW_RT").map(String::as_str), Some("1"));
 
         let mut s = map(&[("DARNER_BVH_BUILDER", "1")]);
-        assert!(!prefer_hardware_rt(&mut s, || false), "a card without DXR 1.1 keeps the shaders' walk");
+        assert!(
+            !prefer_hardware_rt(&mut s, || false),
+            "a card without DXR 1.1 keeps the shaders' walk"
+        );
         assert!(!s.contains_key("DARNER_HW_RT"));
 
         for given in [
@@ -3223,16 +3898,24 @@ mod tests {
             map(&[]),
         ] {
             let mut s = given.clone();
-            assert!(!prefer_hardware_rt(&mut s, || panic!("the card is not asked here")));
+            assert!(!prefer_hardware_rt(&mut s, || panic!(
+                "the card is not asked here"
+            )));
             assert_eq!(s, given);
         }
     }
 
     #[test]
     fn clearing_the_shader_cache_leaves_the_translated_title() {
-        let cache = std::env::temp_dir().join(format!("darner-clear-shaders-{}", std::process::id()));
+        let cache =
+            std::env::temp_dir().join(format!("darner-clear-shaders-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&cache);
-        for (file, bytes) in [("shaders/00/a.bin", 3), ("shaders/01/b.bin", 4), ("pipelines/known-pipelines.bin", 5), ("images/title.dll", 7)] {
+        for (file, bytes) in [
+            ("shaders/00/a.bin", 3),
+            ("shaders/01/b.bin", 4),
+            ("pipelines/known-pipelines.bin", 5),
+            ("images/title.dll", 7),
+        ] {
             let path = cache.join(file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, vec![0u8; bytes]).unwrap();
@@ -3248,7 +3931,8 @@ mod tests {
 
     #[test]
     fn shaders_of_another_translator_are_deleted_once() {
-        let cache = std::env::temp_dir().join(format!("darner-stale-shaders-{}", std::process::id()));
+        let cache =
+            std::env::temp_dir().join(format!("darner-stale-shaders-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&cache);
         let put = |file: &str, bytes: usize| {
             let path = cache.join(file);
@@ -3299,17 +3983,30 @@ mod tests {
         put("pipelines/adapters/gpu0/host-pipelines.bin", 8);
         assert_eq!(clear_stale_in(&cache, "new 1", false).unwrap(), None);
         assert!(cache.join("shaders/00/b.bin").is_file());
-        assert!(cache.join("pipelines/adapters/gpu0/host-pipelines.bin").is_file());
+        assert!(
+            cache
+                .join("pipelines/adapters/gpu0/host-pipelines.bin")
+                .is_file()
+        );
         // Another one: deleted again, the pipeline book still kept, and the mark names it.
         assert_eq!(clear_stale_in(&cache, "newer 1", false).unwrap(), Some(12));
         for kept in book {
-            assert!(cache.join(kept).is_file(), "{kept} should survive a second translator change");
+            assert!(
+                cache.join(kept).is_file(),
+                "{kept} should survive a second translator change"
+            );
         }
-        assert_eq!(std::fs::read_to_string(cache.join(TRANSLATOR_MARK)).unwrap(), "newer 1");
+        assert_eq!(
+            std::fs::read_to_string(cache.join(TRANSLATOR_MARK)).unwrap(),
+            "newer 1"
+        );
         // Only the pipeline book present (no stale artifacts): nothing deleted, mark written.
         let _ = std::fs::remove_file(cache.join(TRANSLATOR_MARK));
         assert_eq!(clear_stale_in(&cache, "newest 1", false).unwrap(), None);
-        assert_eq!(std::fs::read_to_string(cache.join(TRANSLATOR_MARK)).unwrap(), "newest 1");
+        assert_eq!(
+            std::fs::read_to_string(cache.join(TRANSLATOR_MARK)).unwrap(),
+            "newest 1"
+        );
         for kept in book {
             assert!(cache.join(kept).is_file());
         }
@@ -3327,17 +4024,30 @@ mod tests {
         let put = |file: &str| {
             let path = cache.join(file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, b"0123456789abcdef name
-").unwrap();
+            std::fs::write(
+                &path,
+                b"0123456789abcdef name
+",
+            )
+            .unwrap();
         };
-        let all = ["shaders/00/a.bin", "pipelines/host-pipelines.bin", "pipelines/warm-bad.txt", "pipelines/warm-done.txt"];
+        let all = [
+            "shaders/00/a.bin",
+            "pipelines/host-pipelines.bin",
+            "pipelines/warm-bad.txt",
+            "pipelines/warm-done.txt",
+        ];
         for file in all {
             put(file);
         }
         // Kept: the mark. Everything else of another translator goes as before.
         assert!(clear_stale_in(&cache, "new 1", true).unwrap().is_some());
         assert!(cache.join("pipelines/warm-done.txt").is_file());
-        for gone in ["shaders", "pipelines/host-pipelines.bin", "pipelines/warm-bad.txt"] {
+        for gone in [
+            "shaders",
+            "pipelines/host-pipelines.bin",
+            "pipelines/warm-bad.txt",
+        ] {
             assert!(!cache.join(gone).exists(), "{gone}");
         }
         // Off: deleted, exactly as on main.
@@ -3366,10 +4076,16 @@ mod tests {
         assert!(!mark.exists());
 
         finish_preload(Err(std::io::ErrorKind::NotFound.into()), Some(&mark), 0.0);
-        assert_eq!(warmup_mark(dir.path(), &program).as_deref(), Some(mark.as_path()));
+        assert_eq!(
+            warmup_mark(dir.path(), &program).as_deref(),
+            Some(mark.as_path())
+        );
 
         finish_preload(Ok(ExitStatus::from_raw(1)), Some(&mark), 0.0);
-        assert_eq!(warmup_mark(dir.path(), &program).as_deref(), Some(mark.as_path()));
+        assert_eq!(
+            warmup_mark(dir.path(), &program).as_deref(),
+            Some(mark.as_path())
+        );
 
         finish_preload(Ok(ExitStatus::from_raw(0)), Some(&mark), 0.0);
         assert!(mark.is_file());
@@ -3396,11 +4112,24 @@ mod tests {
         std::fs::write(&two, b"build two").unwrap();
         let shared = shared_mark_in(dir.path(), "t", "card", 1);
         // Off: each exe has its own mark.
-        assert_ne!(window_mark(dir.path(), &one, None), window_mark(dir.path(), &two, None));
+        assert_ne!(
+            window_mark(dir.path(), &one, None),
+            window_mark(dir.path(), &two, None)
+        );
         // On: both wait for the same mark; once one preload wrote it, neither opens the window.
-        assert_eq!(window_mark(dir.path(), &one, Some(&shared)), Some(shared.clone()));
-        assert_eq!(window_mark(dir.path(), &two, Some(&shared)), Some(shared.clone()));
-        finish_preload(Ok(std::process::ExitStatus::from_raw(0)), Some(&shared), 0.0);
+        assert_eq!(
+            window_mark(dir.path(), &one, Some(&shared)),
+            Some(shared.clone())
+        );
+        assert_eq!(
+            window_mark(dir.path(), &two, Some(&shared)),
+            Some(shared.clone())
+        );
+        finish_preload(
+            Ok(std::process::ExitStatus::from_raw(0)),
+            Some(&shared),
+            0.0,
+        );
         assert!(window_mark(dir.path(), &one, Some(&shared)).is_none());
         assert!(window_mark(dir.path(), &two, Some(&shared)).is_none());
         // Off again: the exe's own mark is still missing.
@@ -3424,13 +4153,33 @@ mod tests {
         let mark = dir.path().join("warmed").join("0123456789abcdef");
         assert_eq!(resumed_from_record(&mark), None);
 
-        let stopped = Partial { step: 2, done: 100, total: 400, finished: false };
+        let stopped = Partial {
+            step: 2,
+            done: 100,
+            total: 400,
+            finished: false,
+        };
         write(&mark, &stopped).unwrap();
-        assert_eq!(resumed_from_record(&mark), Some(Resume::Open(Some(Left { count: 300, files: false }))));
+        assert_eq!(
+            resumed_from_record(&mark),
+            Some(Resume::Open(Some(Left {
+                count: 300,
+                files: false
+            })))
+        );
         assert!(!mark.exists());
         assert_eq!(read(&mark), Some(stopped));
 
-        write(&mark, &Partial { step: 3, done: 5, total: 5, finished: true }).unwrap();
+        write(
+            &mark,
+            &Partial {
+                step: 3,
+                done: 5,
+                total: 5,
+                finished: true,
+            },
+        )
+        .unwrap();
         assert_eq!(resumed_from_record(&mark), Some(Resume::Finished));
         assert!(mark.is_file());
         assert!(!path_for(&mark).exists());
@@ -3444,13 +4193,34 @@ mod tests {
         assert!(says_not_preloaded(&mark, true), "no record");
         assert!(says_not_preloaded(&mark, false));
 
-        write(&mark, &Partial { step: 2, done: 100, total: 400, finished: false }).unwrap();
+        write(
+            &mark,
+            &Partial {
+                step: 2,
+                done: 100,
+                total: 400,
+                finished: false,
+            },
+        )
+        .unwrap();
         assert!(says_not_preloaded(&mark, true), "unfinished record");
 
-        write(&mark, &Partial { step: 3, done: 5, total: 5, finished: true }).unwrap();
+        write(
+            &mark,
+            &Partial {
+                step: 3,
+                done: 5,
+                total: 5,
+                finished: true,
+            },
+        )
+        .unwrap();
         assert!(!says_not_preloaded(&mark, true), "finished record");
         assert!(says_not_preloaded(&mark, false), "switch off: as on main");
-        assert!(crate::preload_resume::path_for(&mark).exists(), "nothing was written or cleared");
+        assert!(
+            crate::preload_resume::path_for(&mark).exists(),
+            "nothing was written or cleared"
+        );
     }
 
     #[test]
@@ -3463,14 +4233,29 @@ mod tests {
         std::fs::write(&program, b"one build").unwrap();
         let shared = shared_mark_in(dir.path(), "t", "card", 1);
 
-        assert_eq!(done_mark(dir.path(), &program, Some(shared.clone())), Some(shared.clone()));
+        assert_eq!(
+            done_mark(dir.path(), &program, Some(shared.clone())),
+            Some(shared.clone())
+        );
         write_mark(&done_mark(dir.path(), &program, Some(shared.clone())).unwrap());
-        assert!(window_mark(dir.path(), &program, Some(&shared)).is_none(), "shared on");
-        assert!(window_mark(dir.path(), &program, None).is_some(), "its own mark is a separate one");
+        assert!(
+            window_mark(dir.path(), &program, Some(&shared)).is_none(),
+            "shared on"
+        );
+        assert!(
+            window_mark(dir.path(), &program, None).is_some(),
+            "its own mark is a separate one"
+        );
 
-        assert_eq!(done_mark(dir.path(), &program, None), mark_path(dir.path(), &program));
+        assert_eq!(
+            done_mark(dir.path(), &program, None),
+            mark_path(dir.path(), &program)
+        );
         write_mark(&done_mark(dir.path(), &program, None).unwrap());
-        assert!(window_mark(dir.path(), &program, None).is_none(), "shared off");
+        assert!(
+            window_mark(dir.path(), &program, None).is_none(),
+            "shared off"
+        );
     }
 
     #[test]
@@ -3483,12 +4268,24 @@ mod tests {
         let other = dir.path().join("configured");
         std::fs::create_dir_all(&other).unwrap();
 
-        assert!(title_folder_in(&title, None), "the folder of the game's executable");
+        assert!(
+            title_folder_in(&title, None),
+            "the folder of the game's executable"
+        );
         assert!(!title_folder_in(&sub, None), "a subfolder of it");
         assert!(!title_folder_in(&title.join(GAME), None), "a file");
-        assert!(title_folder_in(&other, Some(&other)), "the configured game_dir");
-        assert!(title_folder_in(&other.join("."), Some(&other)), "the same folder written another way");
-        assert!(!title_folder_in(&other, Some(&title)), "another folder than the configured one");
+        assert!(
+            title_folder_in(&other, Some(&other)),
+            "the configured game_dir"
+        );
+        assert!(
+            title_folder_in(&other.join("."), Some(&other)),
+            "the same folder written another way"
+        );
+        assert!(
+            !title_folder_in(&other, Some(&title)),
+            "another folder than the configured one"
+        );
     }
 
     #[test]
@@ -3512,7 +4309,8 @@ mod tests {
     /// kept as it is, whatever it holds: also an empty one, and a folder of that name.
     #[test]
     fn the_default_bindings_are_never_written_over_a_file_that_is_there() {
-        let home = std::env::temp_dir().join(format!("darner-default-bindings-{}", std::process::id()));
+        let home =
+            std::env::temp_dir().join(format!("darner-default-bindings-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).unwrap();
         let file = home.join("bindings.ini");
@@ -3561,10 +4359,7 @@ mod tests {
             "darner_lowercase",
         ];
         let gone = leftovers(names.into_iter().map(String::from));
-        assert_eq!(
-            gone,
-            ["darner_framegen", "Darner_Fps", "darner_lowercase"]
-        );
+        assert_eq!(gone, ["darner_framegen", "Darner_Fps", "darner_lowercase"]);
     }
 
     #[test]
@@ -3603,8 +4398,19 @@ mod tests {
             play: Play,
         }
         let first = [
-            "x", "--series-s", "--dlss", "performance", "--framegen", "2", "--fg-type", "dlss", "--set", "DARNER_MFG_UNLOCKER=1", "--set",
-            "DARNER_X=a b's", "--preload",
+            "x",
+            "--series-s",
+            "--dlss",
+            "performance",
+            "--framegen",
+            "2",
+            "--fg-type",
+            "dlss",
+            "--set",
+            "DARNER_MFG_UNLOCKER=1",
+            "--set",
+            "DARNER_X=a b's",
+            "--preload",
         ];
         let o = Line::try_parse_from(first).unwrap().play;
         let args = restart_args(&o);
@@ -3628,7 +4434,10 @@ mod tests {
         }
         words.push(word);
         assert_eq!(words[1], "$env:DARNER_MENU_EXE");
-        let again = Line::try_parse_from(std::iter::once("x".to_owned()).chain(words.into_iter().skip(2))).unwrap().play;
+        let again =
+            Line::try_parse_from(std::iter::once("x".to_owned()).chain(words.into_iter().skip(2)))
+                .unwrap()
+                .play;
         assert_eq!(restart_args(&again), args);
         assert!(o.preload && !again.preload);
         let plain = Line::try_parse_from(["x"]).unwrap().play;
@@ -3663,18 +4472,31 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let first = one_at_a_time_in(tmp.path(), false).unwrap();
         assert!(first.is_some());
-        let second = std::thread::scope(|s| s.spawn(|| one_at_a_time_in(tmp.path(), false).map(|m| m.is_some())).join().unwrap());
+        let second = std::thread::scope(|s| {
+            s.spawn(|| one_at_a_time_in(tmp.path(), false).map(|m| m.is_some()))
+                .join()
+                .unwrap()
+        });
         assert!(second.unwrap_err().to_string().contains("already running"));
         let other = tmp.path().join("other");
         assert!(one_at_a_time_in(&other, false).unwrap().is_some());
         drop(first);
-        let again = std::thread::scope(|s| s.spawn(|| one_at_a_time_in(tmp.path(), false).map(|m| m.is_some())).join().unwrap());
+        let again = std::thread::scope(|s| {
+            s.spawn(|| one_at_a_time_in(tmp.path(), false).map(|m| m.is_some()))
+                .join()
+                .unwrap()
+        });
         assert!(again.unwrap(), "free once the first has ended");
     }
 
     #[test]
     fn play_keeps_the_storage_paths_when_resetting_switches() {
-        for name in ["DARNER_HOME", "DARNER_Home", "DARNER_CACHE_DIR", "DARNER_DATA_DIR"] {
+        for name in [
+            "DARNER_HOME",
+            "DARNER_Home",
+            "DARNER_CACHE_DIR",
+            "DARNER_DATA_DIR",
+        ] {
             assert!(!stale_switch(name), "{name}");
         }
         assert!(!stale_switch("DARNER_KEEP_OLD_SHADERS"));
@@ -3693,27 +4515,43 @@ mod tests {
         }
         let get = |k: &str| s.get(k).map(String::as_str);
         assert_eq!(get("DARNER_NATIVE_1440P"), Some("1"));
-        assert_eq!((get("DARNER_DLSS"), get("DARNER_DLSS_MODE")), (Some("1"), Some("quality")));
+        assert_eq!(
+            (get("DARNER_DLSS"), get("DARNER_DLSS_MODE")),
+            (Some("1"), Some("quality"))
+        );
         assert_eq!(get("DARNER_STREAMLINE_DIR"), Some(r"C:\nvidia"));
         // frame generation off and not made ready: no swap chain of Streamline's, no memory held back
         assert!(!s.contains_key("DARNER_FRAMEGEN") && !s.contains_key("DARNER_FRAMEGEN_X"));
-        assert!(!s.contains_key("DARNER_FSR_FRAMEGEN") && !s.contains_key("DARNER_TEXTURE_ROOM_PERCENT"));
+        assert!(
+            !s.contains_key("DARNER_FSR_FRAMEGEN")
+                && !s.contains_key("DARNER_TEXTURE_ROOM_PERCENT")
+        );
         // ready, off, with a little memory held back for it, when asked
         let mut o = options();
         o.framegen_ready = true;
         let (s, _) = settings(&o, &[], Some(dir));
         let get = |k: &str| s.get(k).map(String::as_str);
-        assert_eq!((get("DARNER_FRAMEGEN"), get("DARNER_FRAMEGEN_X")), (Some("1"), Some("0")));
+        assert_eq!(
+            (get("DARNER_FRAMEGEN"), get("DARNER_FRAMEGEN_X")),
+            (Some("1"), Some("0"))
+        );
         assert_eq!(get("DARNER_TEXTURE_ROOM_PERCENT"), Some("86"));
         assert_eq!(get("DARNER_FRAMEGEN_ROOM_RESERVE"), Some("1"));
         assert_eq!(get("DARNER_FRAME_INTERVAL_US"), Some("1000"));
-        assert_eq!((get("DARNER_MENU_DLSS"), get("DARNER_MENU_FRAMEGEN")), (Some("quality"), Some("0")));
-        assert_eq!((get("DARNER_MENU_CONSOLE"), get("DARNER_MENU_FPS")), (Some("series-x"), Some("1000")));
+        assert_eq!(
+            (get("DARNER_MENU_DLSS"), get("DARNER_MENU_FRAMEGEN")),
+            (Some("quality"), Some("0"))
+        );
+        assert_eq!(
+            (get("DARNER_MENU_CONSOLE"), get("DARNER_MENU_FPS")),
+            (Some("series-x"), Some("1000"))
+        );
     }
 
     #[test]
     fn a_book_without_made_pipelines_is_preloaded() {
-        let dir = std::env::temp_dir().join(format!("darner-needs-pipelines-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("darner-needs-pipelines-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("adapters/gpu0")).unwrap();
         // No book: nothing to make.
@@ -3745,11 +4583,20 @@ DARNER_MENU_ULTRA=1
             assert!(!s.contains_key(*k), "{k} still set");
         }
         assert_eq!(get("DARNER_LEAVE_OUT"), Some(ULTRA_LEAVE_OUT));
-        assert_eq!((get("DARNER_VRAM_BUDGET_MB"), get("DARNER_MEMORY_CARD_MB")), (Some("6144"), Some("1536")));
+        assert_eq!(
+            (get("DARNER_VRAM_BUDGET_MB"), get("DARNER_MEMORY_CARD_MB")),
+            (Some("6144"), Some("1536"))
+        );
         assert_eq!(get("DARNER_MENU_ULTRA"), Some("1"));
         // Off, the rows count again.
-        let (s, series_s) = settings(&options(), &parse_menu("DARNER_MENU_ULTRA=0
-"), None);
+        let (s, series_s) = settings(
+            &options(),
+            &parse_menu(
+                "DARNER_MENU_ULTRA=0
+",
+            ),
+            None,
+        );
         assert!(!series_s && !s.contains_key("DARNER_VRAM_BUDGET_MB"));
         assert_eq!(s.get("DARNER_MENU_ULTRA").map(String::as_str), Some("0"));
     }
@@ -3769,7 +4616,10 @@ DARNER_MENU_ULTRA=1
         assert_eq!(default.get(limit).map(String::as_str), Some("6144"));
         let auto = run("DARNER_VRAM_BUDGET_MB=\n", None);
         assert!(!auto.contains_key(limit));
-        assert_eq!(auto.get("DARNER_MEMORY_CARD_MB").map(String::as_str), Some("1536"));
+        assert_eq!(
+            auto.get("DARNER_MEMORY_CARD_MB").map(String::as_str),
+            Some("1536")
+        );
         let saved = run("DARNER_VRAM_BUDGET_MB=8192\n", None);
         assert_eq!(saved.get(limit).map(String::as_str), Some("8192"));
         let cli = run("DARNER_VRAM_BUDGET_MB=\n", Some("10240"));
@@ -3785,19 +4635,52 @@ DARNER_MENU_ULTRA=1
         assert_eq!(get(&s, "DARNER_VRAM_BUDGET_MB").as_deref(), Some("6144"));
         assert_eq!(get(&s, "DARNER_MENU_PRESET").as_deref(), Some("ultra"));
         let s = run("DARNER_MENU_ULTRA=1\r\nDARNER_MENU_PRESET=max\r\n");
-        assert_eq!((get(&s, "DARNER_VRAM_BUDGET_MB"), get(&s, "DARNER_MENU_PRESET").as_deref()), (None, Some("max")));
-        assert_eq!(get(&run("DARNER_MENU_ULTRA=1\r\n"), "DARNER_MENU_PRESET").as_deref(), Some("ultra"));
-        assert_eq!(get(&run(""), "DARNER_MENU_PRESET").as_deref(), Some("custom"));
+        assert_eq!(
+            (
+                get(&s, "DARNER_VRAM_BUDGET_MB"),
+                get(&s, "DARNER_MENU_PRESET").as_deref()
+            ),
+            (None, Some("max"))
+        );
+        assert_eq!(
+            get(&run("DARNER_MENU_ULTRA=1\r\n"), "DARNER_MENU_PRESET").as_deref(),
+            Some("ultra")
+        );
+        assert_eq!(
+            get(&run(""), "DARNER_MENU_PRESET").as_deref(),
+            Some("custom")
+        );
         // RAY TRACING: one of the two switches, never both, over the older lines.
         let s = run("DARNER_HW_RT=1\r\nDARNER_MENU_RT=software\r\n");
-        assert_eq!((get(&s, "DARNER_BVH_BUILDER").as_deref(), get(&s, "DARNER_HW_RT")), (Some("1"), None));
+        assert_eq!(
+            (
+                get(&s, "DARNER_BVH_BUILDER").as_deref(),
+                get(&s, "DARNER_HW_RT")
+            ),
+            (Some("1"), None)
+        );
         let s = run("DARNER_BVH_BUILDER=1\r\nDARNER_MENU_RT=hardware\r\n");
-        assert_eq!((get(&s, "DARNER_BVH_BUILDER"), get(&s, "DARNER_HW_RT").as_deref()), (None, Some("1")));
+        assert_eq!(
+            (
+                get(&s, "DARNER_BVH_BUILDER"),
+                get(&s, "DARNER_HW_RT").as_deref()
+            ),
+            (None, Some("1"))
+        );
         let s = run("DARNER_BVH_BUILDER=1\r\nDARNER_MENU_RT=off\r\n");
-        assert_eq!((get(&s, "DARNER_BVH_BUILDER"), get(&s, "DARNER_HW_RT")), (None, None));
+        assert_eq!(
+            (get(&s, "DARNER_BVH_BUILDER"), get(&s, "DARNER_HW_RT")),
+            (None, None)
+        );
         // Not saved: an older file's line stands, and the row shows it.
-        assert_eq!(get(&run("DARNER_HW_RT=1\r\n"), "DARNER_MENU_RT").as_deref(), Some("hardware"));
-        assert_eq!(get(&run("DARNER_BVH_BUILDER=1\r\n"), "DARNER_MENU_RT").as_deref(), Some("software"));
+        assert_eq!(
+            get(&run("DARNER_HW_RT=1\r\n"), "DARNER_MENU_RT").as_deref(),
+            Some("hardware")
+        );
+        assert_eq!(
+            get(&run("DARNER_BVH_BUILDER=1\r\n"), "DARNER_MENU_RT").as_deref(),
+            Some("software")
+        );
         assert_eq!(get(&run(""), "DARNER_MENU_RT").as_deref(), Some("off"));
     }
 
@@ -3807,7 +4690,8 @@ DARNER_MENU_ULTRA=1
         let x = run("DARNER_MENU_CONSOLE=series-x\r\nDARNER_ASPECT=21:9\r\n");
         assert_eq!(x.get("DARNER_ASPECT").map(String::as_str), Some("21:9"));
         // Left from Series X: not used on Series S (its UI pool is sized for 16:9).
-        let s = run("DARNER_MENU_CONSOLE=series-s\r\nDARNER_MENU_S_OUT=1440\r\nDARNER_ASPECT=21:9\r\n");
+        let s =
+            run("DARNER_MENU_CONSOLE=series-s\r\nDARNER_MENU_S_OUT=1440\r\nDARNER_ASPECT=21:9\r\n");
         assert!(!s.contains_key("DARNER_ASPECT"));
         assert!(SAFE_START_LEAVES_OUT.contains(&"DARNER_ASPECT"));
     }
@@ -3821,12 +4705,31 @@ DARNER_MENU_ULTRA=1
         };
         let exact = |s: &BTreeMap<String, String>| s.get("DARNER_EXACT64").cloned();
         assert_eq!(exact(&run("", &[])).as_deref(), Some(EXACT64_NO_RT));
-        assert_eq!(exact(&run("DARNER_MENU_RT=off\r\n", &[])).as_deref(), Some(EXACT64_NO_RT));
-        assert_eq!(exact(&run("DARNER_MENU_RT=software\r\n", &[])).as_deref(), Some(EXACT64_RT));
-        assert_eq!(exact(&run("DARNER_MENU_RT=hardware\r\n", &[])).as_deref(), Some(EXACT64_RT));
-        assert_eq!(exact(&run("", &["DARNER_HW_RT=1"])).as_deref(), Some(EXACT64_RT));
+        assert_eq!(
+            exact(&run("DARNER_MENU_RT=off\r\n", &[])).as_deref(),
+            Some(EXACT64_NO_RT)
+        );
+        assert_eq!(
+            exact(&run("DARNER_MENU_RT=software\r\n", &[])).as_deref(),
+            Some(EXACT64_RT)
+        );
+        assert_eq!(
+            exact(&run("DARNER_MENU_RT=hardware\r\n", &[])).as_deref(),
+            Some(EXACT64_RT)
+        );
+        assert_eq!(
+            exact(&run("", &["DARNER_HW_RT=1"])).as_deref(),
+            Some(EXACT64_RT)
+        );
         // Set by hand, it stays.
-        assert_eq!(exact(&run("DARNER_MENU_RT=hardware\r\n", &["DARNER_EXACT64=71883e40"])).as_deref(), Some("71883e40"));
+        assert_eq!(
+            exact(&run(
+                "DARNER_MENU_RT=hardware\r\n",
+                &["DARNER_EXACT64=71883e40"]
+            ))
+            .as_deref(),
+            Some("71883e40")
+        );
         assert_eq!(exact(&run("", &["DARNER_EXACT64=1"])).as_deref(), Some("1"));
     }
 
@@ -3850,11 +4753,17 @@ DARNER_MENU_ULTRA=1
 
     #[test]
     fn quote_marks_around_a_settings_value_are_not_part_of_it() {
-        let quoted = parse_menu("DARNER_HEAP_TWIN=0'\nDARNER_A=\"1\"\nDARNER_B=`x y`\nDARNER_C=C:\\a b\n");
+        let quoted =
+            parse_menu("DARNER_HEAP_TWIN=0'\nDARNER_A=\"1\"\nDARNER_B=`x y`\nDARNER_C=C:\\a b\n");
         assert_eq!(
             quoted,
-            [("DARNER_HEAP_TWIN", "0"), ("DARNER_A", "1"), ("DARNER_B", "x y"), ("DARNER_C", "C:\\a b")]
-                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            [
+                ("DARNER_HEAP_TWIN", "0"),
+                ("DARNER_A", "1"),
+                ("DARNER_B", "x y"),
+                ("DARNER_C", "C:\\a b")
+            ]
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
         );
     }
 
@@ -3888,16 +4797,29 @@ DARNER_MENU_ULTRA=1
 
     #[test]
     fn what_dlss_off_turns_off_is_said() {
-        let note = |o: &Play, menu: &str, dir: Option<&Path>| settings(o, &parse_menu(menu), dir).0.remove(NO_DLSS_NOTE);
+        let note = |o: &Play, menu: &str, dir: Option<&Path>| {
+            settings(o, &parse_menu(menu), dir).0.remove(NO_DLSS_NOTE)
+        };
         let mut o = options();
         assert_eq!(note(&o, "", None), None);
         (o.series_s, o.framegen, o.dlss) = (true, Some(2), "performance".to_owned());
         let said = note(&o, "", None).unwrap();
-        assert!(said.contains("FRAME GEN OFF") && said.contains("SERIES S PICTURE"), "{said}");
+        assert!(
+            said.contains("FRAME GEN OFF") && said.contains("SERIES S PICTURE"),
+            "{said}"
+        );
         assert_eq!(note(&o, "", Some(Path::new("x"))), None);
         // DLSS off chosen, at the game's own 720: only frame generation is lost
-        let said = note(&o, "DARNER_MENU_DLSS=off\r\nDARNER_MENU_S_RES=720\r\n", Some(Path::new("x"))).unwrap();
-        assert!(said.contains("FRAME GEN OFF") && !said.contains("SERIES S PICTURE"), "{said}");
+        let said = note(
+            &o,
+            "DARNER_MENU_DLSS=off\r\nDARNER_MENU_S_RES=720\r\n",
+            Some(Path::new("x")),
+        )
+        .unwrap();
+        assert!(
+            said.contains("FRAME GEN OFF") && !said.contains("SERIES S PICTURE"),
+            "{said}"
+        );
         // FG TYPE FSR 4 upscales without DLSS and keeps its frame generation
         let mut o = options();
         (o.fg_type, o.framegen) = ("fsr4".to_owned(), Some(2));
@@ -3911,13 +4833,28 @@ DARNER_MENU_ULTRA=1
         let menu = parse_menu("DARNER_MENU_FG_TYPE=fsr\r\n");
         let (s, _) = settings(&o, &menu, Some(Path::new("x")));
         let get = |k: &str| s.get(k).map(String::as_str);
-        assert_eq!((get("DARNER_DLSS"), get("DARNER_FRAMEGEN")), (Some("1"), None));
-        assert_eq!((get("DARNER_FSR_FRAMEGEN"), get("DARNER_FRAMEGEN_X")), (Some("1"), Some("3")));
-        assert_eq!((get("DARNER_MENU_FG_TYPE"), get("DARNER_MENU_FRAMEGEN")), (Some("fsr"), Some("3")));
+        assert_eq!(
+            (get("DARNER_DLSS"), get("DARNER_FRAMEGEN")),
+            (Some("1"), None)
+        );
+        assert_eq!(
+            (get("DARNER_FSR_FRAMEGEN"), get("DARNER_FRAMEGEN_X")),
+            (Some("1"), Some("3"))
+        );
+        assert_eq!(
+            (get("DARNER_MENU_FG_TYPE"), get("DARNER_MENU_FRAMEGEN")),
+            (Some("fsr"), Some("3"))
+        );
         // dlss: no FSR 3
         o.fg_type = "dlss".to_owned();
         let (s, _) = settings(&o, &[], Some(Path::new("x")));
-        assert_eq!((s.get("DARNER_FRAMEGEN").map(String::as_str), s.get("DARNER_FSR_FRAMEGEN")), (Some("1"), None));
+        assert_eq!(
+            (
+                s.get("DARNER_FRAMEGEN").map(String::as_str),
+                s.get("DARNER_FSR_FRAMEGEN")
+            ),
+            (Some("1"), None)
+        );
     }
 
     #[test]
@@ -3926,14 +4863,24 @@ DARNER_MENU_ULTRA=1
         (o.res, o.dlss) = ("4k".to_owned(), "dlaa".to_owned());
         let (s, _) = settings(&o, &[], Some(Path::new("x")));
         let get = |k: &str| s.get(k).map(String::as_str);
-        assert_eq!((get("DARNER_RT_HEAP_MB"), get("DARNER_SCENE_POOL_MB")), (Some("8000"), Some("1600")));
+        assert_eq!(
+            (get("DARNER_RT_HEAP_MB"), get("DARNER_SCENE_POOL_MB")),
+            (Some("8000"), Some("1600"))
+        );
         assert_eq!(get("DARNER_NATIVE_SIZE"), None);
         // Not at 1440p, not with another mode, not on Series S.
-        for (res, dlss, series_s) in [("1440", "dlaa", false), ("4k", "quality", false), ("4k", "dlaa", true)] {
+        for (res, dlss, series_s) in [
+            ("1440", "dlaa", false),
+            ("4k", "quality", false),
+            ("4k", "dlaa", true),
+        ] {
             let mut o = options();
             (o.res, o.dlss, o.series_s) = (res.to_owned(), dlss.to_owned(), series_s);
             let (s, _) = settings(&o, &[], Some(Path::new("x")));
-            assert!(!s.contains_key("DARNER_RT_HEAP_MB") && !s.contains_key("DARNER_NATIVE_SIZE"), "{res} {dlss} {series_s}");
+            assert!(
+                !s.contains_key("DARNER_RT_HEAP_MB") && !s.contains_key("DARNER_NATIVE_SIZE"),
+                "{res} {dlss} {series_s}"
+            );
         }
     }
 
@@ -3982,18 +4929,22 @@ DARNER_MENU_ULTRA=1
     /// A blanked DARNER_THIN does not turn DLSS frame generation off: it needs the line.
     #[test]
     fn frame_gen_keeps_the_line_of_submissions() {
-        let menu = parse_menu("DARNER_MENU_FRAMEGEN=2
+        let menu = parse_menu(
+            "DARNER_MENU_FRAMEGEN=2
 DARNER_MENU_FG_TYPE=dlss
 DARNER_MENU_DLSS=performance
 DARNER_THIN=
-");
+",
+        );
         let (s, _) = settings(&options(), &menu, Some(Path::new("x")));
         assert_eq!(s.get("DARNER_FRAMEGEN").map(String::as_str), Some("1"));
         assert_eq!(s.get("DARNER_THIN").map(String::as_str), Some("1"));
         // Without frame generation the blank stands.
-        let menu = parse_menu("DARNER_MENU_FRAMEGEN=0
+        let menu = parse_menu(
+            "DARNER_MENU_FRAMEGEN=0
 DARNER_THIN=
-");
+",
+        );
         let (s, _) = settings(&options(), &menu, Some(Path::new("x")));
         assert_eq!(s.get("DARNER_THIN"), None);
     }
@@ -4009,20 +4960,31 @@ DARNER_THIN=
     #[test]
     fn the_glass_prepass_is_added_to_a_leave_out_list_once() {
         assert_eq!(with_left_out("", AMD_GLASS_PREPASS), "cad3ecfdcdcf2a7d");
-        assert_eq!(with_left_out("02384a60fda6f2d0,731a39171b568298", AMD_GLASS_PREPASS), "02384a60fda6f2d0,731a39171b568298,cad3ecfdcdcf2a7d");
-        assert_eq!(with_left_out("a,CAD3ECFDCDCF2A7D", AMD_GLASS_PREPASS), "a,CAD3ECFDCDCF2A7D");
+        assert_eq!(
+            with_left_out("02384a60fda6f2d0,731a39171b568298", AMD_GLASS_PREPASS),
+            "02384a60fda6f2d0,731a39171b568298,cad3ecfdcdcf2a7d"
+        );
+        assert_eq!(
+            with_left_out("a,CAD3ECFDCDCF2A7D", AMD_GLASS_PREPASS),
+            "a,CAD3ECFDCDCF2A7D"
+        );
         assert_eq!(with_left_out("a,", AMD_GLASS_PREPASS), "a,cad3ecfdcdcf2a7d");
     }
 
     #[test]
     fn a_saved_settle_off_beats_the_frame_generation_default() {
-        let menu = parse_menu("DARNER_MENU_FRAMEGEN=2
+        let menu = parse_menu(
+            "DARNER_MENU_FRAMEGEN=2
 DARNER_MENU_DLSS=quality
 DARNER_TEX_PARK_LESS_SETTLE=0
-");
+",
+        );
         let (s, _) = settings(&options(), &menu, Some(Path::new("x")));
         assert_eq!(s.get("DARNER_FRAMEGEN").map(String::as_str), Some("1"));
-        assert_eq!(s.get("DARNER_TEX_PARK_LESS_SETTLE").map(String::as_str), Some("0"));
+        assert_eq!(
+            s.get("DARNER_TEX_PARK_LESS_SETTLE").map(String::as_str),
+            Some("0")
+        );
     }
 
     #[test]
@@ -4037,12 +4999,18 @@ DARNER_TEX_PARK_LESS_SETTLE=0
         assert!(series_s);
         // the Series S profile has no picture size of its own
         assert_eq!(get("DARNER_NATIVE_1440P"), None);
-        assert_eq!((get("DARNER_DLSS_MODE"), get("DARNER_FRAMEGEN_X")), (Some("performance"), Some("6")));
+        assert_eq!(
+            (get("DARNER_DLSS_MODE"), get("DARNER_FRAMEGEN_X")),
+            (Some("performance"), Some("6"))
+        );
         assert_eq!(get("DARNER_TEXTURE_ROOM_PERCENT"), Some("80"));
         assert_eq!(get("DARNER_TEX_PARK_LESS_SETTLE"), Some("1"));
         assert_eq!(get("DARNER_FRAME_INTERVAL_US"), Some("16667"));
         // a switch with a value is set, an empty one unset; the menu's own choices are not switches
-        assert_eq!((get("DARNER_AMBIENT"), get("DARNER_EARLY_DEPTH")), (Some("0.5"), None));
+        assert_eq!(
+            (get("DARNER_AMBIENT"), get("DARNER_EARLY_DEPTH")),
+            (Some("0.5"), None)
+        );
         assert_eq!(get("DARNER_BVH_BUILDER"), None);
         assert_eq!(get("DARNER_MENU_FRAMEGEN"), Some("6"));
     }
@@ -4050,29 +5018,81 @@ DARNER_TEX_PARK_LESS_SETTLE=0
     #[test]
     fn the_series_s_picture_size_sets_its_switches() {
         let get = |s: &BTreeMap<String, String>, k: &str| s.get(k).cloned();
-        let s_menu = |more: &str| parse_menu(&format!("DARNER_MENU_CONSOLE=series-s
+        let s_menu = |more: &str| {
+            parse_menu(&format!(
+                "DARNER_MENU_CONSOLE=series-s
 DARNER_MENU_DLSS=performance
-{more}"));
+{more}"
+            ))
+        };
         let (s, _) = settings(&options(), &s_menu(""), Some(Path::new("x")));
-        assert_eq!((get(&s, "DARNER_NATIVE_1440P"), get(&s, "DARNER_MENU_S_OUT").as_deref()), (None, Some("")));
-        let (s, _) = settings(&options(), &s_menu("DARNER_MENU_S_OUT=1440
-"), Some(Path::new("x")));
-        assert_eq!((get(&s, "DARNER_NATIVE_1440P").as_deref(), get(&s, "DARNER_NATIVE_SIZE")), (Some("1"), None));
+        assert_eq!(
+            (
+                get(&s, "DARNER_NATIVE_1440P"),
+                get(&s, "DARNER_MENU_S_OUT").as_deref()
+            ),
+            (None, Some(""))
+        );
+        let (s, _) = settings(
+            &options(),
+            &s_menu(
+                "DARNER_MENU_S_OUT=1440
+",
+            ),
+            Some(Path::new("x")),
+        );
+        assert_eq!(
+            (
+                get(&s, "DARNER_NATIVE_1440P").as_deref(),
+                get(&s, "DARNER_NATIVE_SIZE")
+            ),
+            (Some("1"), None)
+        );
         assert_eq!(get(&s, "DARNER_MENU_S_OUT").as_deref(), Some("1440"));
         // 4K: the output size too (run.rs gives it the Series X's heap and pool sizes)
-        let (s, _) = settings(&options(), &s_menu("DARNER_MENU_S_OUT=4k
-"), Some(Path::new("x")));
-        assert_eq!((get(&s, "DARNER_NATIVE_1440P").as_deref(), get(&s, "DARNER_NATIVE_SIZE").as_deref()), (Some("1"), Some("3840x2160")));
+        let (s, _) = settings(
+            &options(),
+            &s_menu(
+                "DARNER_MENU_S_OUT=4k
+",
+            ),
+            Some(Path::new("x")),
+        );
+        assert_eq!(
+            (
+                get(&s, "DARNER_NATIVE_1440P").as_deref(),
+                get(&s, "DARNER_NATIVE_SIZE").as_deref()
+            ),
+            (Some("1"), Some("3840x2160"))
+        );
         // no DLSS (no NVIDIA files): the game's 1920x1080, and a note says so
-        let (s, _) = settings(&options(), &s_menu("DARNER_MENU_S_OUT=4k
-"), None);
-        assert_eq!((get(&s, "DARNER_NATIVE_1440P"), get(&s, "DARNER_MENU_S_OUT").as_deref()), (None, Some("")));
+        let (s, _) = settings(
+            &options(),
+            &s_menu(
+                "DARNER_MENU_S_OUT=4k
+",
+            ),
+            None,
+        );
+        assert_eq!(
+            (
+                get(&s, "DARNER_NATIVE_1440P"),
+                get(&s, "DARNER_MENU_S_OUT").as_deref()
+            ),
+            (None, Some(""))
+        );
         assert!(get(&s, NO_DLSS_NOTE).is_some_and(|n| n.contains("1920X1080")));
         // Series X: not its row
-        let (s, series_s) = settings(&options(), &parse_menu("DARNER_MENU_CONSOLE=series-x
+        let (s, series_s) = settings(
+            &options(),
+            &parse_menu(
+                "DARNER_MENU_CONSOLE=series-x
 DARNER_MENU_DLSS=quality
 DARNER_MENU_S_OUT=4k
-"), Some(Path::new("x")));
+",
+            ),
+            Some(Path::new("x")),
+        );
         assert!(!series_s);
         // (DARNER_NATIVE_1440P there is RESOLUTION's 2560x1440, not this row's.)
         assert_eq!(get(&s, "DARNER_NATIVE_SIZE"), None);
@@ -4084,26 +5104,56 @@ DARNER_MENU_S_OUT=4k
         let get = |s: &BTreeMap<String, String>, k: &str| s.get(k).cloned();
         let s_menu = |more: &str| parse_menu(&format!("DARNER_MENU_CONSOLE=series-s\r\n{more}"));
         // not saved yet: the DLSS mode's size, and the mode as it was
-        let (s, _) = settings(&options(), &s_menu("DARNER_MENU_DLSS=balanced\r\n"), Some(Path::new("x")));
+        let (s, _) = settings(
+            &options(),
+            &s_menu("DARNER_MENU_DLSS=balanced\r\n"),
+            Some(Path::new("x")),
+        );
         assert_eq!(get(&s, "DARNER_MENU_S_RES").as_deref(), Some("626"));
         assert_eq!(get(&s, "DARNER_DLSS_MODE").as_deref(), Some("balanced"));
         // 540 with DLSS: its performance mode, whatever the DLSS line held
-        let (s, _) = settings(&options(), &s_menu("DARNER_MENU_DLSS=quality\r\nDARNER_MENU_S_RES=540\r\n"), Some(Path::new("x")));
+        let (s, _) = settings(
+            &options(),
+            &s_menu("DARNER_MENU_DLSS=quality\r\nDARNER_MENU_S_RES=540\r\n"),
+            Some(Path::new("x")),
+        );
         assert_eq!(get(&s, "DARNER_DLSS_MODE").as_deref(), Some("performance"));
         assert_eq!(get(&s, "DARNER_MENU_DLSS").as_deref(), Some("performance"));
         assert_eq!(get(&s, "DARNER_FSR_PATH"), None);
         // 360 with DLSS: ultra performance
-        let (s, _) = settings(&options(), &s_menu("DARNER_MENU_DLSS=quality
+        let (s, _) = settings(
+            &options(),
+            &s_menu(
+                "DARNER_MENU_DLSS=quality
 DARNER_MENU_S_RES=360
-"), Some(Path::new("x")));
-        assert_eq!(get(&s, "DARNER_DLSS_MODE").as_deref(), Some("ultraperformance"));
+",
+            ),
+            Some(Path::new("x")),
+        );
+        assert_eq!(
+            get(&s, "DARNER_DLSS_MODE").as_deref(),
+            Some("ultraperformance")
+        );
         assert_eq!(get(&s, "DARNER_MENU_S_RES").as_deref(), Some("360"));
         // no DLAA on Series S (its game stops at that scene size): 720 at quality, from the
         // DLSS line, a 1080 saved before, or --dlss dlaa
-        for more in ["DARNER_MENU_DLSS=dlaa\r\n", "DARNER_MENU_DLSS=dlaa\r\nDARNER_MENU_S_RES=1080\r\n"] {
+        for more in [
+            "DARNER_MENU_DLSS=dlaa\r\n",
+            "DARNER_MENU_DLSS=dlaa\r\nDARNER_MENU_S_RES=1080\r\n",
+        ] {
             let (s, _) = settings(&options(), &s_menu(more), Some(Path::new("x")));
-            assert_eq!(get(&s, "DARNER_DLSS_MODE").as_deref(), Some("quality"), "{more}");
-            assert_eq!((get(&s, "DARNER_MENU_S_RES").as_deref(), get(&s, "DARNER_MENU_DLSS").as_deref()), (Some("720"), Some("quality")));
+            assert_eq!(
+                get(&s, "DARNER_DLSS_MODE").as_deref(),
+                Some("quality"),
+                "{more}"
+            );
+            assert_eq!(
+                (
+                    get(&s, "DARNER_MENU_S_RES").as_deref(),
+                    get(&s, "DARNER_MENU_DLSS").as_deref()
+                ),
+                (Some("720"), Some("quality"))
+            );
         }
         let mut o = options();
         (o.series_s, o.dlss) = (true, "dlaa".to_owned());
@@ -4111,35 +5161,76 @@ DARNER_MENU_S_RES=360
         assert!(series_s);
         assert_eq!(get(&s, "DARNER_DLSS_MODE").as_deref(), Some("quality"));
         // Series X keeps it
-        let (s, _) = settings(&options(), &parse_menu("DARNER_MENU_DLSS=dlaa\r\n"), Some(Path::new("x")));
+        let (s, _) = settings(
+            &options(),
+            &parse_menu("DARNER_MENU_DLSS=dlaa\r\n"),
+            Some(Path::new("x")),
+        );
         assert_eq!(get(&s, "DARNER_DLSS_MODE").as_deref(), Some("dlaa"));
         // without DLSS (off, or no NVIDIA files): the game's 720, never the title's FidelityFX path
-        for (more, dir) in [("DARNER_MENU_DLSS=off\r\nDARNER_MENU_S_RES=540\r\n", Some(Path::new("x"))), ("DARNER_MENU_S_RES=540\r\n", None)] {
+        for (more, dir) in [
+            (
+                "DARNER_MENU_DLSS=off\r\nDARNER_MENU_S_RES=540\r\n",
+                Some(Path::new("x")),
+            ),
+            ("DARNER_MENU_S_RES=540\r\n", None),
+        ] {
             let (s, _) = settings(&options(), &s_menu(more), dir);
-            assert_eq!((get(&s, "DARNER_DLSS"), get(&s, "DARNER_FSR_PATH"), get(&s, "DARNER_DLSS_MODE")), (None, None, None));
+            assert_eq!(
+                (
+                    get(&s, "DARNER_DLSS"),
+                    get(&s, "DARNER_FSR_PATH"),
+                    get(&s, "DARNER_DLSS_MODE")
+                ),
+                (None, None, None)
+            );
             assert_eq!(get(&s, "DARNER_MENU_S_RES").as_deref(), Some("720"));
         }
         // 720 without DLSS: the game as it is
-        let (s, _) = settings(&options(), &s_menu("DARNER_MENU_DLSS=off\r\nDARNER_MENU_S_RES=720\r\n"), None);
-        assert_eq!((get(&s, "DARNER_FSR_PATH"), get(&s, "DARNER_DLSS_MODE")), (None, None));
+        let (s, _) = settings(
+            &options(),
+            &s_menu("DARNER_MENU_DLSS=off\r\nDARNER_MENU_S_RES=720\r\n"),
+            None,
+        );
+        assert_eq!(
+            (get(&s, "DARNER_FSR_PATH"), get(&s, "DARNER_DLSS_MODE")),
+            (None, None)
+        );
         // Series X: the Series S size changes nothing
-        let (s, series_s) = settings(&options(), &parse_menu("DARNER_MENU_S_RES=540\r\n"), Some(Path::new("x")));
+        let (s, series_s) = settings(
+            &options(),
+            &parse_menu("DARNER_MENU_S_RES=540\r\n"),
+            Some(Path::new("x")),
+        );
         assert!(!series_s);
-        assert_eq!((get(&s, "DARNER_DLSS_MODE").as_deref(), get(&s, "DARNER_FSR_PATH")), (Some("quality"), None));
+        assert_eq!(
+            (
+                get(&s, "DARNER_DLSS_MODE").as_deref(),
+                get(&s, "DARNER_FSR_PATH")
+            ),
+            (Some("quality"), None)
+        );
     }
 
     #[test]
     fn options_and_set_are_applied() {
         let mut o = options();
-        (o.res, o.dlss, o.framegen, o.fps) = ("1080to1440".to_owned(), "off".to_owned(), Some(4), 30);
+        (o.res, o.dlss, o.framegen, o.fps) =
+            ("1080to1440".to_owned(), "off".to_owned(), Some(4), 30);
         o.more = vec!["DARNER_AMBIENT=0".to_owned(), "DARNER_NEW = 2".to_owned()];
         let (s, _) = settings(&o, &[], Some(Path::new("x")));
         let get = |k: &str| s.get(k).map(String::as_str);
-        assert_eq!((get("DARNER_RENDER_1080P"), get("DARNER_NATIVE_1440P")), (Some("1"), None));
+        assert_eq!(
+            (get("DARNER_RENDER_1080P"), get("DARNER_NATIVE_1440P")),
+            (Some("1"), None)
+        );
         // no DLSS, so no frame generation either
         assert_eq!((get("DARNER_DLSS"), get("DARNER_FRAMEGEN")), (None, None));
         assert_eq!(get("DARNER_FRAME_INTERVAL_US"), Some("33333"));
-        assert_eq!((get("DARNER_AMBIENT"), get("DARNER_NEW")), (Some("0"), Some("2")));
+        assert_eq!(
+            (get("DARNER_AMBIENT"), get("DARNER_NEW")),
+            (Some("0"), Some("2"))
+        );
     }
 
     #[test]
@@ -4147,7 +5238,10 @@ DARNER_MENU_S_RES=360
         let mut o = options();
         o.more = vec!["VICTORY_TEXTURE_ROOM_PERCENT=92".to_owned()];
         let (s, _) = settings(&o, &[], Some(Path::new(r"C:\nvidia")));
-        assert_eq!(s.get("DARNER_TEXTURE_ROOM_PERCENT").map(String::as_str), Some("92"));
+        assert_eq!(
+            s.get("DARNER_TEXTURE_ROOM_PERCENT").map(String::as_str),
+            Some("92")
+        );
         assert!(!s.contains_key("DARNER_FRAMEGEN_ROOM_RESERVE"));
     }
 
@@ -4155,32 +5249,75 @@ DARNER_MENU_S_RES=360
     #[test]
     fn cards_with_dlss_frame_generation() {
         use darner_hle::streamline::dlss_framegen_card as fg;
-        assert!(fg("NVIDIA GeForce RTX 5070") && fg("NVIDIA GeForce RTX 4070 SUPER") && fg("NVIDIA GeForce RTX 5090 Laptop GPU"));
-        assert!(!fg("NVIDIA GeForce RTX 3080 Ti") && !fg("NVIDIA GeForce RTX 2060") && !fg("NVIDIA GeForce GTX 1080"));
+        assert!(
+            fg("NVIDIA GeForce RTX 5070")
+                && fg("NVIDIA GeForce RTX 4070 SUPER")
+                && fg("NVIDIA GeForce RTX 5090 Laptop GPU")
+        );
+        assert!(
+            !fg("NVIDIA GeForce RTX 3080 Ti")
+                && !fg("NVIDIA GeForce RTX 2060")
+                && !fg("NVIDIA GeForce GTX 1080")
+        );
         assert!(!fg("AMD Radeon RX 7900 XTX") && !fg("Intel(R) Arc(TM) A770 Graphics") && !fg(""));
         // Workstation cards: the name says the generation, not the number (#312).
-        assert!(fg("NVIDIA RTX PRO 4000 Blackwell SFF Edition") && fg("NVIDIA RTX PRO 6000 Blackwell Workstation Edition"));
-        assert!(fg("NVIDIA RTX 2000 Ada Generation") && fg("NVIDIA RTX 6000 Ada Generation") && fg("NVIDIA RTX 3500 Ada Generation Laptop GPU"));
-        assert!(!fg("Quadro RTX 5000") && !fg("NVIDIA Quadro RTX 4000") && !fg("NVIDIA RTX A4500") && !fg("NVIDIA RTX A500 Laptop GPU"));
+        assert!(
+            fg("NVIDIA RTX PRO 4000 Blackwell SFF Edition")
+                && fg("NVIDIA RTX PRO 6000 Blackwell Workstation Edition")
+        );
+        assert!(
+            fg("NVIDIA RTX 2000 Ada Generation")
+                && fg("NVIDIA RTX 6000 Ada Generation")
+                && fg("NVIDIA RTX 3500 Ada Generation Laptop GPU")
+        );
+        assert!(
+            !fg("Quadro RTX 5000")
+                && !fg("NVIDIA Quadro RTX 4000")
+                && !fg("NVIDIA RTX A4500")
+                && !fg("NVIDIA RTX A500 Laptop GPU")
+        );
     }
 
     #[test]
     fn the_amd_loss_guard_picks_by_upload_heaps_only_when_split() {
         use super::amd_loss_guard as g;
         assert_eq!(g(None, || panic!("not asked")), vec![("DARNER_RELAY", "0")]);
-        assert_eq!(g(Some("relay0"), || panic!("not asked")), vec![("DARNER_RELAY", "0")]);
-        assert_eq!(g(Some("split"), || true), vec![("DARNER_PLACED_CONSTANTS", "0")]);
+        assert_eq!(
+            g(Some("relay0"), || panic!("not asked")),
+            vec![("DARNER_RELAY", "0")]
+        );
+        assert_eq!(
+            g(Some("split"), || true),
+            vec![("DARNER_PLACED_CONSTANTS", "0")]
+        );
         assert_eq!(g(Some("split"), || false), vec![("DARNER_RELAY", "0")]);
         assert!(g(Some("off"), || panic!("not asked")).is_empty());
     }
 
     #[test]
     fn amd_cards_from_names() {
-        assert!(amd_card("AMD Radeon RX 9070 XT") && amd_card("AMD Radeon(TM) RX 6600 XT") && amd_card("Radeon RX 7900 XTX"));
-        assert!(!amd_card("NVIDIA GeForce RTX 4090") && !amd_card("Intel(R) Arc(TM) A770 Graphics") && !amd_card(""));
-        assert!(amd_fsr4_card("AMD Radeon(TM) 8060S Graphics") && amd_fsr4_card("AMD Radeon 890M Graphics"));
-        assert!(amd_fsr4_card("AMD Radeon RX 9070 XT") && amd_fsr4_card("AMD Radeon RX 7900 XTX") && amd_fsr4_card("AMD Radeon RX 6800"));
-        assert!(!amd_fsr4_card("AMD Radeon RX 5700 XT") && !amd_fsr4_card("NVIDIA GeForce RTX 4090"));
+        assert!(
+            amd_card("AMD Radeon RX 9070 XT")
+                && amd_card("AMD Radeon(TM) RX 6600 XT")
+                && amd_card("Radeon RX 7900 XTX")
+        );
+        assert!(
+            !amd_card("NVIDIA GeForce RTX 4090")
+                && !amd_card("Intel(R) Arc(TM) A770 Graphics")
+                && !amd_card("")
+        );
+        assert!(
+            amd_fsr4_card("AMD Radeon(TM) 8060S Graphics")
+                && amd_fsr4_card("AMD Radeon 890M Graphics")
+        );
+        assert!(
+            amd_fsr4_card("AMD Radeon RX 9070 XT")
+                && amd_fsr4_card("AMD Radeon RX 7900 XTX")
+                && amd_fsr4_card("AMD Radeon RX 6800")
+        );
+        assert!(
+            !amd_fsr4_card("AMD Radeon RX 5700 XT") && !amd_fsr4_card("NVIDIA GeForce RTX 4090")
+        );
     }
 
     #[test]
@@ -4188,12 +5325,20 @@ DARNER_MENU_S_RES=360
         let mut o = options();
         o.fg_type = "fsr4".to_owned();
         let (sx, _) = settings(&o, &parse_menu("DARNER_MENU_DLSS=balanced\r\n"), None);
-        assert_eq!(sx.get("DARNER_DLSS_MODE").map(String::as_str), Some("balanced"));
-        let menu = parse_menu("DARNER_MENU_CONSOLE=series-s\r\nDARNER_MENU_S_RES=720\r\nDARNER_MENU_S_OUT=1440\r\n");
+        assert_eq!(
+            sx.get("DARNER_DLSS_MODE").map(String::as_str),
+            Some("balanced")
+        );
+        let menu = parse_menu(
+            "DARNER_MENU_CONSOLE=series-s\r\nDARNER_MENU_S_RES=720\r\nDARNER_MENU_S_OUT=1440\r\n",
+        );
         let (s, series_s) = settings(&o, &menu, None);
         assert!(series_s);
         assert_eq!(s.get("DARNER_PC_FSR").map(String::as_str), Some("1"));
-        assert_eq!(s.get("DARNER_DLSS_MODE").map(String::as_str), Some("quality"));
+        assert_eq!(
+            s.get("DARNER_DLSS_MODE").map(String::as_str),
+            Some("quality")
+        );
         assert_eq!(s.get("DARNER_NATIVE_1440P").map(String::as_str), Some("1"));
         assert_eq!(s.get("DARNER_MENU_S_OUT").map(String::as_str), Some("1440"));
         assert!(!s.contains_key(NO_DLSS_NOTE));
@@ -4204,11 +5349,21 @@ DARNER_MENU_S_RES=360
         use darner_hle::streamline::rtx_generation as rg;
         assert_eq!(rg("NVIDIA GeForce RTX 3070"), Some((30, false)));
         assert_eq!(rg("NVIDIA GeForce RTX 5090 Laptop GPU"), Some((50, false)));
-        assert_eq!(rg("NVIDIA RTX PRO 4000 Blackwell SFF Edition"), Some((50, true)));
+        assert_eq!(
+            rg("NVIDIA RTX PRO 4000 Blackwell SFF Edition"),
+            Some((50, true))
+        );
         assert_eq!(rg("NVIDIA RTX 2000E Ada Generation"), Some((40, true)));
         assert_eq!(rg("NVIDIA RTX A2000 12GB"), Some((30, true)));
         assert_eq!(rg("Quadro RTX 8000"), Some((20, true)));
-        assert_eq!((rg("NVIDIA GeForce GTX 1080"), rg("AMD Radeon RX 7900 XTX"), rg("")), (None, None, None));
+        assert_eq!(
+            (
+                rg("NVIDIA GeForce GTX 1080"),
+                rg("AMD Radeon RX 7900 XTX"),
+                rg("")
+            ),
+            (None, None, None)
+        );
     }
 
     /// With Microsoft's runtime in place and still below 6.6, Windows 10 is told its floor for
@@ -4217,27 +5372,57 @@ DARNER_MENU_S_RES=360
     fn the_runtime_in_place_advice_names_windows_10s_floor() {
         // Windows 10: its version is as likely as the driver (#1035).
         let ten = runtime_in_place_advice(Some(17763));
-        assert!(ten.contains("build 17763") && ten.contains("1909") && ten.contains("18363.1350"), "{ten}");
-        assert!(ten.contains("update Windows") && ten.contains("graphics driver"), "{ten}");
+        assert!(
+            ten.contains("build 17763") && ten.contains("1909") && ten.contains("18363.1350"),
+            "{ten}"
+        );
+        assert!(
+            ten.contains("update Windows") && ten.contains("graphics driver"),
+            "{ten}"
+        );
         // Windows 11, or the build unknown: the driver, as before.
         for build in [Some(22631), None] {
             let other = runtime_in_place_advice(build);
-            assert!(other.contains("so it is the graphics driver") && !other.contains("1909"), "{other}");
+            assert!(
+                other.contains("so it is the graphics driver") && !other.contains("1909"),
+                "{other}"
+            );
         }
     }
 
     /// MFG Unlocker is offered only to RTX 20 and 30 cards.
     #[test]
     fn cards_offered_mfg_unlocker() {
-        assert!(older_rtx("NVIDIA GeForce RTX 3080 Ti") && older_rtx("NVIDIA GeForce RTX 2060 SUPER") && older_rtx("NVIDIA GeForce RTX 3050 Laptop GPU"));
-        assert!(!older_rtx("NVIDIA GeForce RTX 5070") && !older_rtx("NVIDIA GeForce RTX 4090") && !older_rtx("NVIDIA GeForce GTX 1080"));
-        assert!(!older_rtx("NVIDIA RTX A2000") && !older_rtx("AMD Radeon RX 7900 XTX") && !older_rtx(""));
-        assert!(!older_rtx("NVIDIA RTX 2000 Ada Generation") && !older_rtx("NVIDIA RTX 3500 Ada Generation Laptop GPU"));
+        assert!(
+            older_rtx("NVIDIA GeForce RTX 3080 Ti")
+                && older_rtx("NVIDIA GeForce RTX 2060 SUPER")
+                && older_rtx("NVIDIA GeForce RTX 3050 Laptop GPU")
+        );
+        assert!(
+            !older_rtx("NVIDIA GeForce RTX 5070")
+                && !older_rtx("NVIDIA GeForce RTX 4090")
+                && !older_rtx("NVIDIA GeForce GTX 1080")
+        );
+        assert!(
+            !older_rtx("NVIDIA RTX A2000")
+                && !older_rtx("AMD Radeon RX 7900 XTX")
+                && !older_rtx("")
+        );
+        assert!(
+            !older_rtx("NVIDIA RTX 2000 Ada Generation")
+                && !older_rtx("NVIDIA RTX 3500 Ada Generation Laptop GPU")
+        );
         assert!(!older_rtx("NVIDIA RTX PRO 2000 Blackwell") && !older_rtx("Quadro RTX 5000"));
         // A mark in the name (#1028).
-        assert!(older_rtx("NVIDIA GeForce RTX\u{2122} 3080") && !older_rtx("NVIDIA GeForce RTX\u{2122} 5080"));
+        assert!(
+            older_rtx("NVIDIA GeForce RTX\u{2122} 3080")
+                && !older_rtx("NVIDIA GeForce RTX\u{2122} 5080")
+        );
         // Ada workstation cards numbered 2000 and 3000 have DLSS Frame Generation of their own.
-        assert!(!older_rtx("NVIDIA RTX 2000 Ada Generation") && !older_rtx("NVIDIA RTX 3000 Ada Generation Laptop GPU"));
+        assert!(
+            !older_rtx("NVIDIA RTX 2000 Ada Generation")
+                && !older_rtx("NVIDIA RTX 3000 Ada Generation Laptop GPU")
+        );
     }
 
     /// `darner shader-model`'s answer is read as the model and the card asked, so that a
@@ -4245,7 +5430,10 @@ DARNER_MENU_S_RES=360
     #[test]
     fn the_shader_model_answer_names_its_card() {
         let answer = "card NVIDIA GeForce RTX 5070 Ti\r\nruntime C:\\WINDOWS\\SYSTEM32\\D3D12Core.dll\r\n6.8\r\n";
-        assert_eq!(read_shader_model(answer), Some(((6, 8), Some("NVIDIA GeForce RTX 5070 Ti".to_owned()))));
+        assert_eq!(
+            read_shader_model(answer),
+            Some(((6, 8), Some("NVIDIA GeForce RTX 5070 Ti".to_owned())))
+        );
         let older = "runtime C:\\Games\\D3D12\\D3D12Core.dll\r\n6.5\r\n";
         assert_eq!(read_shader_model(older), Some(((6, 5), None)));
         // no model: no answer, whatever else was printed
@@ -4260,16 +5448,23 @@ DARNER_MENU_S_RES=360
     fn mfg_unlocker_is_loaded_only_with_dlss_frame_generation() {
         let dir = Path::new(r"C:\nvidia");
         let on = parse_menu("DARNER_MFG_UNLOCKER=1\r\n");
-        let loaded = |o: &Play, menu: &[(String, String)]| mfg_loaded(&settings(o, menu, Some(dir)).0);
+        let loaded =
+            |o: &Play, menu: &[(String, String)]| mfg_loaded(&settings(o, menu, Some(dir)).0);
         let mut o = options();
         // frame generation off and not made ready, the default
         assert!(!loaded(&o, &on));
         o.framegen = Some(2);
         assert!(loaded(&o, &on));
-        assert!(!loaded(&o, &parse_menu("DARNER_MFG_UNLOCKER=1\r\nDARNER_MENU_FG_TYPE=fsr\r\n")));
+        assert!(!loaded(
+            &o,
+            &parse_menu("DARNER_MFG_UNLOCKER=1\r\nDARNER_MENU_FG_TYPE=fsr\r\n")
+        ));
         // the option off: never asked, or turned off in the menu
         assert!(!loaded(&o, &[]));
-        assert!(!loaded(&o, &parse_menu("DARNER_MFG_UNLOCKER=1\r\nDARNER_MFG_UNLOCKER=\r\n")));
+        assert!(!loaded(
+            &o,
+            &parse_menu("DARNER_MFG_UNLOCKER=1\r\nDARNER_MFG_UNLOCKER=\r\n")
+        ));
         // ready but off: the F1 menu switches it on while playing, so the mod is there for it
         o.framegen = None;
         o.framegen_ready = true;
@@ -4314,15 +5509,33 @@ DARNER_MENU_S_RES=360
     fn page_files_as_windows_keeps_them() {
         let files = |f: &[&str]| f.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
         assert_eq!(page_files_most_mb(&[]), Some(0), "no page file");
-        assert_eq!(page_files_most_mb(&files(&[r"C:\pagefile.sys 16384 32768"])), Some(32768));
-        assert_eq!(page_files_most_mb(&files(&[r"C:\pagefile.sys 1024 2048", r"D:\page files\pagefile.sys 4096 8192"])), Some(10240));
+        assert_eq!(
+            page_files_most_mb(&files(&[r"C:\pagefile.sys 16384 32768"])),
+            Some(32768)
+        );
+        assert_eq!(
+            page_files_most_mb(&files(&[
+                r"C:\pagefile.sys 1024 2048",
+                r"D:\page files\pagefile.sys 4096 8192"
+            ])),
+            Some(10240)
+        );
         // Managed by Windows: on every drive, for a drive, or "System managed size".
         assert_eq!(page_files_most_mb(&files(&[r"?:\pagefile.sys"])), None);
         assert_eq!(page_files_most_mb(&files(&[r"C:\pagefile.sys"])), None);
         assert_eq!(page_files_most_mb(&files(&[r"C:\pagefile.sys 0 0"])), None);
-        assert_eq!(page_files_most_mb(&files(&[r"C:\pagefile.sys 1024 2048", r"D:\pagefile.sys 0 0"])), None);
+        assert_eq!(
+            page_files_most_mb(&files(&[
+                r"C:\pagefile.sys 1024 2048",
+                r"D:\pagefile.sys 0 0"
+            ])),
+            None
+        );
         // Not read: no warning.
-        assert_eq!(page_files_most_mb(&files(&[r"C:\pagefile.sys some 2048"])), None);
+        assert_eq!(
+            page_files_most_mb(&files(&[r"C:\pagefile.sys some 2048"])),
+            None
+        );
     }
 
     /// The warning before a start: RAM and page file under 52 GB, a size Windows manages never.
@@ -4330,19 +5543,40 @@ DARNER_MENU_S_RES=360
     fn memory_warned_under_52_gb() {
         const GB: u64 = 1 << 30;
         let files = |f: &[&str]| f.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
-        let warning = memory_warning(32 * GB, &files(&[r"C:\pagefile.sys 4096 8192"])).expect("40 GB in all");
-        assert!(warning.contains("at most 40 GB") && warning.contains("32 GB of RAM and a page file of at most 8 GB"), "{warning}");
+        let warning =
+            memory_warning(32 * GB, &files(&[r"C:\pagefile.sys 4096 8192"])).expect("40 GB in all");
+        assert!(
+            warning.contains("at most 40 GB")
+                && warning.contains("32 GB of RAM and a page file of at most 8 GB"),
+            "{warning}"
+        );
         assert!(warning.contains("at least 20480 MB"), "{warning}");
-        assert!(memory_warning(16 * GB, &[]).expect("16 GB in all").contains("no page file"));
-        assert_eq!(memory_warning(32 * GB, &files(&[r"C:\pagefile.sys 16384 20480"])), None, "52 GB");
+        assert!(
+            memory_warning(16 * GB, &[])
+                .expect("16 GB in all")
+                .contains("no page file")
+        );
+        assert_eq!(
+            memory_warning(32 * GB, &files(&[r"C:\pagefile.sys 16384 20480"])),
+            None,
+            "52 GB"
+        );
         assert_eq!(memory_warning(64 * GB, &[]), None);
         assert_eq!(memory_warning(16 * GB, &files(&[r"?:\pagefile.sys"])), None);
     }
 
     fn auto_picks() -> Vec<(&'static str, String, String)> {
         vec![
-            ("DARNER_TEXTURE_ROOM_PERCENT", "84".to_owned(), "16 GB card".to_owned()),
-            ("DARNER_PIPELINE_WORKERS", "4".to_owned(), "28.0 GB of commit free".to_owned()),
+            (
+                "DARNER_TEXTURE_ROOM_PERCENT",
+                "84".to_owned(),
+                "16 GB card".to_owned(),
+            ),
+            (
+                "DARNER_PIPELINE_WORKERS",
+                "4".to_owned(),
+                "28.0 GB of commit free".to_owned(),
+            ),
         ]
     }
 
@@ -4357,21 +5591,50 @@ DARNER_MENU_S_RES=360
         assert_eq!(s["DARNER_PIPELINE_WORKERS"], "4");
         assert!(!s.contains_key("DARNER_FRAMEGEN_ROOM_RESERVE"));
         assert_eq!(lines.len(), 2);
-        assert!(lines[0].contains("DARNER_TEXTURE_ROOM_PERCENT=84") && lines[0].contains("16 GB card") && lines[0].contains("not saved"), "{lines:?}");
+        assert!(
+            lines[0].contains("DARNER_TEXTURE_ROOM_PERCENT=84")
+                && lines[0].contains("16 GB card")
+                && lines[0].contains("not saved"),
+            "{lines:?}"
+        );
 
         // The settings file wins (even an empty value, which unsets it), and --set wins.
-        let menu = parse_menu("DARNER_PIPELINE_WORKERS=8
-");
+        let menu = parse_menu(
+            "DARNER_PIPELINE_WORKERS=8
+",
+        );
         let more = vec!["DARNER_TEXTURE_ROOM_PERCENT=70".to_owned()];
-        let mut s = BTreeMap::from([("DARNER_TEXTURE_ROOM_PERCENT".to_owned(), "70".to_owned()), ("DARNER_PIPELINE_WORKERS".to_owned(), "8".to_owned())]);
+        let mut s = BTreeMap::from([
+            ("DARNER_TEXTURE_ROOM_PERCENT".to_owned(), "70".to_owned()),
+            ("DARNER_PIPELINE_WORKERS".to_owned(), "8".to_owned()),
+        ]);
         let lines = apply_auto(&mut s, &menu, &more, auto_picks());
-        assert_eq!((s["DARNER_TEXTURE_ROOM_PERCENT"].as_str(), s["DARNER_PIPELINE_WORKERS"].as_str()), ("70", "8"));
+        assert_eq!(
+            (
+                s["DARNER_TEXTURE_ROOM_PERCENT"].as_str(),
+                s["DARNER_PIPELINE_WORKERS"].as_str()
+            ),
+            ("70", "8")
+        );
         assert_eq!(lines.len(), 2);
-        assert!(lines.iter().all(|l| l.contains("left as you set it")), "{lines:?}");
+        assert!(
+            lines.iter().all(|l| l.contains("left as you set it")),
+            "{lines:?}"
+        );
         let mut s = BTreeMap::new();
-        apply_auto(&mut s, &parse_menu("DARNER_PIPELINE_WORKERS=
-"), &[], auto_picks());
-        assert!(!s.contains_key("DARNER_PIPELINE_WORKERS") && s.contains_key("DARNER_TEXTURE_ROOM_PERCENT"));
+        apply_auto(
+            &mut s,
+            &parse_menu(
+                "DARNER_PIPELINE_WORKERS=
+",
+            ),
+            &[],
+            auto_picks(),
+        );
+        assert!(
+            !s.contains_key("DARNER_PIPELINE_WORKERS")
+                && s.contains_key("DARNER_TEXTURE_ROOM_PERCENT")
+        );
     }
 
     /// Off unless `DARNER_AUTO_SWITCHES=1` (file or `--set`); the switch is not passed on and
@@ -4390,7 +5653,10 @@ DARNER_MENU_S_RES=360
         // Nothing set: off too.
         let (mut s, _) = settings(&options(), &[], Some(Path::new("x")));
         assert!(auto_switches(&mut s, &[], &options()).is_empty());
-        assert!(!s.contains_key("DARNER_PIPELINE_WORKERS") && !s.contains_key("DARNER_TEXTURE_ROOM_PERCENT"));
+        assert!(
+            !s.contains_key("DARNER_PIPELINE_WORKERS")
+                && !s.contains_key("DARNER_TEXTURE_ROOM_PERCENT")
+        );
         // --set 0 beats a file's 1.
         let mut o = options();
         o.more = vec![format!("{AUTO_SWITCHES}=0")];
@@ -4403,7 +5669,9 @@ DARNER_MENU_S_RES=360
         // The switch is the player's own line for the settings-version question; the picks never are.
         assert!(players_own(AUTO_SWITCHES));
         assert!(players_own("DARNER_NO_VIGNETTE") && players_own("DARNER_NO_LENS_FLARE"));
-        assert!(!players_own("DARNER_PIPELINE_WORKERS") && !players_own("DARNER_TEXTURE_ROOM_PERCENT"));
+        assert!(
+            !players_own("DARNER_PIPELINE_WORKERS") && !players_own("DARNER_TEXTURE_ROOM_PERCENT")
+        );
     }
 
     /// The first-start offer is due once: not after auto-detect wrote, not after it was answered.
@@ -4411,8 +5679,12 @@ DARNER_MENU_S_RES=360
     fn auto_offer_is_asked_once() {
         assert!(auto_offer_due(&parse_menu("DARNER_MENU_DLSS=quality\r\n")));
         assert!(auto_offer_due(&[]));
-        assert!(!auto_offer_due(&parse_menu("DARNER_MENU_AUTO_OFFERED=1\r\n")));
-        assert!(!auto_offer_due(&parse_menu("DARNER_MENU_AUTO=tier=2;DARNER_MENU_PRESET=low\r\n")));
+        assert!(!auto_offer_due(&parse_menu(
+            "DARNER_MENU_AUTO_OFFERED=1\r\n"
+        )));
+        assert!(!auto_offer_due(&parse_menu(
+            "DARNER_MENU_AUTO=tier=2;DARNER_MENU_PRESET=low\r\n"
+        )));
         assert!(players_own(AUTO_OFFERED));
     }
 
@@ -4424,11 +5696,18 @@ DARNER_MENU_S_RES=360
         o.reflex = "boost".to_owned();
         let (s, _) = settings(&o, &[], Some(Path::new("nvidia-sdk")));
         assert_eq!(s.get("DARNER_REFLEX").map(String::as_str), Some("boost"));
-        assert_eq!(s.get("DARNER_STREAMLINE_DIR").map(String::as_str), Some("nvidia-sdk"));
+        assert_eq!(
+            s.get("DARNER_STREAMLINE_DIR").map(String::as_str),
+            Some("nvidia-sdk")
+        );
         assert!(!s.contains_key("DARNER_DLSS"));
 
         // Saved empty value in F1 (OFF) overrides CLI --reflex and clears DARNER_REFLEX.
-        let (s, _) = settings(&o, &parse_menu("DARNER_REFLEX=\r\n"), Some(Path::new("nvidia-sdk")));
+        let (s, _) = settings(
+            &o,
+            &parse_menu("DARNER_REFLEX=\r\n"),
+            Some(Path::new("nvidia-sdk")),
+        );
         assert!(!s.contains_key("DARNER_REFLEX"));
 
         // Restart args omit default "off" and preserve explicit "on"/"boost".

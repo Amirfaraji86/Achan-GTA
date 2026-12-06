@@ -35,16 +35,16 @@ pub mod net;
 pub mod placement;
 pub mod rpcrt4;
 pub mod speech;
+pub mod storage;
 #[cfg(windows)]
 pub mod theme;
-pub mod storage;
 pub mod xasync;
 #[cfg(windows)]
-pub mod xboxbvh;
-pub mod xg;
-#[cfg(windows)]
 pub mod xaudio2;
+#[cfg(windows)]
+pub mod xboxbvh;
 pub mod xcurl;
+pub mod xg;
 pub mod xgame;
 pub mod xgameruntime;
 pub mod xgamesave;

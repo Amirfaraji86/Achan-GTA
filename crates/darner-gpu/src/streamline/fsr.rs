@@ -93,7 +93,10 @@ struct Header {
 
 impl Header {
     fn new(kind: u64) -> Self {
-        Header { kind, next: std::ptr::null_mut() }
+        Header {
+            kind,
+            next: std::ptr::null_mut(),
+        }
     }
 }
 
@@ -184,8 +187,20 @@ struct Resource {
 }
 
 impl Resource {
-    const NONE: Resource =
-        Resource { resource: std::ptr::null_mut(), description: ResourceDescription { kind: 0, format: 0, width: 0, height: 0, depth: 0, mip_count: 0, flags: 0, usage: 0 }, state: STATE_COMMON };
+    const NONE: Resource = Resource {
+        resource: std::ptr::null_mut(),
+        description: ResourceDescription {
+            kind: 0,
+            format: 0,
+            width: 0,
+            height: 0,
+            depth: 0,
+            mip_count: 0,
+            flags: 0,
+            usage: 0,
+        },
+        state: STATE_COMMON,
+    };
 
     /// `ffxApiGetResourceDX12` of a 2D texture in D3D12 state `state`.
     fn texture(texture: &ID3D12Resource, state: u32) -> Resource {
@@ -193,9 +208,18 @@ impl Resource {
         let desc = unsafe { texture.GetDesc() };
         let usage = match desc.Format {
             DXGI_FORMAT_D16_UNORM | DXGI_FORMAT_D32_FLOAT => USAGE_DEPTHTARGET,
-            DXGI_FORMAT_D24_UNORM_S8_UINT | DXGI_FORMAT_D32_FLOAT_S8X24_UINT => USAGE_DEPTHTARGET | USAGE_STENCILTARGET,
+            DXGI_FORMAT_D24_UNORM_S8_UINT | DXGI_FORMAT_D32_FLOAT_S8X24_UINT => {
+                USAGE_DEPTHTARGET | USAGE_STENCILTARGET
+            }
             _ => 0,
-        } | if desc.Flags.contains(D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) { USAGE_UAV } else { 0 };
+        } | if desc
+            .Flags
+            .contains(D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)
+        {
+            USAGE_UAV
+        } else {
+            0
+        };
         Resource {
             resource: texture.as_raw(),
             description: ResourceDescription {
@@ -288,7 +312,8 @@ struct PrepareV2 {
 }
 
 type Context = *mut c_void;
-type Create = unsafe extern "C" fn(context: *mut Context, desc: *mut Header, memory: *const c_void) -> u32;
+type Create =
+    unsafe extern "C" fn(context: *mut Context, desc: *mut Header, memory: *const c_void) -> u32;
 type Destroy = unsafe extern "C" fn(context: *mut Context, memory: *const c_void) -> u32;
 type Configure = unsafe extern "C" fn(context: *mut Context, desc: *const Header) -> u32;
 type Dispatch = unsafe extern "C" fn(context: *mut Context, desc: *const Header) -> u32;
@@ -346,7 +371,14 @@ struct Live {
     /// The context and what it was made for: display and largest render size,
     /// back buffer format, flags, and the format of the colour without the
     /// interface (unknown: none was known).
-    framegen: Option<(Box<Context>, [u32; 2], [u32; 2], DXGI_FORMAT, u32, DXGI_FORMAT)>,
+    framegen: Option<(
+        Box<Context>,
+        [u32; 2],
+        [u32; 2],
+        DXGI_FORMAT,
+        u32,
+        DXGI_FORMAT,
+    )>,
     frame_id: u64,
     /// The frame generation context could not be made for these sizes.
     refused: Option<([u32; 2], [u32; 2])>,
@@ -412,13 +444,19 @@ pub(crate) fn dir_from_env() -> PathBuf {
 /// Keeps the optional AUTO fallback available for swap-chain creation.
 pub(crate) fn defer(dir: &Path) {
     if dir.join(LOADER).is_file() && dir.join(FRAMEGEN).is_file() {
-        let _ = DEFERRED.set(DeferredLoad { dir: dir.to_path_buf(), attempt: OnceLock::new() });
+        let _ = DEFERRED.set(DeferredLoad {
+            dir: dir.to_path_buf(),
+            attempt: OnceLock::new(),
+        });
     }
 }
 
 /// Whether the SDK is loaded or the deferred AUTO fallback can still load it.
 pub(crate) fn may_load() -> bool {
-    DEFERRED.get().is_some_and(|deferred| deferred.attempt.get().is_none()) || loaded()
+    DEFERRED
+        .get()
+        .is_some_and(|deferred| deferred.attempt.get().is_none())
+        || loaded()
 }
 
 /// Loads AMD's DLLs from `dir` (signatures checked first); whether they are in.
@@ -438,7 +476,8 @@ pub(crate) fn init(dir: &Path) -> bool {
 
 fn load(dir: &Path) -> Result<Ffx, String> {
     use windows_sys::Win32::System::LibraryLoader::{
-        GetProcAddress, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+        GetProcAddress, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
+        LoadLibraryExW,
     };
     let open = |name: &str| -> Result<Library, String> {
         let path = dir.join(name);
@@ -450,10 +489,17 @@ fn load(dir: &Path) -> Result<Ffx, String> {
         // Its own folder and System32 only, never the current folder.
         // SAFETY: a NUL-terminated full path.
         let module = unsafe {
-            LoadLibraryExW(file.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32)
+            LoadLibraryExW(
+                file.as_ptr(),
+                std::ptr::null_mut(),
+                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
+            )
         };
         if module.is_null() {
-            return Err(format!("{name} did not load ({})", std::io::Error::last_os_error()));
+            return Err(format!(
+                "{name} did not load ({})",
+                std::io::Error::last_os_error()
+            ));
         }
         Ok(Library(module))
     };
@@ -479,9 +525,9 @@ fn load(dir: &Path) -> Result<Ffx, String> {
         configure: get!(c"ffxConfigure", Configure),
         dispatch: get!(c"ffxDispatch", Dispatch),
         // SAFETY: the installed SDK's optional query export uses this ABI.
-        query: find(c"ffxQuery").ok().map(|f| unsafe {
-            std::mem::transmute::<*const c_void, Query>(f)
-        }),
+        query: find(c"ffxQuery")
+            .ok()
+            .map(|f| unsafe { std::mem::transmute::<*const c_void, Query>(f) }),
         _loader: loader,
         _framegen: framegen,
     })
@@ -491,11 +537,16 @@ fn provider(query: Query, device: &ID3D12Device, effect: u64, wanted: &[u8]) -> 
     let mut count = 0;
     let mut versions = Versions {
         header: Header::new(GET_VERSIONS),
-        effect, device: device.as_raw(), count: &mut count,
-        ids: std::ptr::null_mut(), names: std::ptr::null_mut(),
+        effect,
+        device: device.as_raw(),
+        count: &mut count,
+        ids: std::ptr::null_mut(),
+        names: std::ptr::null_mut(),
     };
     // SAFETY: a null context enumerates versions for the named device.
-    if unsafe { query(std::ptr::null_mut(), &mut versions.header) } != OK || !(1..=64).contains(&count) {
+    if unsafe { query(std::ptr::null_mut(), &mut versions.header) } != OK
+        || !(1..=64).contains(&count)
+    {
         return None;
     }
     let mut ids = vec![0; count as usize];
@@ -503,29 +554,41 @@ fn provider(query: Query, device: &ID3D12Device, effect: u64, wanted: &[u8]) -> 
     versions.ids = ids.as_mut_ptr();
     versions.names = names.as_mut_ptr();
     // SAFETY: both output arrays have the input capacity in 'count'.
-    if unsafe { query(std::ptr::null_mut(), &mut versions.header) } != OK || count as usize > ids.len() {
+    if unsafe { query(std::ptr::null_mut(), &mut versions.header) } != OK
+        || count as usize > ids.len()
+    {
         return None;
     }
-    ids.into_iter().zip(names).take(count as usize).find_map(|(id, name)| {
-        if id == 0 || name.is_null() {
-            return None;
-        }
-        // SAFETY: the SDK returns static, nul-terminated version names.
-        (unsafe { CStr::from_ptr(name) }.to_bytes() == wanted).then_some(id)
-    })
+    ids.into_iter()
+        .zip(names)
+        .take(count as usize)
+        .find_map(|(id, name)| {
+            if id == 0 || name.is_null() {
+                return None;
+            }
+            // SAFETY: the SDK returns static, nul-terminated version names.
+            (unsafe { CStr::from_ptr(name) }.to_bytes() == wanted).then_some(id)
+        })
 }
 
 /// The provider behind a live context: its ID and AMD's name for it.
 fn provider_of(query: Query, context: &mut Context) -> Option<(u64, String)> {
     let mut asked = ProviderVersion {
-        header: Header::new(GET_PROVIDER_VERSION), id: 0, name: std::ptr::null(),
+        header: Header::new(GET_PROVIDER_VERSION),
+        id: 0,
+        name: std::ptr::null(),
     };
     // SAFETY: a live context slot and a writable version descriptor.
     if unsafe { query(context, &mut asked.header) } != OK || asked.name.is_null() {
         return None;
     }
     // SAFETY: the query returned a static, nul-terminated name.
-    Some((asked.id, unsafe { CStr::from_ptr(asked.name) }.to_string_lossy().into_owned()))
+    Some((
+        asked.id,
+        unsafe { CStr::from_ptr(asked.name) }
+            .to_string_lossy()
+            .into_owned(),
+    ))
 }
 
 /// Keep the upscale inputs while FSR can take the presents, including inputs
@@ -575,11 +638,17 @@ pub(crate) fn swap_chain(
         return None;
     }
     if dlss_missing() {
-        tracing::warn!("FSR 3 frame generation stays off: DLSS did not start on this PC (it needs DLSS upscaling)");
+        tracing::warn!(
+            "FSR 3 frame generation stays off: DLSS did not start on this PC (it needs DLSS upscaling)"
+        );
         return None;
     }
-    if !loaded() && let Some(deferred) = DEFERRED.get() {
-        deferred.attempt.get_or_init(|| { init(&deferred.dir); });
+    if !loaded()
+        && let Some(deferred) = DEFERRED.get()
+    {
+        deferred.attempt.get_or_init(|| {
+            init(&deferred.dir);
+        });
     }
     let ffx = FFX.get()?;
     let ml = if ml_requested() {
@@ -595,11 +664,21 @@ pub(crate) fn swap_chain(
             // them, from the same upscalings (RX 6900 XT under Proton,
             // 2026-12-01: "does not expose", and frame generation was off).
             None => {
-                tracing::warn!("FSR 4 frame generation: the adapter does not expose both the 4.0.2 generator and 4.0.0 swap chain; AMD's default frame generation instead");
+                tracing::warn!(
+                    "FSR 4 frame generation: the adapter does not expose both the 4.0.2 generator and 4.0.0 swap chain; AMD's default frame generation instead"
+                );
                 None
             }
-            Some(_) if !matches!(desc.Format, DXGI_FORMAT_R8G8B8A8_UNORM | DXGI_FORMAT_R10G10B10A2_UNORM) => {
-                tracing::warn!(format = desc.Format.0, "FSR 4 frame generation: only the SDR (R8G8B8A8) and HDR10 (R10G10B10A2) swap-chain formats are supported; using ordinary presents");
+            Some(_)
+                if !matches!(
+                    desc.Format,
+                    DXGI_FORMAT_R8G8B8A8_UNORM | DXGI_FORMAT_R10G10B10A2_UNORM
+                ) =>
+            {
+                tracing::warn!(
+                    format = desc.Format.0,
+                    "FSR 4 frame generation: only the SDR (R8G8B8A8) and HDR10 (R10G10B10A2) swap-chain formats are supported; using ordinary presents"
+                );
                 HDR_REFUSED.store(true, Relaxed);
                 return None;
             }
@@ -610,14 +689,20 @@ pub(crate) fn swap_chain(
     };
     if let Some(proxy) = super::fsr_present_factory(factory) {
         if let Some(chain) = make_swap_chain(ffx, &proxy, queue, hwnd, desc, ml) {
-            tracing::info!("FSR 3 frame generation: the display swap chain was created through Streamline's DXGI factory");
+            tracing::info!(
+                "FSR 3 frame generation: the display swap chain was created through Streamline's DXGI factory"
+            );
             return Some(chain);
         }
-        tracing::warn!("FSR 3 frame generation: Streamline's DXGI factory was refused; retrying with the native factory");
+        tracing::warn!(
+            "FSR 3 frame generation: Streamline's DXGI factory was refused; retrying with the native factory"
+        );
     }
     let chain = make_swap_chain(ffx, factory, queue, hwnd, desc, ml);
     if chain.is_none() {
-        tracing::warn!("FSR 3 frame generation: FidelityFX did not make the swap chain; made as before, frame generation off");
+        tracing::warn!(
+            "FSR 3 frame generation: FidelityFX did not make the swap chain; made as before, frame generation off"
+        );
     }
     chain
 }
@@ -631,7 +716,10 @@ fn make_swap_chain(
     ml: Option<MlProviders>,
 ) -> Option<IDXGISwapChain3> {
     let mut made: *mut c_void = std::ptr::null_mut();
-    let mut version = Version { header: Header::new(CREATE_SWAPCHAIN_VERSION_DX12), version: SWAPCHAIN_VERSION };
+    let mut version = Version {
+        header: Header::new(CREATE_SWAPCHAIN_VERSION_DX12),
+        version: SWAPCHAIN_VERSION,
+    };
     let mut create = CreateSwapChainForHwnd {
         header: Header::new(CREATE_SWAPCHAIN_FOR_HWND_DX12),
         swap_chain: &mut made,
@@ -642,15 +730,25 @@ fn make_swap_chain(
         queue: queue.as_raw(),
     };
     let mut selected = ProviderOverride {
-        header: Header { kind: OVERRIDE_VERSION, next: &raw mut version.header },
+        header: Header {
+            kind: OVERRIDE_VERSION,
+            next: &raw mut version.header,
+        },
         id: ml.map_or(0, |providers| providers.swap_chain),
     };
-    create.header.next = if ml.is_some() { &raw mut selected.header } else { &raw mut version.header };
+    create.header.next = if ml.is_some() {
+        &raw mut selected.header
+    } else {
+        &raw mut version.header
+    };
     let mut context: Box<Context> = Box::new(std::ptr::null_mut());
     // SAFETY: filled descriptions that live through the call.
     let code = unsafe { (ffx.create)(&mut *context, (&raw mut create).cast(), std::ptr::null()) };
     if code != OK {
-        tracing::warn!(code, "FSR 3 frame generation: FidelityFX swap chain creation failed");
+        tracing::warn!(
+            code,
+            "FSR 3 frame generation: FidelityFX swap chain creation failed"
+        );
         return None;
     }
     if made.is_null() {
@@ -671,12 +769,17 @@ fn make_swap_chain(
     };
     if let Some(ml) = ml {
         let active = ffx.query.and_then(|query| provider_of(query, &mut context));
-        let valid = active.as_ref().is_some_and(|(id, version)| *id == ml.swap_chain && version.as_bytes() == b"4.0.0");
+        let valid = active
+            .as_ref()
+            .is_some_and(|(id, version)| *id == ml.swap_chain && version.as_bytes() == b"4.0.0");
         if !valid {
             // What answered instead (another provider, such as a driver's override, or none).
-            let (id, version) = active.map_or((None, None), |(id, version)| (Some(id), Some(version)));
+            let (id, version) =
+                active.map_or((None, None), |(id, version)| (Some(id), Some(version)));
             tracing::warn!(
-                expected_id = ml.swap_chain, ?id, ?version,
+                expected_id = ml.swap_chain,
+                ?id,
+                ?version,
                 "FSR 4 frame generation: the created proxy did not confirm provider 4.0.0; using ordinary presents"
             );
             // SAFETY: the just-created proxy has no presents or callbacks queued.
@@ -690,12 +793,22 @@ fn make_swap_chain(
     // FidelityFX's frame interpolation swap chain (same rule as Streamline).
     // SAFETY: valid factory and HWND from swap chain creation.
     unsafe {
-        let _ = factory.MakeWindowAssociation(hwnd, windows::Win32::Graphics::Dxgi::DXGI_MWA_NO_ALT_ENTER);
+        let _ = factory
+            .MakeWindowAssociation(hwnd, windows::Win32::Graphics::Dxgi::DXGI_MWA_NO_ALT_ENTER);
     }
     *live() = Some(Live {
-        swap_chain_context: context, swap_chain: swap_chain.as_raw(), framegen: None,
-        frame_id: 0, refused: None, ml, missing_camera: Default::default(), reset_history: true,
-        first_present_count: None, generated_start: 0, prepare_start: 0, reported_presents: false,
+        swap_chain_context: context,
+        swap_chain: swap_chain.as_raw(),
+        framegen: None,
+        frame_id: 0,
+        refused: None,
+        ml,
+        missing_camera: Default::default(),
+        reset_history: true,
+        first_present_count: None,
+        generated_start: 0,
+        prepare_start: 0,
+        reported_presents: false,
         bars: super::fg_rect::Bars::new(),
     });
     ML_ACTIVE.store(ml.is_some(), Release);
@@ -731,11 +844,16 @@ pub(crate) fn resizing() {
 /// owns the interpolation swap chain and before Streamline shuts down.
 pub(crate) fn drop_swap_chain() {
     let Some(ffx) = FFX.get() else { return };
-    let Some(mut live) = live().take() else { return };
+    let Some(mut live) = live().take() else {
+        return;
+    };
     retire(ffx, &mut live);
     // SAFETY: all presents have settled, and frame generation has retired.
     let code = unsafe { (ffx.destroy)(&mut *live.swap_chain_context, std::ptr::null()) };
-    tracing::info!(code, "FSR 3 frame generation: destroyed the diagnostic's swap chain context");
+    tracing::info!(
+        code,
+        "FSR 3 frame generation: destroyed the diagnostic's swap chain context"
+    );
     SWAP_CHAIN.store(false, Release);
 }
 
@@ -744,7 +862,9 @@ pub(crate) fn drop_swap_chain() {
 fn retire(ffx: &Ffx, live: &mut Live) -> bool {
     live.reset_history = true;
     live.first_present_count = None;
-    let Some((context, ..)) = live.framegen.as_mut() else { return false };
+    let Some((context, ..)) = live.framegen.as_mut() else {
+        return false;
+    };
     live.frame_id += 1;
     let off = ConfigureFrameGeneration {
         header: Header::new(CONFIGURE_FRAMEGENERATION),
@@ -765,11 +885,17 @@ fn retire(ffx: &Ffx, live: &mut Live) -> bool {
     // SAFETY: our contexts and filled descriptions; nothing of ours uses the
     // frame generation context after this.
     let (disabled, drained) = unsafe {
-        ((ffx.configure)(&mut **context, &off.header),
-         (ffx.dispatch)(&mut *live.swap_chain_context, &raw mut wait))
+        (
+            (ffx.configure)(&mut **context, &off.header),
+            (ffx.dispatch)(&mut *live.swap_chain_context, &raw mut wait),
+        )
     };
     if disabled != OK || drained != OK {
-        tracing::warn!(disabled, drained, "FidelityFX could not drain generation; keeping its context alive");
+        tracing::warn!(
+            disabled,
+            drained,
+            "FidelityFX could not drain generation; keeping its context alive"
+        );
         return false;
     }
     // SAFETY: the proxy has disabled generation and drained every queued present.
@@ -854,7 +980,10 @@ pub(crate) fn before_present(
         // without a generated frame from the game frame before it.
         crate::host::settle_now(crate::host::WHY_SYNC);
         if retire(ffx, live) {
-            tracing::info!(frame_id = live.frame_id, "FSR 3 frame generation: its context was retired for a movie present");
+            tracing::info!(
+                frame_id = live.frame_id,
+                "FSR 3 frame generation: its context was retired for a movie present"
+            );
         }
     }
     // The textures' states are those the submissions before this present
@@ -862,24 +991,37 @@ pub(crate) fn before_present(
     // copies made at the upscaling are read instead (their state is ours).
     let line = crate::queue::line_on() || super::CHECKING.load(Relaxed);
     if !line {
-        once!(info, "FSR 3 frame generation: no line of submissions; it reads copies of depth and motion vectors made at the upscaling");
+        once!(
+            info,
+            "FSR 3 frame generation: no line of submissions; it reads copies of depth and motion vectors made at the upscaling"
+        );
     }
     if video && super::framegen_wanted() != 0 {
-        once!(info, "FSR 3 frame generation: held off for a movie plane letterbox");
+        once!(
+            info,
+            "FSR 3 frame generation: held off for a movie plane letterbox"
+        );
     }
     let wanted = super::framegen_wanted() != 0 && !video && !crate::frame::pause_idle_active();
     // Take the newest inputs even while held off: leaving them queued would
     // let the first present after the movie generate from stale movie frames.
-    let mut fresh = super::fresh_inputs().filter(|inputs| wanted && (line || inputs.snapshot.is_some()));
+    let mut fresh =
+        super::fresh_inputs().filter(|inputs| wanted && (line || inputs.snapshot.is_some()));
     if live.ml.is_some() {
         if let Some(inputs) = &fresh {
-            once!(info, pose = inputs.pose.is_some(), view_space_to_meters = inputs.view_space_to_meters,
-                "FSR 4: first submitted upscale reached the presenter");
+            once!(
+                info,
+                pose = inputs.pose.is_some(),
+                view_space_to_meters = inputs.view_space_to_meters,
+                "FSR 4: first submitted upscale reached the presenter"
+            );
         }
         if let Some(inputs) = &fresh
             && live.missing_camera.observe(inputs.pose.is_some())
         {
-            tracing::warn!("FSR 4 frame generation: no matching velocity-pass camera; using ordinary presents");
+            tracing::warn!(
+                "FSR 4 frame generation: no matching velocity-pass camera; using ordinary presents"
+            );
         }
         fresh = fresh.filter(|inputs| inputs.pose.is_some());
         if fresh.is_none() {
@@ -892,11 +1034,19 @@ pub(crate) fn before_present(
     // and again when they change.
     if let Some(inputs) = &fresh {
         let render = inputs.camera.render;
-        let made_for = live.framegen.as_ref().map(|(_, s, r, f, flags, h)| (*s, *r, *f, *flags, *h));
+        let made_for = live
+            .framegen
+            .as_ref()
+            .map(|(_, s, r, f, flags, h)| (*s, *r, *f, *flags, *h));
         let flags = create_flags(&inputs.camera, format);
         // (A frame without its copy keeps the context as it is.)
         let stale = made_for.is_some_and(|(s, r, f, fl, h)| {
-            s != size || r[0] < render[0] || r[1] < render[1] || f != format || fl != flags || (hudless_format != DXGI_FORMAT_UNKNOWN && h != hudless_format)
+            s != size
+                || r[0] < render[0]
+                || r[1] < render[1]
+                || f != format
+                || fl != flags
+                || (hudless_format != DXGI_FORMAT_UNKNOWN && h != hudless_format)
         });
         if stale {
             // (Everything sent so far is waited for: what was recorded with
@@ -908,7 +1058,15 @@ pub(crate) fn before_present(
             tracing::info!(display = ?size, max_render = ?render, "FSR 3 frame generation: its context is made again for other sizes");
         }
         if live.framegen.is_none() && live.refused != Some((size, render)) {
-            match create_context(ffx, device, size, render, (format, hudless_format), flags, live.ml) {
+            match create_context(
+                ffx,
+                device,
+                size,
+                render,
+                (format, hudless_format),
+                flags,
+                live.ml,
+            ) {
                 Some(context) => {
                     tracing::info!(
                         display = ?size,
@@ -936,7 +1094,9 @@ pub(crate) fn before_present(
     if let Some(inputs) = &fresh {
         let camera = inputs.camera;
         let pose = if live.ml.is_some() {
-            inputs.pose.expect("ML inputs were filtered for a matched pose")
+            inputs
+                .pose
+                .expect("ML inputs were filtered for a matched pose")
         } else {
             camera::Pose::LEGACY
         };
@@ -949,25 +1109,46 @@ pub(crate) fn before_present(
         if let Some(snapshot) = &inputs.snapshot {
             host_list.keep_fg_snapshot(snapshot.clone());
         }
-        live.bars.before_prepare(list, &camera, size, (&inputs.depth.0, inputs.depth.1), (&inputs.motion.0, inputs.motion.1));
+        live.bars.before_prepare(
+            list,
+            &camera,
+            size,
+            (&inputs.depth.0, inputs.depth.1),
+            (&inputs.motion.0, inputs.motion.1),
+        );
         // SAFETY: live textures.
-        let (depth_desc, motion_desc) = unsafe { (inputs.depth.0.GetDesc(), inputs.motion.0.GetDesc()) };
-        live.bars.note(size, [depth_desc.Width as u32, depth_desc.Height], [motion_desc.Width as u32, motion_desc.Height]);
+        let (depth_desc, motion_desc) =
+            unsafe { (inputs.depth.0.GetDesc(), inputs.motion.0.GetDesc()) };
+        live.bars.note(
+            size,
+            [depth_desc.Width as u32, depth_desc.Height],
+            [motion_desc.Width as u32, motion_desc.Height],
+        );
         let mut prepare = PrepareV2 {
             header: Header::new(DISPATCH_PREPARE_V2),
             frame_id,
             flags: debug,
             command_list: list.as_raw(),
             render_size: camera.render.into(),
-            jitter_offset: Floats { x: camera.jitter[0], y: camera.jitter[1] },
-            motion_vector_scale: Floats { x: camera.motion_scale[0], y: camera.motion_scale[1] },
+            jitter_offset: Floats {
+                x: camera.jitter[0],
+                y: camera.jitter[1],
+            },
+            motion_vector_scale: Floats {
+                x: camera.motion_scale[0],
+                y: camera.motion_scale[1],
+            },
             frame_time_delta: inputs.frame_ms,
             reset: camera.reset || (live.ml.is_some() && live.reset_history),
             // As the title gives them to its upscaler (FidelityFX's terms).
             camera_near: camera.near,
             camera_far: camera.far,
             camera_fov_angle_vertical: camera.fov_y,
-            view_space_to_meters_factor: if live.ml.is_some() { view_scale(inputs.view_space_to_meters) } else { 1.0 },
+            view_space_to_meters_factor: if live.ml.is_some() {
+                view_scale(inputs.view_space_to_meters)
+            } else {
+                1.0
+            },
             depth,
             motion_vectors: motion,
             camera_position: pose.position,
@@ -1000,7 +1181,11 @@ pub(crate) fn before_present(
             );
         } else {
             FAILED.fetch_add(1, Relaxed);
-            once!(warn, code, "FSR 3 frame generation: the prepare dispatch failed");
+            once!(
+                warn,
+                code,
+                "FSR 3 frame generation: the prepare dispatch failed"
+            );
         }
     }
     let on = prepared && wanted;
@@ -1021,14 +1206,23 @@ pub(crate) fn before_present(
         only_present_generated: false,
         generation_rect: {
             let (top, bottom) = live.bars.band().unwrap_or((0, size[1]));
-            Rect { left: 0, top: top as i32, width: size[0] as i32, height: (bottom - top) as i32 }
+            Rect {
+                left: 0,
+                top: top as i32,
+                width: size[0] as i32,
+                height: (bottom - top) as i32,
+            }
         },
         frame_id,
     };
     // SAFETY: our context and a filled description.
     let code = unsafe { (ffx.configure)(&mut **context, (&raw mut configure).cast()) };
     if code != OK {
-        once!(warn, code, "FSR 3 frame generation: the configuration failed");
+        once!(
+            warn,
+            code,
+            "FSR 3 frame generation: the configuration failed"
+        );
     }
     let on = on && code == OK;
     if live.ml.is_some() {
@@ -1047,7 +1241,11 @@ pub(crate) fn before_present(
         PRESENTS_ON.fetch_add(1, Relaxed);
         if hudless.is_some() {
             HUDLESS_GIVEN.fetch_add(1, Relaxed);
-            once!(info, two_planes, "FSR 3 frame generation: first frame with the colour without the interface");
+            once!(
+                info,
+                two_planes,
+                "FSR 3 frame generation: first frame with the colour without the interface"
+            );
         }
     } else {
         PRESENTS_OFF.fetch_add(1, Relaxed);
@@ -1056,12 +1254,18 @@ pub(crate) fn before_present(
 
 /// Once the ML generation callback has run, log the proxy's completed present count too.
 pub(crate) fn presented(swap_chain: &IDXGISwapChain3, frame: u64) {
-    if !ml_active() { return; }
+    if !ml_active() {
+        return;
+    }
     let Some(ffx) = FFX.get() else { return };
     let mut guard = live();
     let Some(live) = guard.as_mut() else { return };
-    let Some(baseline) = live.first_present_count else { return };
-    let generated = GENERATED_DISPATCHES.load(Relaxed).saturating_sub(live.generated_start);
+    let Some(baseline) = live.first_present_count else {
+        return;
+    };
+    let generated = GENERATED_DISPATCHES
+        .load(Relaxed)
+        .saturating_sub(live.generated_start);
     if live.reported_presents || generated < 3 {
         return;
     }
@@ -1071,10 +1275,17 @@ pub(crate) fn presented(swap_chain: &IDXGISwapChain3, frame: u64) {
     if code == OK {
         // SAFETY: this is the live proxy after waiting for its queued presents.
         if let Ok(presents) = unsafe { swap_chain.GetLastPresentCount() } {
-            let generated_dispatches = GENERATED_DISPATCHES.load(Relaxed).saturating_sub(live.generated_start);
+            let generated_dispatches = GENERATED_DISPATCHES
+                .load(Relaxed)
+                .saturating_sub(live.generated_start);
             let rendered = live.frame_id.saturating_sub(live.prepare_start) + 1;
-            tracing::info!(frame, rendered, generated_dispatches, proxy_presents = presents.saturating_sub(baseline),
-                "FSR 4 frame generation: proxy presentation counters");
+            tracing::info!(
+                frame,
+                rendered,
+                generated_dispatches,
+                proxy_presents = presents.saturating_sub(baseline),
+                "FSR 4 frame generation: proxy presentation counters"
+            );
             live.reported_presents = true;
         }
     }
@@ -1090,15 +1301,28 @@ fn create_context(
     ml: Option<MlProviders>,
 ) -> Option<Box<Context>> {
     let (format, hudless_format) = formats;
-    let mut backend = CreateBackend { header: Header::new(CREATE_BACKEND_DX12), device: device.as_raw() };
+    let mut backend = CreateBackend {
+        header: Header::new(CREATE_BACKEND_DX12),
+        device: device.as_raw(),
+    };
     // The colour without the interface in a format of its own (else the back buffer's is assumed).
-    let mut hudless = Version { header: Header::new(CREATE_FRAMEGENERATION_HUDLESS), version: surface_format(hudless_format) };
+    let mut hudless = Version {
+        header: Header::new(CREATE_FRAMEGENERATION_HUDLESS),
+        version: surface_format(hudless_format),
+    };
     if hudless_format != DXGI_FORMAT_UNKNOWN && hudless_format != format {
         hudless.header.next = (&raw mut backend).cast();
     }
     let first_after_version: *mut Header =
-        if hudless_format != DXGI_FORMAT_UNKNOWN && hudless_format != format { (&raw mut hudless).cast() } else { (&raw mut backend).cast() };
-    let mut version = Version { header: Header::new(CREATE_FRAMEGENERATION_VERSION), version: FRAMEGENERATION_VERSION };
+        if hudless_format != DXGI_FORMAT_UNKNOWN && hudless_format != format {
+            (&raw mut hudless).cast()
+        } else {
+            (&raw mut backend).cast()
+        };
+    let mut version = Version {
+        header: Header::new(CREATE_FRAMEGENERATION_VERSION),
+        version: FRAMEGENERATION_VERSION,
+    };
     let mut create = CreateFrameGeneration {
         header: Header::new(CREATE_FRAMEGENERATION),
         flags,
@@ -1108,10 +1332,17 @@ fn create_context(
     };
     version.header.next = first_after_version;
     let mut selected = ProviderOverride {
-        header: Header { kind: OVERRIDE_VERSION, next: &raw mut version.header },
+        header: Header {
+            kind: OVERRIDE_VERSION,
+            next: &raw mut version.header,
+        },
         id: ml.map_or(0, |providers| providers.generator),
     };
-    create.header.next = if ml.is_some() { &raw mut selected.header } else { &raw mut version.header };
+    create.header.next = if ml.is_some() {
+        &raw mut selected.header
+    } else {
+        &raw mut version.header
+    };
     let mut context: Box<Context> = Box::new(std::ptr::null_mut());
     // SAFETY: filled descriptions that live through the call.
     let code = unsafe { (ffx.create)(&mut *context, (&raw mut create).cast(), std::ptr::null()) };
@@ -1121,12 +1352,17 @@ fn create_context(
     }
     if let Some(ml) = ml {
         let active = ffx.query.and_then(|query| provider_of(query, &mut context));
-        let valid = active.as_ref().is_some_and(|(id, version)| *id == ml.generator && version.as_bytes() == b"4.0.2");
+        let valid = active
+            .as_ref()
+            .is_some_and(|(id, version)| *id == ml.generator && version.as_bytes() == b"4.0.2");
         if !valid {
             // What answered instead (another provider, such as a driver's override, or none).
-            let (id, version) = active.map_or((None, None), |(id, version)| (Some(id), Some(version)));
+            let (id, version) =
+                active.map_or((None, None), |(id, version)| (Some(id), Some(version)));
             tracing::warn!(
-                expected_id = ml.generator, ?id, ?version,
+                expected_id = ml.generator,
+                ?id,
+                ?version,
                 "FSR 4 frame generation: the created generator did not confirm provider 4.0.2; using ordinary presents"
             );
             // SAFETY: no callback has been registered for this new context.
@@ -1135,13 +1371,20 @@ fn create_context(
         }
         tracing::info!("FSR 4 frame generation: FidelityFX confirmed generator provider 4.0.2");
     }
-    *GENERATOR.lock().unwrap_or_else(|e| e.into_inner()) = ffx.query.and_then(|query| provider_of(query, &mut context)).map(|(_, name)| name);
+    *GENERATOR.lock().unwrap_or_else(|e| e.into_inner()) = ffx
+        .query
+        .and_then(|query| provider_of(query, &mut context))
+        .map(|(_, name)| name);
     Some(context)
 }
 
 fn view_scale(scale: f32) -> f32 {
     // The title leaves this unset. Use FidelityFX's unit-scale default.
-    if scale.is_finite() && scale > 0.0 { scale } else { 1.0 }
+    if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    }
 }
 
 /// The frame generation context's flags from the title's upscaler's (the
@@ -1219,8 +1462,13 @@ fn surface_format(format: DXGI_FORMAT) -> u32 {
         DXGI_FORMAT_R32G32B32A32_FLOAT => 3,
         DXGI_FORMAT_R16G16B16A16_FLOAT => 4,
         DXGI_FORMAT_R32G32_FLOAT => 6,
-        DXGI_FORMAT_R8_UINT | DXGI_FORMAT_X32_TYPELESS_G8X24_UINT | DXGI_FORMAT_X24_TYPELESS_G8_UINT => 7,
-        DXGI_FORMAT_R32_UINT | DXGI_FORMAT_R24G8_TYPELESS | DXGI_FORMAT_D24_UNORM_S8_UINT | DXGI_FORMAT_R24_UNORM_X8_TYPELESS => 8,
+        DXGI_FORMAT_R8_UINT
+        | DXGI_FORMAT_X32_TYPELESS_G8X24_UINT
+        | DXGI_FORMAT_X24_TYPELESS_G8_UINT => 7,
+        DXGI_FORMAT_R32_UINT
+        | DXGI_FORMAT_R24G8_TYPELESS
+        | DXGI_FORMAT_D24_UNORM_S8_UINT
+        | DXGI_FORMAT_R24_UNORM_X8_TYPELESS => 8,
         DXGI_FORMAT_R8G8B8A8_TYPELESS => 9,
         DXGI_FORMAT_R8G8B8A8_UNORM => 10,
         DXGI_FORMAT_R8G8B8A8_SNORM => 11,
@@ -1239,7 +1487,11 @@ fn surface_format(format: DXGI_FORMAT) -> u32 {
         DXGI_FORMAT_R8_UNORM | DXGI_FORMAT_A8_UNORM => 25,
         DXGI_FORMAT_R8G8_UNORM => 26,
         DXGI_FORMAT_R8G8_UINT => 27,
-        DXGI_FORMAT_R32_FLOAT | DXGI_FORMAT_D32_FLOAT | DXGI_FORMAT_R32G8X24_TYPELESS | DXGI_FORMAT_D32_FLOAT_S8X24_UINT | DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS => 28,
+        DXGI_FORMAT_R32_FLOAT
+        | DXGI_FORMAT_D32_FLOAT
+        | DXGI_FORMAT_R32G8X24_TYPELESS
+        | DXGI_FORMAT_D32_FLOAT_S8X24_UINT
+        | DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS => 28,
         DXGI_FORMAT_R9G9B9E5_SHAREDEXP => 29,
         DXGI_FORMAT_R16G16B16A16_TYPELESS => 30,
         DXGI_FORMAT_R32G32_TYPELESS => 31,
@@ -1262,7 +1514,12 @@ pub(crate) fn line_counts() -> Option<(u64, u64, u64, u64)> {
     static LINES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let due = LINES.fetch_add(1, Relaxed) % 10 == 9;
     (SWAP_CHAIN.load(Relaxed) && due).then(|| {
-        (PRESENTS_ON.swap(0, Relaxed), PRESENTS_OFF.swap(0, Relaxed), FAILED.swap(0, Relaxed), HUDLESS_GIVEN.swap(0, Relaxed))
+        (
+            PRESENTS_ON.swap(0, Relaxed),
+            PRESENTS_OFF.swap(0, Relaxed),
+            FAILED.swap(0, Relaxed),
+            HUDLESS_GIVEN.swap(0, Relaxed),
+        )
     })
 }
 
@@ -1284,9 +1541,18 @@ mod tests {
         assert_eq!(size_of::<Resource>(), 48);
         assert_eq!(size_of::<CreateFrameGeneration>(), 40);
         assert_eq!(size_of::<CreateSwapChainForHwnd>(), 64);
-        assert_eq!(std::mem::offset_of!(ConfigureFrameGeneration, hudless_color), 64);
-        assert_eq!(std::mem::offset_of!(ConfigureFrameGeneration, generation_rect), 120);
-        assert_eq!(std::mem::offset_of!(ConfigureFrameGeneration, frame_id), 136);
+        assert_eq!(
+            std::mem::offset_of!(ConfigureFrameGeneration, hudless_color),
+            64
+        );
+        assert_eq!(
+            std::mem::offset_of!(ConfigureFrameGeneration, generation_rect),
+            120
+        );
+        assert_eq!(
+            std::mem::offset_of!(ConfigureFrameGeneration, frame_id),
+            136
+        );
         assert_eq!(size_of::<ConfigureFrameGeneration>(), 144);
         assert_eq!(std::mem::offset_of!(PrepareV2, command_list), 32);
         assert_eq!(std::mem::offset_of!(PrepareV2, frame_time_delta), 64);
@@ -1296,11 +1562,24 @@ mod tests {
         assert_eq!(size_of::<PrepareV2>(), 232);
     }
 
-    fn facts(dlss: bool, dlss_fg_supported: bool, fsr_loaded: bool, _series_s: bool) -> super::super::Facts {
+    fn facts(
+        dlss: bool,
+        dlss_fg_supported: bool,
+        fsr_loaded: bool,
+        _series_s: bool,
+    ) -> super::super::Facts {
         super::super::Facts {
             adapter: "NVIDIA GeForce RTX 3080".into(),
-            no_dlss: if dlss { None } else { Some(super::super::NoDlss::Card) },
-            no_dlss_fg: if dlss_fg_supported { None } else { Some(super::super::NoDlssFg::Card) },
+            no_dlss: if dlss {
+                None
+            } else {
+                Some(super::super::NoDlss::Card)
+            },
+            no_dlss_fg: if dlss_fg_supported {
+                None
+            } else {
+                Some(super::super::NoDlssFg::Card)
+            },
             dlss_fg_asked: true,
             dlss_fg_supported,
             mfg_loaded: false,
@@ -1317,11 +1596,19 @@ mod tests {
         let shown = |lines: &[String]| {
             for l in lines {
                 assert!(l.len() <= 52, "{l}");
-                assert!(l.bytes().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || b" .,:()/->+!?_=*".contains(&c)), "{l}");
+                assert!(
+                    l.bytes().all(|c| c.is_ascii_uppercase()
+                        || c.is_ascii_digit()
+                        || b" .,:()/->+!?_=*".contains(&c)),
+                    "{l}"
+                );
             }
         };
         let lines = |f, dlss_live, fsr_live| {
-            let l = notice_of(&f, dlss_live, fsr_live).into_iter().map(|l| l.to_ascii_uppercase()).collect::<Vec<_>>();
+            let l = notice_of(&f, dlss_live, fsr_live)
+                .into_iter()
+                .map(|l| l.to_ascii_uppercase())
+                .collect::<Vec<_>>();
             shown(&l);
             l.join("|")
         };
@@ -1329,7 +1616,10 @@ mod tests {
         let mut rtx40 = facts(true, true, true, false);
         rtx40.adapter = "NVIDIA GeForce RTX 4070".into();
         let rtx40 = lines(rtx40, true, false);
-        assert!(rtx40.contains("FRAME GEN: DLSS, SUPPORTED") && !rtx40.contains("MOD"), "{rtx40}");
+        assert!(
+            rtx40.contains("FRAME GEN: DLSS, SUPPORTED") && !rtx40.contains("MOD"),
+            "{rtx40}"
+        );
         // A supported card can still be rejected for an OS or driver requirement (for
         // example, HAGS being disabled); do not misreport that as incompatible hardware.
         let mut rtx40_unavailable = facts(true, false, false, false);
@@ -1345,57 +1635,96 @@ mod tests {
         hags_off.adapter = "NVIDIA GeForce RTX 4070 Ti".into();
         hags_off.no_dlss_fg = Some(NoDlssFg::from_code(Some(abi::RESULT_OS_DISABLED_HWS)));
         let hags_off = lines(hags_off, false, false);
-        assert!(hags_off.contains("HAGS") && hags_off.contains("DISPLAY > GRAPHICS") && !hags_off.contains("NOT ON THIS CARD"), "{hags_off}");
+        assert!(
+            hags_off.contains("HAGS")
+                && hags_off.contains("DISPLAY > GRAPHICS")
+                && !hags_off.contains("NOT ON THIS CARD"),
+            "{hags_off}"
+        );
         // Outdated NVIDIA driver (code 2): tell the user to update, not "not on this card".
         let mut old_drv = facts(true, false, false, false);
         old_drv.adapter = "NVIDIA GeForce RTX 5070 Ti".into();
         old_drv.no_dlss_fg = Some(NoDlssFg::from_code(Some(abi::RESULT_DRIVER_OUT_OF_DATE)));
         let old_drv = lines(old_drv, false, false);
-        assert!(old_drv.contains("DRIVER IS OUT OF DATE") && !old_drv.contains("NOT ON THIS CARD"), "{old_drv}");
+        assert!(
+            old_drv.contains("DRIVER IS OUT OF DATE") && !old_drv.contains("NOT ON THIS CARD"),
+            "{old_drv}"
+        );
         // Outdated Windows version (code 3): say OS is out of date.
         let mut old_os = facts(true, false, false, false);
         old_os.no_dlss_fg = Some(NoDlssFg::from_code(Some(abi::RESULT_OS_OUT_OF_DATE)));
         let old_os = lines(old_os, false, false);
-        assert!(old_os.contains("WINDOWS VERSION IS OUT OF DATE") && !old_os.contains("NOT ON THIS CARD"), "{old_os}");
+        assert!(
+            old_os.contains("WINDOWS VERSION IS OUT OF DATE")
+                && !old_os.contains("NOT ON THIS CARD"),
+            "{old_os}"
+        );
         // Missing submission line or unexpected Streamline error: do not blame the card.
         let mut no_line = facts(true, false, false, false);
         no_line.no_dlss_fg = Some(NoDlssFg::NeedsSubmissionLine);
         let no_line = lines(no_line, false, false);
-        assert!(no_line.contains("DARNER_THIN=1") && !no_line.contains("NOT ON THIS CARD"), "{no_line}");
+        assert!(
+            no_line.contains("DARNER_THIN=1") && !no_line.contains("NOT ON THIS CARD"),
+            "{no_line}"
+        );
         let mut other_err = facts(true, false, false, false);
         other_err.no_dlss_fg = Some(NoDlssFg::from_code(Some(31)));
         let other_err = lines(other_err, false, false);
-        assert!(other_err.contains("SEE THE LOG") && !other_err.contains("NOT ON THIS CARD"), "{other_err}");
+        assert!(
+            other_err.contains("SEE THE LOG") && !other_err.contains("NOT ON THIS CARD"),
+            "{other_err}"
+        );
         // RTX 20/30 with DLSS frame generation running: a mod unlocked it (MFG Unlocker).
         let unlocked = lines(facts(true, true, true, false), true, false);
-        assert!(unlocked.contains("UNLOCKED BY A MOD") && !unlocked.contains("SUPPORTED HERE"), "{unlocked}");
+        assert!(
+            unlocked.contains("UNLOCKED BY A MOD") && !unlocked.contains("SUPPORTED HERE"),
+            "{unlocked}"
+        );
         // RTX 20/30 on Series X with DLSS: FSR 3 instead, 2X.
         let rtx30 = lines(facts(true, false, true, false), false, true);
-        assert!(rtx30.contains("NOT ON THIS CARD") && rtx30.contains("FSR 3") && rtx30.contains("2X"));
+        assert!(
+            rtx30.contains("NOT ON THIS CARD") && rtx30.contains("FSR 3") && rtx30.contains("2X")
+        );
         // No DLSS at all, either console: FSR 3 stays off, as the title stops without DLSS.
         for series_s in [false, true] {
             let amd = lines(facts(false, false, false, series_s), false, false);
-            assert!(amd.contains("HAS NO DLSS") && amd.contains("NEEDS DLSS"), "{amd}");
+            assert!(
+                amd.contains("HAS NO DLSS") && amd.contains("NEEDS DLSS"),
+                "{amd}"
+            );
         }
         // DLSS refused due to outdated driver or OS: say so instead of blaming the card.
         let mut dlss_old_drv = facts(false, false, false, false);
         dlss_old_drv.no_dlss = Some(NoDlss::from_code(Some(abi::RESULT_DRIVER_OUT_OF_DATE)));
         let dlss_old_drv = lines(dlss_old_drv, false, false);
-        assert!(dlss_old_drv.contains("DRIVER IS TOO OLD") && !dlss_old_drv.contains("HAS NO DLSS"), "{dlss_old_drv}");
+        assert!(
+            dlss_old_drv.contains("DRIVER IS TOO OLD") && !dlss_old_drv.contains("HAS NO DLSS"),
+            "{dlss_old_drv}"
+        );
         let mut dlss_old_os = facts(false, false, false, false);
         dlss_old_os.no_dlss = Some(NoDlss::from_code(Some(abi::RESULT_OS_OUT_OF_DATE)));
         let dlss_old_os = lines(dlss_old_os, false, false);
-        assert!(dlss_old_os.contains("WINDOWS VERSION IS TOO OLD") && !dlss_old_os.contains("HAS NO DLSS"), "{dlss_old_os}");
+        assert!(
+            dlss_old_os.contains("WINDOWS VERSION IS TOO OLD")
+                && !dlss_old_os.contains("HAS NO DLSS"),
+            "{dlss_old_os}"
+        );
         // A card with DLSS, only turned off: say so, not "this card".
         let mut off = facts(false, true, false, false);
         off.no_dlss = Some(NoDlss::TurnedOff);
         let off = lines(off, false, false);
-        assert!(off.contains("DLSS UPSCALING IS OFF") && !off.contains("THIS CARD"), "{off}");
+        assert!(
+            off.contains("DLSS UPSCALING IS OFF") && !off.contains("THIS CARD"),
+            "{off}"
+        );
         let mut missing = facts(false, false, false, false);
         missing.no_dlss = Some(NoDlss::FilesMissing);
         missing.no_dlss_fg = Some(NoDlssFg::FilesMissing);
         let missing = lines(missing, false, false);
-        assert!(missing.contains("FILES NOT FOUND") && !missing.contains("THIS CARD"), "{missing}");
+        assert!(
+            missing.contains("FILES NOT FOUND") && !missing.contains("THIS CARD"),
+            "{missing}"
+        );
         // Nothing asked: nothing said.
         let mut quiet = facts(true, true, true, false);
         (quiet.dlss_fg_asked, quiet.fsr_asked) = (false, false);
@@ -1412,7 +1741,10 @@ mod tests {
             assert_eq!(got, (1, None), "off with wanted={wanted}");
             assert!(!queried, "turning off must not query get_state");
         }
-        assert_eq!(dlssg_generated_frames(true, 2, || panic!("2x does not need get_state")), (1, None));
+        assert_eq!(
+            dlssg_generated_frames(true, 2, || panic!("2x does not need get_state")),
+            (1, None)
+        );
         assert_eq!(dlssg_generated_frames(true, 4, || 1), (1, Some(3)));
         assert_eq!(dlssg_generated_frames(true, 6, || 1), (1, Some(5)));
         assert_eq!(dlssg_generated_frames(true, 4, || 3), (3, None));

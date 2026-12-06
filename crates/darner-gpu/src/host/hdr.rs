@@ -28,7 +28,8 @@ pub(crate) fn hdr_active() -> bool {
 
 /// The colour space of the title's last PresentX plane (`u32::MAX`: none
 /// given). Frame generation's own presents show the same.
-static PLANE_COLOR_SPACE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+static PLANE_COLOR_SPACE: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(u32::MAX);
 
 pub(crate) fn set_plane_color_space(color_space: Option<u32>) {
     PLANE_COLOR_SPACE.store(color_space.unwrap_or(u32::MAX), Ordering::Relaxed);
@@ -65,7 +66,11 @@ pub(crate) const P709_TO_P2020: [[f64; 3]; 3] = [
 
 /// SMPTE ST 2084 inverse EOTF: nits (0 to 10000) to the 0 to 1 PQ signal.
 pub(crate) fn pq_encode(nits: f64) -> f64 {
-    let y = if nits.is_finite() { nits.clamp(0.0, 10000.0) / 10000.0 } else { 0.0 };
+    let y = if nits.is_finite() {
+        nits.clamp(0.0, 10000.0) / 10000.0
+    } else {
+        0.0
+    };
     let p = y.powf(PQ_M1);
     ((PQ_C1 + PQ_C2 * p) / (1.0 + PQ_C3 * p)).powf(PQ_M2)
 }
@@ -137,7 +142,9 @@ pub fn hdr_display_info() -> Option<[f32; 3]> {
 fn output_desc() -> Option<DXGI_OUTPUT_DESC1> {
     // SAFETY: DXGI calls on interfaces we own.
     unsafe {
-        let own = host().and_then(|h| h.adapter.as_ref()).map(|adapter| adapter.EnumOutputs(0));
+        let own = host()
+            .and_then(|h| h.adapter.as_ref())
+            .map(|adapter| adapter.EnumOutputs(0));
         if let Some(Ok(output)) = &own
             && let Some(d) = desc1(output)
         {
@@ -146,15 +153,24 @@ fn output_desc() -> Option<DXGI_OUTPUT_DESC1> {
         let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
         let mut all = Vec::new();
         for a in 0.. {
-            let Ok(adapter) = factory.EnumAdapters1(a) else { break };
+            let Ok(adapter) = factory.EnumAdapters1(a) else {
+                break;
+            };
             for o in 0.. {
-                let Ok(output) = adapter.EnumOutputs(o) else { break };
+                let Ok(output) = adapter.EnumOutputs(o) else {
+                    break;
+                };
                 all.extend(desc1(&output));
             }
         }
-        let picked = pick_output(&all, |d| d.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020)?;
+        let picked = pick_output(&all, |d| {
+            d.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020
+        })?;
         if own.is_some() {
-            tracing::info!(displays = all.len(), "HDR: the card we draw on has no display of its own; asked the displays of every card");
+            tracing::info!(
+                displays = all.len(),
+                "HDR: the card we draw on has no display of its own; asked the displays of every card"
+            );
         }
         Some(all[picked])
     }
@@ -190,7 +206,8 @@ pub(crate) enum DisplayHdr {
 /// its peak from DXGI. Asked again at most every 2 seconds, so a change in
 /// Windows shows while the menu is open.
 pub(crate) fn display_hdr() -> DisplayHdr {
-    static LAST: std::sync::Mutex<Option<(std::time::Instant, DisplayHdr)>> = std::sync::Mutex::new(None);
+    static LAST: std::sync::Mutex<Option<(std::time::Instant, DisplayHdr)>> =
+        std::sync::Mutex::new(None);
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((at, state)) = *last
         && at.elapsed() < std::time::Duration::from_secs(2)
@@ -204,18 +221,33 @@ pub(crate) fn display_hdr() -> DisplayHdr {
 
 fn ask_display_hdr() -> DisplayHdr {
     use windows::Win32::Devices::Display::*;
-    let Some(desc) = output_desc() else { return DisplayHdr::Unknown };
+    let Some(desc) = output_desc() else {
+        return DisplayHdr::Unknown;
+    };
     let name = |n: &[u16]| n[..n.iter().position(|&c| c == 0).unwrap_or(n.len())].to_vec();
     let wanted = name(&desc.DeviceName);
     let (mut paths, mut modes) = (0u32, 0u32);
     // SAFETY: counts into our own integers.
-    if unsafe { GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut paths, &mut modes) }.is_err() {
+    if unsafe { GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut paths, &mut modes) }
+        .is_err()
+    {
         return DisplayHdr::Unknown;
     }
     let mut path = vec![DISPLAYCONFIG_PATH_INFO::default(); paths as usize];
     let mut mode = vec![DISPLAYCONFIG_MODE_INFO::default(); modes as usize];
     // SAFETY: arrays of the sizes asked for, and their lengths.
-    if unsafe { QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &mut paths, path.as_mut_ptr(), &mut modes, mode.as_mut_ptr(), None) }.is_err() {
+    if unsafe {
+        QueryDisplayConfig(
+            QDC_ONLY_ACTIVE_PATHS,
+            &mut paths,
+            path.as_mut_ptr(),
+            &mut modes,
+            mode.as_mut_ptr(),
+            None,
+        )
+    }
+    .is_err()
+    {
         return DisplayHdr::Unknown;
     }
     for p in &path[..paths as usize] {
@@ -225,7 +257,9 @@ fn ask_display_hdr() -> DisplayHdr {
         source.header.adapterId = p.sourceInfo.adapterId;
         source.header.id = p.sourceInfo.id;
         // SAFETY: a request of its own size.
-        if unsafe { DisplayConfigGetDeviceInfo(&mut source.header) } != 0 || name(&source.viewGdiDeviceName) != wanted {
+        if unsafe { DisplayConfigGetDeviceInfo(&mut source.header) } != 0
+            || name(&source.viewGdiDeviceName) != wanted
+        {
             continue;
         }
         let mut colour = DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO::default();
@@ -254,7 +288,10 @@ fn ask_display_hdr() -> DisplayHdr {
 /// The colour space for a swap chain of `format` showing a plane in
 /// `plane_color_space`: HDR10 (PQ, BT.2020) or scRGB only with `DARNER_HDR=1`
 /// on a display in HDR.
-fn target_color_space(format: DXGI_FORMAT, plane_color_space: Option<u32>) -> DXGI_COLOR_SPACE_TYPE {
+fn target_color_space(
+    format: DXGI_FORMAT,
+    plane_color_space: Option<u32>,
+) -> DXGI_COLOR_SPACE_TYPE {
     if hdr_display_info().is_none() {
         return DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
     }
@@ -290,8 +327,14 @@ pub(super) fn new_swap_chain() -> DXGI_COLOR_SPACE_TYPE {
 
 /// Sets the colour space of `swap_chain` (of `format`, now in `color_space`)
 /// for the scene plane last presented, when it differs.
-pub(super) fn show_color_space(swap_chain: &IDXGISwapChain3, color_space: &mut DXGI_COLOR_SPACE_TYPE, format: DXGI_FORMAT, frame: u64) {
-    let plane_color_space = Some(PLANE_COLOR_SPACE.load(Ordering::Relaxed)).filter(|&c| c != u32::MAX);
+pub(super) fn show_color_space(
+    swap_chain: &IDXGISwapChain3,
+    color_space: &mut DXGI_COLOR_SPACE_TYPE,
+    format: DXGI_FORMAT,
+    frame: u64,
+) {
+    let plane_color_space =
+        Some(PLANE_COLOR_SPACE.load(Ordering::Relaxed)).filter(|&c| c != u32::MAX);
     let want = target_color_space(format, plane_color_space);
     if *color_space == want {
         return;
@@ -302,13 +345,21 @@ pub(super) fn show_color_space(swap_chain: &IDXGISwapChain3, color_space: &mut D
     match unsafe { swap_chain.SetColorSpace1(want) } {
         Ok(()) => {
             HDR_ACTIVE.store(
-                want == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 || want == DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709,
+                want == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020
+                    || want == DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709,
                 Ordering::Relaxed,
             );
-            tracing::info!(color_space = want.0, format = format.0, support, frame, "swap chain color space set");
+            tracing::info!(
+                color_space = want.0,
+                format = format.0,
+                support,
+                frame,
+                "swap chain color space set"
+            );
         }
         Err(e) => {
-            static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            static WARNED: std::sync::atomic::AtomicBool =
+                std::sync::atomic::AtomicBool::new(false);
             if !WARNED.swap(true, Ordering::Relaxed) {
                 tracing::warn!(
                     error = %e,
@@ -346,8 +397,19 @@ mod tests {
     /// SMPTE ST 2084, table values: nits and the 10-bit full range code.
     #[test]
     fn pq_matches_st_2084() {
-        for (nits, code) in [(80.0, 497), (100.0, 520), (203.0, 594), (400.0, 668), (1000.0, 769), (10000.0, 1023)] {
-            assert_eq!((pq_encode(nits) * 1023.0).round() as u32, code, "{nits} nits");
+        for (nits, code) in [
+            (80.0, 497),
+            (100.0, 520),
+            (203.0, 594),
+            (400.0, 668),
+            (1000.0, 769),
+            (10000.0, 1023),
+        ] {
+            assert_eq!(
+                (pq_encode(nits) * 1023.0).round() as u32,
+                code,
+                "{nits} nits"
+            );
         }
         assert!((pq_encode(100.0) - 0.508078).abs() < 2e-6);
         assert!((pq_encode(1000.0) - 0.751827).abs() < 2e-6);
@@ -379,9 +441,21 @@ mod tests {
         let [[a, b, c], [d, e, f], [g, h, i]] = *m;
         let det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
         [
-            [(e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det],
-            [(f * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f) / det],
-            [(d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det],
+            [
+                (e * i - f * h) / det,
+                (c * h - b * i) / det,
+                (b * f - c * e) / det,
+            ],
+            [
+                (f * g - d * i) / det,
+                (a * i - c * g) / det,
+                (c * d - a * f) / det,
+            ],
+            [
+                (d * h - e * g) / det,
+                (b * g - a * h) / det,
+                (a * e - b * d) / det,
+            ],
         ]
     }
 
@@ -403,7 +477,10 @@ mod tests {
             for c in 0..3 {
                 assert!((up[r][c] - P709_TO_P2020[r][c]).abs() < 5e-7, "[{r}][{c}]");
             }
-            assert!((P709_TO_P2020[r].iter().sum::<f64>() - 1.0).abs() < 1e-6, "white stays white");
+            assert!(
+                (P709_TO_P2020[r].iter().sum::<f64>() - 1.0).abs() < 1e-6,
+                "white stays white"
+            );
         }
     }
 
@@ -419,8 +496,12 @@ mod tests {
             let signal = pq_encode(nits);
             assert!((decode(signal) - nits).abs() / nits < 1e-6, "{nits}");
             for ev in [-1.0f32, -0.5, 0.0, 0.5, 1.0] {
-                let scaled = pq_encode(decode(signal) * f64::from(crate::compose::exposure_scale(ev)));
-                assert!((scaled - pq_encode(nits * 2f64.powf(f64::from(ev)))).abs() < 1e-5, "{nits} {ev}");
+                let scaled =
+                    pq_encode(decode(signal) * f64::from(crate::compose::exposure_scale(ev)));
+                assert!(
+                    (scaled - pq_encode(nits * 2f64.powf(f64::from(ev)))).abs() < 1e-5,
+                    "{nits} {ev}"
+                );
                 assert_eq!(ev > 0.0, scaled > signal + 1e-9, "{nits} {ev}");
             }
         }
@@ -432,12 +513,27 @@ mod tests {
     #[test]
     fn the_shaders_carry_the_same_numbers() {
         let rows = P709_TO_P2020.map(|row| row.map(|v| format!("{v:.7}")).join(", "));
-        for (name, source) in [("compose", crate::compose::SOURCE), ("overlay", super::super::overlay::SOURCE)] {
+        for (name, source) in [
+            ("compose", crate::compose::SOURCE),
+            ("overlay", super::super::overlay::SOURCE),
+        ] {
             for row in &rows {
-                assert!(source.contains(row.as_str()), "{name} lost the matrix row {row}");
+                assert!(
+                    source.contains(row.as_str()),
+                    "{name} lost the matrix row {row}"
+                );
             }
-            for (constant, value) in [("PQ_M1", PQ_M1), ("PQ_M2", PQ_M2), ("PQ_C1", PQ_C1), ("PQ_C2", PQ_C2), ("PQ_C3", PQ_C3)] {
-                assert!(source.contains(&format!("{constant} = {value}")), "{name} lost {constant} = {value}");
+            for (constant, value) in [
+                ("PQ_M1", PQ_M1),
+                ("PQ_M2", PQ_M2),
+                ("PQ_C1", PQ_C1),
+                ("PQ_C2", PQ_C2),
+                ("PQ_C3", PQ_C3),
+            ] {
+                assert!(
+                    source.contains(&format!("{constant} = {value}")),
+                    "{name} lost {constant} = {value}"
+                );
             }
         }
     }

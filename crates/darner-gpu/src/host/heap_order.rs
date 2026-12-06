@@ -75,7 +75,9 @@ pub(crate) fn push(open: Open<'static, Pass>, refreshes: &[aside::Refresh]) {
     if !refreshes.is_empty() {
         STATS[0].fetch_add(1, Ordering::Relaxed);
         STATS[1].fetch_add(refreshes.len() as u64, Ordering::Relaxed);
-        QUEUED.push(Pass { refreshes: refreshes.to_vec() });
+        QUEUED.push(Pass {
+            refreshes: refreshes.to_vec(),
+        });
     }
     drop(open);
 }
@@ -104,7 +106,11 @@ fn steps(passes: &[Pass]) -> (Vec<Step>, u64) {
 /// title 4.8 ms a frame longer at presents, five times as many frames over
 /// 50 ms ("feels heavy" at the same frame rate).
 pub(crate) fn take_into(first: &HostList, skipped: bool) {
-    let taken = if skipped { QUEUED.take(crate::texture::hoist::wait_limit()) } else { QUEUED.take_queued() };
+    let taken = if skipped {
+        QUEUED.take(crate::texture::hoist::wait_limit())
+    } else {
+        QUEUED.take_queued()
+    };
     let us = taken.waited.as_micros() as u64;
     if us > 0 {
         STATS[5].fetch_add(1, Ordering::Relaxed);
@@ -127,8 +133,17 @@ pub(crate) fn line() {
     if !on() {
         return;
     }
-    let [passes, ranges, claimed, moved, bytes, waits, wait_us, longest, timeouts] =
-        STATS.each_ref().map(|s| s.swap(0, Ordering::Relaxed));
+    let [
+        passes,
+        ranges,
+        claimed,
+        moved,
+        bytes,
+        waits,
+        wait_us,
+        longest,
+        timeouts,
+    ] = STATS.each_ref().map(|s| s.swap(0, Ordering::Relaxed));
     tracing::info!(
         "thin heap order: {passes} heap buffer passes queued ({ranges} ranges), {claimed} claimed ahead by a submission: \
          {moved} ranges, {:.1} MB; waited for passes {waits} times, {wait_us} us in all, longest {longest} us, {timeouts} \
@@ -136,4 +151,3 @@ pub(crate) fn line() {
         bytes as f64 / 1e6
     );
 }
-

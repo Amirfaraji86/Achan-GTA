@@ -26,32 +26,32 @@
 #[cfg(windows)]
 pub mod callhook;
 #[cfg(windows)]
-mod console_insn;
-#[cfg(windows)]
 pub mod cbv_align;
+#[cfg(windows)]
+mod console_insn;
 #[cfg(windows)]
 mod crash;
 #[cfg(windows)]
 pub mod descriptor_sites;
+pub mod frame_rate;
 #[cfg(windows)]
 pub mod heap_sites;
-pub mod frame_rate;
 pub mod prepare;
+#[cfg(all(windows, feature = "diagnostics"))]
+mod profile;
 #[cfg(any(windows, test))]
 pub(crate) mod publish;
 pub mod resolve;
 pub mod scenes;
-#[cfg(all(windows, feature = "diagnostics"))]
-mod profile;
 // (Built for the tests in every build: its counting and naming are checked
 // without the diagnostics feature too.)
+#[cfg(windows)]
+pub mod ps5_rumble;
 #[cfg(all(windows, any(test, feature = "diagnostics")))]
 #[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
 mod sampler;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod stacks;
-#[cfg(windows)]
-pub mod ps5_rumble;
 #[cfg(windows)]
 pub mod subthreads;
 #[cfg(windows)]
@@ -62,29 +62,29 @@ mod thunks;
 mod tls;
 #[cfg(windows)]
 pub mod vehicle_notch;
-#[cfg(windows)]
-pub mod write_sites;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod vi_patch;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub mod write_sites;
 
+#[cfg(windows)]
+pub use crash::note_at_crash;
+#[cfg(all(windows, feature = "diagnostics"))]
+pub use crash::save_on_crash;
 #[cfg(windows)]
 pub use crash::{
     locate, log_crash, log_crashes_to, note_title_output, report_crashes, report_unhandled,
 };
-#[cfg(all(windows, feature = "diagnostics"))]
-pub use crash::save_on_crash;
-#[cfg(windows)]
-pub use crash::note_at_crash;
 pub use prepare::{PrepareError, PreparedImage, prepare};
-pub use resolve::{ImportResolver, Provenance, Resolution};
-#[cfg(all(windows, feature = "diagnostics"))]
-pub use stacks::{dump_stacks, dump_stacks_on_schedule};
 #[cfg(all(windows, feature = "diagnostics"))]
 pub use profile::profile_on_schedule;
+pub use resolve::{ImportResolver, Provenance, Resolution};
 #[cfg(all(windows, feature = "diagnostics"))]
 pub use sampler::sample_on_request;
+#[cfg(all(windows, feature = "diagnostics"))]
+pub use stacks::{dump_stacks, dump_stacks_on_schedule};
 #[cfg(windows)]
 pub use threads::disable_thread_calls;
 #[cfg(windows)]
