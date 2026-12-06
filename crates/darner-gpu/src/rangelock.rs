@@ -325,7 +325,9 @@ mod tests {
             during.fetch_add(1, Ordering::Relaxed);
         }
         done_tx.send(()).expect("writer is waiting for the reader");
-        writer.join().expect("deterministic range-lock check panicked");
+        writer
+            .join()
+            .expect("deterministic range-lock check panicked");
 
         let readers: Vec<_> = (0..6u64)
             .map(|k| {
