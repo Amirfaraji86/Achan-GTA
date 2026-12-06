@@ -2460,10 +2460,28 @@ fn legacy_mul_forms_are_exact_impl(exhaustive: bool) {
         }
     } else {
         for bits in [
-            0x0000_0000, 0x8000_0000, 0x0000_0001, 0x8000_0001, 0x007F_FFFF, 0x807F_FFFF,
-            0x0080_0000, 0x8080_0000, 0x3F7F_FFFF, 0x3F80_0000, 0x3F80_0001, 0xBF7F_FFFF,
-            0xBF80_0000, 0xBF80_0001, 0x7F7F_FFFF, 0xFF7F_FFFF, 0x7F80_0000, 0xFF80_0000,
-            0x7FC0_0000, 0xFFC0_0001, 0x7F80_0001, 0xFF80_0001,
+            0x0000_0000,
+            0x8000_0000,
+            0x0000_0001,
+            0x8000_0001,
+            0x007F_FFFF,
+            0x807F_FFFF,
+            0x0080_0000,
+            0x8080_0000,
+            0x3F7F_FFFF,
+            0x3F80_0000,
+            0x3F80_0001,
+            0xBF7F_FFFF,
+            0xBF80_0000,
+            0xBF80_0001,
+            0x7F7F_FFFF,
+            0xFF7F_FFFF,
+            0x7F80_0000,
+            0xFF80_0000,
+            0x7FC0_0000,
+            0xFFC0_0001,
+            0x7F80_0001,
+            0xFF80_0001,
         ] {
             let x = f(bits);
             assert_eq!(
@@ -2523,14 +2541,7 @@ fn legacy_mul_forms_are_exact_impl(exhaustive: bool) {
             } else {
                 // Include important mantissa boundaries and 256 distributed mantissas.
                 for m in [
-                    0u32,
-                    1,
-                    2,
-                    0x3F_FFFF,
-                    0x40_0000,
-                    0x7F_FFFD,
-                    0x7F_FFFE,
-                    0x7F_FFFF,
+                    0u32, 1, 2, 0x3F_FFFF, 0x40_0000, 0x7F_FFFD, 0x7F_FFFE, 0x7F_FFFF,
                 ]
                 .into_iter()
                 .chain((0..256).map(|i| sample_bits(i) & 0x7F_FFFF))
